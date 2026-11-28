@@ -11658,7 +11658,14 @@ fn spawn_turn(
         .setting(crate::skills::SETTING_DIR)
         .ok()
         .flatten();
-    let skills_catalog = crate::skills::catalog_for(&db, skills_enabled, skills_dir.as_deref());
+    // Ranked against this turn's message, so the digest is about the task in front
+    // of the model rather than the operator's lifetime habits.
+    let skills_catalog = crate::skills::catalog_for_query(
+        &db,
+        skills_enabled,
+        skills_dir.as_deref(),
+        Some(&question),
+    );
     let skills = skills_catalog
         .is_some()
         .then(|| crate::skills::Access::new(db.clone(), skills_dir.clone()));
@@ -12377,8 +12384,7 @@ fn spawn_turn(
                 // declared a price for this model. Resolved before the frame so
                 // the `json!` body stays a value, and so the same figure is
                 // available to anything else that publishes this turn.
-                let (turn_tool_calls, turn_skill_calls) =
-                    chat::tool_and_skill_counts(&turn.tools);
+                let (turn_tool_calls, turn_skill_calls) = chat::tool_and_skill_counts(&turn.tools);
                 let turn_tool_list = chat::tool_usage(&turn.tools);
                 let turn_skill_list = chat::skill_usage(&turn.tools);
                 let turn_cost_usd = {

@@ -4368,6 +4368,21 @@ pub fn run_turn_with_key(
             return access.call(&call.arguments);
         }
 
+        // The whole-library search, beside the read. A skill the digest left out is
+        // reachable with one call, which is what replaces the prose instruction that
+        // used to coax a model into reading a skill it had never been shown.
+        //
+        // A read with no approval to park, exactly like `read_skill`: it touches only
+        // the operator's own library and returns descriptions.
+        if call.name == crate::skills::FIND_TOOL {
+            let Some(access) = skills else {
+                return crate::tools::ToolResult::refused(
+                    "the skill library is not available to this turn, so nothing was searched",
+                );
+            };
+            return access.call_find(&call.arguments);
+        }
+
         // The transcript is the daemon's own history, and it is answered here for
         // the same reason the skill library is: the database is what the sandbox
         // does not hold. A turn that was not given an access is refused rather
@@ -4460,6 +4475,9 @@ pub fn run_turn_with_key(
                     // the model's list.
                     if skills.is_some() {
                         offered.push(crate::skills::spec());
+                        // Offered on the same rule as the read: a tool the daemon
+                        // will refuse must never reach the model's list.
+                        offered.push(crate::skills::find_spec());
                     }
                     // Offered only when a task written now will actually run:
                     // the browser has no drain, so listing it there would cost a
@@ -4840,7 +4858,10 @@ pub fn learned_for(db: &Db, conversation: &str) -> Learned {
 /// is the shape the Hermes footer used (`bash×3 · read_skill×2`).
 #[must_use]
 pub fn tool_and_skill_counts(tools: &[ToolRecord]) -> (usize, usize) {
-    let skills = tools.iter().filter(|tool| is_skill_tool(&tool.name)).count();
+    let skills = tools
+        .iter()
+        .filter(|tool| is_skill_tool(&tool.name))
+        .count();
     (tools.len(), skills)
 }
 
@@ -6182,7 +6203,11 @@ fn the_usage_lists_name_what_ran_and_how_often() {
     // honest while the skill list only claims what it was told.
     assert_eq!(
         names,
-        vec![("read_skill", 4), ("run_command", 2), ("search_sessions", 1)],
+        vec![
+            ("read_skill", 4),
+            ("run_command", 2),
+            ("search_sessions", 1)
+        ],
         "count descending, then name: {tools:?}"
     );
 
@@ -6250,7 +6275,10 @@ fn skills_are_counted_inside_the_tool_total() {
     ];
     let (tools, skills) = tool_and_skill_counts(&mixed);
     assert_eq!((tools, skills), (4, 2));
-    assert!(skills <= tools, "a skill read is a tool call, never a new one");
+    assert!(
+        skills <= tools,
+        "a skill read is a tool call, never a new one"
+    );
 
     // A name that merely contains "skill" is not a library read.
     assert_eq!(tool_and_skill_counts(&[tool("skill_inventory")]), (1, 0));
