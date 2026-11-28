@@ -128,6 +128,31 @@ and not about a model.
   price is not overcharged. A cache count larger than the prompt is clamped, never
   subtracted into a discount.
 
+## The skill library
+
+The operator's own procedures, written as markdown files, offered to every turn.
+
+- **Found by relevance, not by popularity.** A turn gets a digest of the twelve skills
+  whose key, name and description best match its message, ranked by BM25. Ordering by
+  lifetime reads was a trap: a skill nobody had opened could never be listed, and a
+  skill never listed was never opened. On this host 179 of 218 had never been read. A
+  relevant skill now outranks a famous one, and a skill that has never been read can
+  rank first.
+- **A clear match needs no tool call.** When one skill is plainly the one - it clears a
+  measured floor and beats its runner-up by a quarter - its body is written into the
+  prompt under `## Applied procedure`. One per turn, at most 16 KB, and
+  `skills.auto_inject` turns it off. Two equally good candidates apply neither, because
+  choosing one arbitrarily is worse than showing both.
+- **`find_skill` searches the whole library.** Everything outside the digest is one
+  call away by the words of the task, which is what makes a library this size usable by
+  a small local model. `read_skill` still reads one by key; the search is how you find
+  out which key to ask for.
+- **Descriptions are audited, not policed.** A description that does not open with
+  "Use when", runs past 200 characters, or shares no word with its own key earns a
+  warning on install and in the skills list. Nothing is refused: a warning is a hint
+  that local retrieval will struggle, and the library already holds skills written
+  before the rule existed.
+
 ## Privacy by design
 
 - **No vendor backend.** The app has no server of ours to sign into. There is nothing

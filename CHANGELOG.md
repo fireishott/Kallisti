@@ -742,6 +742,30 @@ observe; commit history carries the detail.
 
 ## 1.11.0
 
+- **Two build warnings that would become errors, found by JJ.** `#[must_use]` had been
+  left on a constant rather than the function it described - accepted by today's
+  compiler, a hard error in a future one - and a parameter survived a refactor with
+  nothing reading it. Both are fixed. Caught on a fresh clone, which is the only place
+  they showed: this tree's incremental builds never re-reported them.
+
+- **Skills are found by relevance, not by popularity.** The prompt named forty skills
+  ordered by lifetime reads, and most of the library had never been read at all - 179 of
+  218 skills on this host - so a new skill could never enter the list: being unlisted
+  meant never being read, which kept it unlisted. A turn now gets a short digest of the twelve that match its
+  message, ranked by BM25 over key, name and description. A relevant skill beats one
+  with a thousand reads; a skill nobody has ever opened can rank first.
+- **A clear match is applied without a tool call.** When one skill is plainly the one
+  - it clears the floor and beats the runner-up by a quarter - its procedure is
+  written into the prompt under `## Applied procedure`, so the common case costs no
+  round trip. One body per turn, at most 16 KB. `skills.auto_inject` turns it off.
+  Measured on the real library: four representative requests each applied their
+  skill, and a greeting applied nothing.
+- **`find_skill` searches the whole library.** The remainder line names it, so a skill
+  the digest left out is one call away instead of unreachable. Returns keys and
+  descriptions, best first, capped at 8 and 4 KB.
+- **A description that local retrieval cannot match says so.** Install and the skills
+  list warn when a description does not open with "Use when"/"Use for", runs past 200
+  characters, or shares no word with its own key. A warning never refuses an install.
 - **Local models accept every tool.** A tool schema that declares a bare `true` or
   `false` where a schema belongs (the evidence field of a `oneOf` branch was one)
   made llama.cpp refuse the whole request with a 400 before it generated a word.
