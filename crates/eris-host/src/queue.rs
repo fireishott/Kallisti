@@ -242,12 +242,6 @@ fn already_queued(db: &Db, conversation: &str, prompt: &str) -> Result<bool, DbE
     })
 }
 
-/// The prompt an automatic continuation carries.
-///
-/// It names the reason the last turn stopped, quotes what that turn reported, and
-/// says plainly not to redo finished work. A continuation that re-explores costs
-/// the same budget the cap just spent.
-#[must_use]
 /// The prefix every queued task's prompt carries.
 ///
 /// A queue_task prompt is the model talking to itself: a continuation, a
@@ -278,6 +272,12 @@ pub fn mark_task(prompt: &str) -> String {
     }
 }
 
+/// The prompt an automatic continuation carries.
+///
+/// It names the reason the last turn stopped, quotes what that turn reported, and
+/// says plainly not to redo finished work. A continuation that re-explores costs
+/// the same budget the cap just spent.
+#[must_use]
 pub fn continuation_prompt(previous: &str) -> String {
     let tail = tail_chars(previous, CONTINUATION_TAIL_CHARS);
     let mut out = String::from(
