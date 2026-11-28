@@ -405,6 +405,18 @@ pub fn best_match<'a>(query: &str, skills: &'a [Skill], floor: f64) -> Option<&'
     if top_score < floor {
         return None;
     }
+    // One matched word is not a task. Measured against the real 217-skill library:
+    // the single word "morning" matched `morning-brief-changed-only` on its key and
+    // cleared the floor, which would have injected an entire brief procedure into a
+    // greeting. Two matched terms is the smallest evidence that a request is about
+    // something rather than mentioning a word.
+    let matched = terms(query)
+        .into_iter()
+        .filter(|term| terms(&scoreable(top)).contains(term))
+        .count();
+    if matched < 2 {
+        return None;
+    }
     if let Some((second_score, _)) = scored.get(1)
         && *second_score > 0.0
         && top_score < second_score * 1.25
@@ -1719,6 +1731,40 @@ mod tests {
     ///
     /// Ignored by default because it measures rather than asserts; the assertions it
     /// would make are covered by the individual tests above.
+    /// A greeting must not inject, even when a skill's own name is that word.
+    ///
+    /// The real library holds `morning-brief-changed-only`, so with the floor alone
+    /// "morning" cleared it and applied a whole brief procedure to a hello. A single
+    /// query term is the tell: one word is not a task, and the skill whose key
+    /// contains it will match on the key alone. Requiring two matched terms for
+    /// injection is what separates "send me the weekly brief" from "morning".
+    #[test]
+    fn a_single_word_greeting_does_not_inject() {
+        // A realistic corpus: IDF over a single document is near zero, so a
+        // one-skill library cannot score above any floor. The real library has 217.
+        let mut library = vec![skill(
+            "morning-brief-changed-only",
+            "Use when writing the morning brief with only what changed.",
+            9,
+        )];
+        for index in 0..20 {
+            library.push(skill(
+                &format!("filler-{index:02}"),
+                &format!("Use when handling unrelated subject {index}."),
+                0,
+            ));
+        }
+        assert!(
+            best_match("morning", &library, AUTO_INJECT_FLOOR).is_none(),
+            "one word is not a task"
+        );
+        // The same skill still injects for a real request about it.
+        assert!(
+            best_match("write the morning brief", &library, AUTO_INJECT_FLOOR).is_some(),
+            "a real request still applies it"
+        );
+    }
+
     #[test]
     #[ignore = "measurement harness; run with --ignored --nocapture"]
     fn digest_for_five_messages() {
@@ -1769,8 +1815,13 @@ mod tests {
             "make a headshot from these photos",
             "morning",
         ] {
-            let catalog = catalog_for_query(&db, true, Some(&library.display().to_string()), Some(message))
-                .expect("a catalog");
+            let catalog = catalog_for_query(
+                &db,
+                true,
+                Some(&library.display().to_string()),
+                Some(message),
+            )
+            .expect("a catalog");
             let keys: Vec<&str> = catalog
                 .lines()
                 .filter_map(|line| line.strip_prefix("- `"))
