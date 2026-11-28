@@ -176,7 +176,7 @@ pub async fn harness_tool_login_complete(
     }
     // Best effort: a leftover row from before the sealed store existed.
     let _ = crate::web::store::settings_delete(db, SETTING_CLAUDE_TOKEN);
-    match detect_harnesses(db).await {
+    match detect_harnesses().await {
         Ok(report) => axum::Json(report.json()).into_response(),
         Err(error) => error.into_response(),
     }
@@ -3801,9 +3801,7 @@ const AUDIT_HARNESS_INSTALL: &str = "harness.install";
 ///
 /// Detection spawns up to three `--version` checks and, on macOS, a keychain read:
 /// a second each at worst, which is not time to hold a request's own thread.
-async fn detect_harnesses(
-    db: &crate::db::Db,
-) -> Result<crate::harness_tools::ToolsReport, DeviceError> {
+async fn detect_harnesses() -> Result<crate::harness_tools::ToolsReport, DeviceError> {
     // A token saved through this route is the one the person meant; the
     // environment belongs to whatever started the service.
     let saved = crate::tools::harness::sealed_claude_token();
@@ -3892,7 +3890,7 @@ pub async fn harness_tool_auth_put(
         return DeviceError::db_unavailable(format!("cannot store the harness token: {error}"))
             .into_response();
     }
-    match detect_harnesses(db).await {
+    match detect_harnesses().await {
         Ok(report) => axum::Json(report.json()).into_response(),
         Err(error) => error.into_response(),
     }
@@ -3909,7 +3907,7 @@ pub async fn harness_tool_list(
     if let Err(error) = require_scope(&token, Scope::Chat) {
         return error.into_response();
     }
-    match detect_harnesses(service.engine().db()).await {
+    match detect_harnesses().await {
         Ok(report) => axum::Json(report.json()).into_response(),
         Err(error) => error.into_response(),
     }
@@ -3940,7 +3938,7 @@ pub async fn harness_tool_install(
     // The id names a row in the report, and the run's harness field takes the
     // canonical spelling rather than whatever spacing arrived in the path.
     let id = id.trim().to_owned();
-    let report = match detect_harnesses(service.engine().db()).await {
+    let report = match detect_harnesses().await {
         Ok(report) => report,
         Err(error) => return error.into_response(),
     };
