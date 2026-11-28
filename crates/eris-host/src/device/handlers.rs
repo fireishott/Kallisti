@@ -1549,8 +1549,7 @@ pub async fn conversation(
         .into_iter()
         .map(|message| {
             let files = files_by_message.get(&message.id);
-            let (tool_calls, skill_calls) =
-                crate::web::chat::tool_and_skill_counts(&message.tools);
+            let (tool_calls, skill_calls) = crate::web::chat::tool_and_skill_counts(&message.tools);
             session_tool_calls += tool_calls;
             session_skill_calls += skill_calls;
             let tool_list = crate::web::chat::tool_usage(&message.tools);
@@ -5997,12 +5996,19 @@ pub async fn install_skill(
         crate::skills::install_from_url(stored.as_deref(), &key, &url, replace)
     };
     match installed {
-        Ok(path) => axum::Json(serde_json::json!({
-            "ok": true,
-            "key": key,
-            "path": path.display().to_string(),
-        }))
-        .into_response(),
+        Ok(path) => {
+            // A description that local retrieval cannot match is worth saying out
+            // loud at the moment it is written - but never worth refusing, because
+            // the library already holds 222 skills and most would earn a warning.
+            let warnings = crate::skills::lint_description(&key, &skill_body);
+            axum::Json(serde_json::json!({
+                "ok": true,
+                "key": key,
+                "path": path.display().to_string(),
+                "warnings": warnings,
+            }))
+            .into_response()
+        }
         Err(message) => DeviceError::bad_request("skill_not_installed", message).into_response(),
     }
 }

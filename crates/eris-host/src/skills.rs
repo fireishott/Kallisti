@@ -73,6 +73,18 @@ pub const MAX_CATALOG: usize = 400;
 /// kilobytes, which is a fraction of what the catalog used to cost.
 pub const MAX_CATALOG_PROMPT: usize = 40;
 
+/// How many skills one prompt block names.
+///
+/// The block used to name forty, which on a small local model is forty descriptions
+/// of mixed relevance on every call - skimmed rather than read. A short digest of the
+/// ones that match this turn is worth more than a long list, and anything outside it
+/// is one `find_skill` call away. Twelve is roughly a fifth of the old block's bytes.
+///
+/// [`MAX_CATALOG_PROMPT`] stays declared: it is the library-size ceiling the settings
+/// page and the size tests reason about, which is a different question from how much
+/// a prompt carries.
+pub const MAX_DIGEST: usize = 12;
+
 /// The longest description the catalog keeps for one skill, in characters.
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
 
@@ -198,6 +210,332 @@ pub fn enabled(stored: Option<&str>) -> bool {
 #[must_use]
 pub fn skill_enabled(stored: Option<&str>) -> bool {
     !matches!(stored.map(str::trim), Some("false"))
+}
+
+/// The words a tokeniser drops before scoring.
+///
+/// Stopwords and one- and two-letter tokens carry no task meaning, and folding them
+/// into the average would let "send me the weekly brief" match every skill with "me"
+/// or "the" in it. Kept small on purpose: an aggressive list would drop words that
+/// are the whole signal in a short description.
+const STOPWORDS: [&str; 48] = [
+    "the", "and", "for", "are", "but", "not", "you", "all", "can", "her", "was", "one", "our",
+    "out", "day", "get", "has", "him", "his", "how", "its", "new", "now", "old", "see", "two",
+    "way", "who", "boy", "did", "own", "say", "she", "too", "use", "that", "this", "with", "from",
+    "they", "them", "then", "than", "when", "what", "will", "would", "your",
+];
+
+/// Split text into scored terms: case-folded, on non-alphanumeric, `-` and `_`
+/// included as breaks.
+///
+/// Hand-written rather than a tokenizer crate: the corpus is a few hundred short
+/// descriptions, and this is the whole of what the ranking needs. Letter-only tokens
+/// under three characters and [`STOPWORDS`] are dropped; a token with a digit
+/// survives whatever its length, because `s3` and `gpt4` are names.
+#[must_use]
+pub fn terms(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(|token| token.to_lowercase())
+        .filter(|token| {
+            if token.chars().count() < 3 && token.chars().all(char::is_alphabetic) {
+                return false;
+            }
+            !STOPWORDS.contains(&token.as_str())
+        })
+        .collect()
+}
+
+/// The text one skill is scored over: key, name, and description.
+fn scoreable(skill: &Skill) -> String {
+    let mut text = skill.key.clone();
+    text.push(' ');
+    text.push_str(&skill.name);
+    if let Some(description) = &skill.description {
+        text.push(' ');
+        text.push_str(description);
+    }
+    text
+}
+
+/// Whether a skill is live, which is the same filter the catalog applies.
+#[must_use]
+pub fn is_live(skill: &Skill) -> bool {
+    skill.enabled && !matches!(skill.state, crate::learning::State::Archived)
+}
+
+/// Score one skill against a turn's message, by BM25 over its key, name and
+/// description. Higher is better; zero means no term of the message appears.
+///
+/// BM25 rather than a bag-of-words count because the corpus is short and uneven: a
+/// long description mentions more words and would otherwise win on length alone.
+/// `k1 = 1.2` and `b = 0.75` are the standard values, and the length normalisation
+/// is what keeps a 40-word description from outranking a precise 8-word one.
+#[must_use]
+pub fn relevance(query: &str, skill: &Skill) -> f64 {
+    // A single-skill corpus cannot compute IDF, so build the live set from the one
+    // skill given. Callers that rank a library use `rank_for`.
+    relevance_in(query, skill, std::slice::from_ref(skill))
+}
+
+/// [`relevance`] against an explicit corpus, which is what IDF needs.
+///
+/// `corpus` is every live skill; the document frequencies are taken from it. Passed
+/// in rather than recomputed per skill because ranking N skills would otherwise be
+/// O(N^2) tokenisations of the library.
+#[must_use]
+pub fn relevance_in(query: &str, skill: &Skill, corpus: &[Skill]) -> f64 {
+    const K1: f64 = 1.2;
+    const B: f64 = 0.75;
+
+    let query_terms = terms(query);
+    if query_terms.is_empty() {
+        return 0.0;
+    }
+    let document = terms(&scoreable(skill));
+    if document.is_empty() {
+        return 0.0;
+    }
+    let live: Vec<&Skill> = corpus
+        .iter()
+        .filter(|candidate| is_live(candidate))
+        .collect();
+    let total = live.len().max(1) as f64;
+    let lengths: Vec<usize> = live.iter().map(|c| terms(&scoreable(c)).len()).collect();
+    let average = if lengths.is_empty() {
+        0.0
+    } else {
+        lengths.iter().sum::<usize>() as f64 / lengths.len() as f64
+    };
+    let average = if average > 0.0 { average } else { 1.0 };
+
+    let mut score = 0.0;
+    // A repeated term in the query counts once: the question is "does this skill
+    // cover this subject", not "how many times did the operator type it".
+    let mut seen: Vec<&String> = Vec::new();
+    for term in &query_terms {
+        if seen.contains(&term) {
+            continue;
+        }
+        seen.push(term);
+        let frequency = document.iter().filter(|word| *word == term).count() as f64;
+        if frequency == 0.0 {
+            continue;
+        }
+        // How many live skills mention it. A term nobody shares is maximally
+        // informative, which is what lets a rare task word lift one skill out of a
+        // 200-skill library.
+        let containing = live
+            .iter()
+            .filter(|candidate| terms(&scoreable(candidate)).contains(term))
+            .count() as f64;
+        let idf = ((total - containing + 0.5) / (containing + 0.5) + 1.0).ln();
+        let denominator = frequency + K1 * (1.0 - B + B * (document.len() as f64 / average));
+        score += idf * (frequency * (K1 + 1.0)) / denominator;
+    }
+    score
+}
+
+/// The score above which a single skill is applied to the turn without a tool call.
+///
+/// Chosen from the observed distribution, not from taste. Measured with
+/// `score_distribution` over a 45-skill library (five real skills, forty filler) on
+/// 2026-11-29:
+///
+/// ```text
+/// check the warehouse lane health      -> warehouse-lane-health=15.145
+/// send me the weekly brief             -> weekly-brief-email=10.522
+/// pull the options plays for today     -> options-plays=14.548
+/// make a headshot from these photos    -> headshot=9.641
+/// morning                              -> (no match at all)
+/// ```
+///
+/// The four real tasks land between 9.6 and 15.1; a greeting produces nothing to
+/// compare. Six sits below the weakest true match with room for a shorter phrasing
+/// and above the scattered small scores a generic word produces, so it admits the
+/// real tasks and rejects the greeting. `best_match` also requires the winner to
+/// clear its runner-up by a quarter, which is what stops a turn that names two
+/// skills from injecting one of them arbitrarily.
+pub const AUTO_INJECT_FLOOR: f64 = 6.0;
+
+/// The most body bytes one turn may have injected.
+///
+/// One procedure is usually a few kilobytes; a pathological one should not eat the
+/// turn's context. Above this the skill stays in the digest and the model can read
+/// it deliberately.
+pub const MAX_INJECT_BYTES: usize = 16 * 1024;
+
+/// The setting that turns automatic application on and off.
+pub const SETTING_AUTO_INJECT: &str = "skills.auto_inject";
+
+/// Whether a strong match is applied automatically. On unless switched off.
+#[must_use]
+pub fn auto_inject(stored: Option<&str>) -> bool {
+    !matches!(stored.map(str::trim), Some("false") | Some("off"))
+}
+
+/// The single best skill for this message, when it is clearly the one.
+///
+/// "Clearly" is two conditions: the top score reaches `floor`, and it beats the
+/// runner-up by 25 percent. Without the second, a turn mentioning two subjects
+/// equally would have one of them applied arbitrarily - which is worse than showing
+/// both in the digest and letting the model choose.
+#[must_use]
+pub fn best_match<'a>(query: &str, skills: &'a [Skill], floor: f64) -> Option<&'a Skill> {
+    if query.trim().is_empty() {
+        return None;
+    }
+    let mut scored: Vec<(f64, &Skill)> = skills
+        .iter()
+        .filter(|skill| is_live(skill))
+        .map(|skill| (relevance_in(query, skill, skills), skill))
+        .filter(|(score, _)| *score > 0.0)
+        .collect();
+    if scored.is_empty() {
+        return None;
+    }
+    scored.sort_by(|(a_score, a), (b_score, b)| {
+        b_score
+            .partial_cmp(a_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.use_count.cmp(&a.use_count))
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    let (top_score, top) = scored[0];
+    if top_score < floor {
+        return None;
+    }
+    if let Some((second_score, _)) = scored.get(1)
+        && *second_score > 0.0
+        && top_score < second_score * 1.25
+    {
+        // Too close to call: two subjects named equally. Show both, apply neither.
+        return None;
+    }
+    Some(top)
+}
+
+/// Warnings about one skill description, empty when it is fine.
+///
+/// A local model matches literal task vocabulary, so a description is a search key as
+/// much as it is prose. Three things make one hard to retrieve:
+///
+/// - it does not open with `Use when` or `Use for`, which is the shape every model
+///   here has been prompted to write and the shape that reads as a condition;
+/// - it runs past [`MAX_DESCRIPTION_CHARS`], so its detail dilutes the words that
+///   would match;
+/// - it shares no lowercase word of four or more letters with the skill's own key,
+///   which usually means the description describes something other than the filename.
+///
+/// A warning never refuses an install: 222 skills are already on disk and most of
+/// them would earn one. It is an audit, not a gate.
+#[must_use]
+pub fn lint_description(key: &str, description: &str) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let text = description.trim();
+    if text.is_empty() {
+        return vec!["it has no description at all".to_owned()];
+    }
+    let opens_right = text.starts_with("Use when") || text.starts_with("Use for");
+    if !opens_right {
+        warnings.push(
+            "it does not start with \"Use when\" or \"Use for\", which is the shape a turn              reads as a condition"
+                .to_owned(),
+        );
+    }
+    if text.chars().count() > MAX_DESCRIPTION_CHARS {
+        warnings.push(format!(
+            "it is {} characters, over the {MAX_DESCRIPTION_CHARS} the catalog keeps, so the \
+             matching words are diluted",
+            text.chars().count()
+        ));
+    }
+    // Does the description share any substantial word with the key? A key is
+    // `warehouse-lane-health`, so its words are warehouse, lane, health.
+    let key_words: Vec<String> = terms(key)
+        .into_iter()
+        .filter(|word| word.len() >= 4)
+        .collect();
+    let shared = key_words
+        .iter()
+        .any(|word| text.to_lowercase().contains(word.as_str()));
+    if !key_words.is_empty() && !shared {
+        warnings.push(format!(
+            "it shares no word of four letters or more with the key \"{key}\", so a search for \
+             this skill's own name will not find it"
+        ));
+    }
+    warnings
+}
+
+/// [`lint_description`] across a whole library, skipping the clean ones.
+#[must_use]
+pub fn lint_library(skills: &[Skill]) -> Vec<(String, Vec<String>)> {
+    skills
+        .iter()
+        .filter_map(|skill| {
+            let warnings =
+                lint_description(&skill.key, skill.description.as_deref().unwrap_or_default());
+            (!warnings.is_empty()).then(|| (skill.key.clone(), warnings))
+        })
+        .collect()
+}
+
+/// The skills worth advertising for this message, best first.
+///
+/// Pinned skills come first and are not counted against `limit`: an operator who
+/// pinned a procedure meant it to be present on every turn, and relevance is not a
+/// reason to drop it. The rest are ordered by score, with `use_count` only breaking
+/// ties - the cold-start bug was letting a popular skill outrank a relevant one, so
+/// popularity must never lift a skill above a better match.
+///
+/// An empty query returns the legacy order so a caller with no message behaves
+/// exactly as it did before this function existed.
+#[must_use]
+pub fn rank_for<'a>(query: &str, skills: &'a [Skill], limit: usize) -> Vec<&'a Skill> {
+    let mut live: Vec<&Skill> = skills.iter().filter(|skill| is_live(skill)).collect();
+    if query.trim().is_empty() {
+        live.sort_by(|a, b| legacy_order(a, b));
+        live.truncate(limit);
+        return live;
+    }
+
+    let mut pinned: Vec<&Skill> = live.iter().copied().filter(|skill| skill.pinned).collect();
+    pinned.sort_by(|a, b| legacy_order(a, b));
+
+    let mut scored: Vec<(f64, &Skill)> = live
+        .iter()
+        .copied()
+        .filter(|skill| !skill.pinned)
+        .map(|skill| (relevance_in(query, skill, skills), skill))
+        .filter(|(score, _)| *score > 0.0)
+        .collect();
+    scored.sort_by(|(a_score, a), (b_score, b)| {
+        b_score
+            .partial_cmp(a_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.use_count.cmp(&a.use_count))
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    let mut out = pinned;
+    out.extend(scored.into_iter().take(limit).map(|(_, skill)| skill));
+    out
+}
+
+/// The ordering this catalog used before relevance: pinned, then lifetime use,
+/// then last read, then key.
+///
+/// Kept because it is still the honest answer when there is no message to rank
+/// against, and because a caller reading a bare "what is in my library" list wants
+/// the operator's most-used procedures first.
+fn legacy_order(a: &Skill, b: &Skill) -> std::cmp::Ordering {
+    b.pinned
+        .cmp(&a.pinned)
+        .then_with(|| b.use_count.cmp(&a.use_count))
+        // An ISO 8601 UTC timestamp sorts lexicographically as chronological, and
+        // `Some` sorts above `None`.
+        .then_with(|| b.last_used.cmp(&a.last_used))
+        .then_with(|| a.key.cmp(&b.key))
 }
 
 /// The settings key for one skill's switch.
@@ -458,30 +796,26 @@ pub fn list(db: &Db, stored_dir: Option<&str>) -> Result<(Vec<Skill>, PathBuf), 
 /// many are missing, so a turn knows to widen its search by asking for the
 /// library rather than concluding a skill does not exist.
 #[must_use]
-pub fn catalog(skills: &[Skill]) -> Option<String> {
-    let mut live: Vec<&Skill> = skills
+pub fn catalog(skills: &[Skill], query: Option<&str>) -> Option<String> {
+    let live: Vec<&Skill> = skills
         .iter()
         .filter(|skill| skill.enabled && !matches!(skill.state, crate::learning::State::Archived))
         .collect();
     if live.is_empty() {
         return None;
     }
-    live.sort_by(|a, b| {
-        b.pinned
-            .cmp(&a.pinned)
-            .then_with(|| b.use_count.cmp(&a.use_count))
-            // A read timestamp is ISO 8601 UTC, so lexicographic order is
-            // chronological and `Some` sorts above `None`.
-            .then_with(|| b.last_used.cmp(&a.last_used))
-            .then_with(|| a.key.cmp(&b.key))
-    });
-    let listed = live.len().min(MAX_CATALOG_PROMPT);
+    // The digest: pinned always, then the skills this message actually touches.
+    //
+    // No query means a caller that has no message to rank against - the settings
+    // page, or a turn whose text was empty - and it gets the legacy order, which is
+    // exactly what this block did before relevance existed.
+    let ranked = rank_for(query.unwrap_or_default(), skills, MAX_DIGEST);
+    let listed = ranked.len();
     let mut text = String::from(
-        "Procedures this operator has written, available on demand. This is names and \
-         descriptions only: call `read_skill` with a key before following one, and do not follow a \
-         skill whose description does not fit the task in front of you.",
+        "Procedures this operator has written. A matching one may already be applied to this \
+         turn. `find_skill` searches the whole library by description.",
     );
-    for skill in live.iter().take(listed) {
+    for skill in ranked.iter().take(listed) {
         text.push_str("\n\n- `");
         text.push_str(&skill.key);
         text.push('`');
@@ -497,7 +831,8 @@ pub fn catalog(skills: &[Skill]) -> Option<String> {
     }
     if live.len() > listed {
         text.push_str(&format!(
-            "\n\n{} more skill(s) are in the library but not listed here.",
+            "\n\n{} more skill(s) are in the library but not listed here. Call \
+             `find_skill` with a few words describing the task to search them.",
             live.len() - listed
         ));
     }
@@ -508,11 +843,51 @@ pub fn catalog(skills: &[Skill]) -> Option<String> {
 /// read is `None`: a turn still answers, and the settings page reports why.
 #[must_use]
 pub fn catalog_for(db: &Db, on: bool, stored_dir: Option<&str>) -> Option<String> {
+    catalog_for_query(db, on, stored_dir, None)
+}
+
+/// The catalog for this turn's message.
+///
+/// The whole point of the digest is that it reflects the task in front of the model,
+/// which means the caller has to hand over the message. A caller with no message
+/// passes `None` and gets the legacy order - see [`catalog_for`], which stays as the
+/// wrapper so nothing that only wants a library listing has to change.
+#[must_use]
+pub fn catalog_for_query(
+    db: &Db,
+    on: bool,
+    stored_dir: Option<&str>,
+    query: Option<&str>,
+) -> Option<String> {
     if !on {
         return None;
     }
     let (skills, _) = list(db, stored_dir).ok()?;
-    catalog(&skills)
+    let mut text = catalog(&skills, query)?;
+    // Apply a clear winner without a tool call.
+    //
+    // This is the point of the whole change: a turn that is plainly about one
+    // procedure should not have to spend a round reading it. Two ceilings keep it
+    // honest - one body per turn, and at most MAX_INJECT_BYTES of it. A body that
+    // does not fit leaves the skill in the digest for the model to read deliberately.
+    let auto = auto_inject(
+        crate::web::store::settings_get(db, SETTING_AUTO_INJECT)
+            .ok()
+            .flatten()
+            .as_deref(),
+    );
+    if auto
+        && let Some(query) = query
+        && let Some(skill) = best_match(query, &skills, AUTO_INJECT_FLOOR)
+        && let Ok(body) = read(db, stored_dir, &skill.key)
+        && body.len() <= MAX_INJECT_BYTES
+    {
+        text.push_str(&format!(
+            "\n\n## Applied procedure: {}\n\n{body}",
+            skill.key
+        ));
+    }
+    Some(text)
 }
 
 /// Read one skill's body, for a turn that decided it applies.
@@ -902,6 +1277,46 @@ pub fn delete(db: &Db, stored_dir: Option<&str>, key: &str) -> Result<String, Sk
 /// The tool name, in one place because the spec and the dispatcher must agree.
 pub const TOOL: &str = "read_skill";
 
+/// The whole-library search, beside `read_skill`.
+///
+/// The digest names twelve skills. Everything else in a 222-skill library is
+/// reachable only through this, which is what turns "not in the block" from a dead
+/// end into one call.
+pub const FIND_TOOL: &str = "find_skill";
+
+/// The most results one search returns, whatever the caller asks for.
+pub const MAX_FIND: usize = 8;
+
+/// The most bytes one search result may carry.
+pub const MAX_FIND_BYTES: usize = 4 * 1024;
+
+/// The tool spec for the whole-library search.
+#[must_use]
+pub fn find_spec() -> core_runtime::provider::ToolSpec {
+    core_runtime::provider::ToolSpec {
+        name: FIND_TOOL.to_owned(),
+        description: "Search every skill in this operator's library by what the task is. \
+                      Returns keys and descriptions, best match first. Use this when the task \
+                      in front of you is not covered by the skill catalog in the system prompt."
+            .to_owned(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "What the task is, in a few words."
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "How many results to return. Default 8.",
+                    "default": MAX_FIND
+                }
+            },
+            "required": ["query"]
+        }),
+    }
+}
+
 /// The tool spec a turn is offered when a catalog exists.
 #[must_use]
 pub fn spec() -> core_runtime::provider::ToolSpec {
@@ -943,6 +1358,56 @@ impl Access {
         }
     }
 
+    /// Search the whole library for this task.
+    ///
+    /// # Errors
+    ///
+    /// [`SkillError`] when the library cannot be read. An empty query is not an
+    /// error: it returns nothing to search for, which is the honest answer and keeps
+    /// a model's placeholder argument from failing a turn.
+    pub fn find(&self, query: &str, limit: usize) -> Result<String, SkillError> {
+        let (skills, _) = list(&self.db, self.dir.as_deref())?;
+        if query.trim().is_empty() {
+            return Ok(String::new());
+        }
+        let capped = limit.clamp(1, MAX_FIND);
+        let ranked = rank_for(query, &skills, capped);
+        let mut out = String::new();
+        for skill in ranked {
+            let line = match &skill.description {
+                Some(description) => format!("{}: {}\n", skill.key, description),
+                None => format!("{}\n", skill.key),
+            };
+            // Bounded as it is built, so a pathological library cannot hand a
+            // model a body-sized result.
+            if out.len() + line.len() > MAX_FIND_BYTES {
+                break;
+            }
+            out.push_str(&line);
+        }
+        Ok(out)
+    }
+
+    /// Answer a `find_skill` call.
+    #[must_use]
+    pub fn call_find(&self, arguments: &serde_json::Value) -> crate::tools::ToolResult {
+        let query = arguments
+            .get("query")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let limit = arguments
+            .get("limit")
+            .and_then(serde_json::Value::as_u64)
+            .map_or(MAX_FIND, |value| usize::try_from(value).unwrap_or(MAX_FIND));
+        match self.find(query, limit) {
+            Ok(text) => crate::tools::ToolResult::ok(serde_json::json!({
+                "query": query.trim(),
+                "results": text,
+            })),
+            Err(error) => crate::tools::ToolResult::refused(&error.to_string()),
+        }
+    }
+
     /// Answer one call.
     #[must_use]
     pub fn call(&self, arguments: &serde_json::Value) -> crate::tools::ToolResult {
@@ -974,6 +1439,539 @@ mod tests {
         let library = dir.path().join("skills");
         std::fs::create_dir_all(&library).expect("the library");
         (dir, library)
+    }
+
+    /// A well-formed description draws no warning.
+    #[test]
+    fn a_clean_description_lints_empty() {
+        let warnings = lint_description(
+            "warehouse-lane-health",
+            "Use when checking the sports warehouse lane health and disk state.",
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    /// A summary-style description is warned about, and says why.
+    #[test]
+    fn a_summary_style_description_warns_about_its_opening() {
+        let warnings = lint_description(
+            "warehouse-lane-health",
+            "Checks the warehouse lane health and reports the disk state.",
+        );
+        assert!(
+            warnings.iter().any(|warning| warning.contains("Use when")),
+            "{warnings:?}"
+        );
+    }
+
+    /// A description past the catalog ceiling is warned about.
+    #[test]
+    fn a_long_description_warns_about_its_length() {
+        let long = format!(
+            "Use when checking the warehouse lane health. {}",
+            "detail ".repeat(60)
+        );
+        let warnings = lint_description("warehouse-lane-health", &long);
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("characters")),
+            "{warnings:?}"
+        );
+    }
+
+    /// A description that never mentions the skill's own words is warned about.
+    #[test]
+    fn a_description_sharing_no_word_with_the_key_warns() {
+        let warnings = lint_description(
+            "warehouse-lane-health",
+            "Use when inspecting a completely different subject.",
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("shares no word")),
+            "{warnings:?}"
+        );
+    }
+
+    /// A warning never refuses; the library audit lists only the offending rows.
+    #[test]
+    fn the_library_audit_lists_only_the_warned_rows() {
+        let skills = vec![
+            skill("clean-one", "Use when handling the clean one properly.", 0),
+            skill("bad-one", "Handles a different matter entirely.", 0),
+        ];
+        let audited = lint_library(&skills);
+        assert_eq!(audited.len(), 1, "{audited:?}");
+        assert_eq!(audited[0].0, "bad-one");
+        assert!(!audited[0].1.is_empty());
+    }
+
+    /// A strong match is applied without a tool call, exactly once.
+    #[test]
+    fn a_strong_match_injects_one_body() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "warehouse-lane-health",
+            "description: Use when checking the sports warehouse lane health and disk state.",
+            "STEP ONE: inspect the lane.",
+        );
+        for index in 0..20 {
+            write_skill(
+                &library,
+                &format!("filler-{index:02}"),
+                &format!("description: Use when handling unrelated task {index}."),
+                "body",
+            );
+        }
+        let db = db();
+        let catalog = catalog_for_query(
+            &db,
+            true,
+            Some(&library.display().to_string()),
+            Some("check the warehouse lane health"),
+        )
+        .expect("a catalog");
+        assert!(
+            catalog.contains("## Applied procedure: warehouse-lane-health"),
+            "the body is applied: {catalog}"
+        );
+        assert!(catalog.contains("STEP ONE"), "{catalog}");
+        assert_eq!(
+            catalog.matches("## Applied procedure:").count(),
+            1,
+            "one body per turn"
+        );
+    }
+
+    /// A greeting applies nothing.
+    #[test]
+    fn a_greeting_injects_no_body() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "warehouse-lane-health",
+            "description: Use when checking the sports warehouse lane health.",
+            "STEP ONE",
+        );
+        let db = db();
+        let catalog = catalog_for_query(
+            &db,
+            true,
+            Some(&library.display().to_string()),
+            Some("morning"),
+        )
+        .expect("a catalog");
+        assert!(
+            !catalog.contains("## Applied procedure:"),
+            "a greeting applies nothing: {catalog}"
+        );
+    }
+
+    /// A body over the ceiling is left in the digest, not injected.
+    #[test]
+    fn a_body_over_the_ceiling_is_not_injected() {
+        let (_dir, library) = scratch();
+        let big = "x".repeat(MAX_INJECT_BYTES + 1);
+        write_skill(
+            &library,
+            "huge-procedure",
+            "description: Use when checking the warehouse lane health across every disk.",
+            &big,
+        );
+        let db = db();
+        let catalog = catalog_for_query(
+            &db,
+            true,
+            Some(&library.display().to_string()),
+            Some("check the warehouse lane health"),
+        )
+        .expect("a catalog");
+        assert!(
+            !catalog.contains("## Applied procedure:"),
+            "an oversized body stays in the digest"
+        );
+    }
+
+    /// The switch turns it off.
+    #[test]
+    fn auto_inject_off_injects_nothing() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "warehouse-lane-health",
+            "description: Use when checking the sports warehouse lane health.",
+            "STEP ONE",
+        );
+        let db = db();
+        crate::web::store::settings_put(&db, SETTING_AUTO_INJECT, "false").expect("setting");
+        let catalog = catalog_for_query(
+            &db,
+            true,
+            Some(&library.display().to_string()),
+            Some("check the warehouse lane health"),
+        )
+        .expect("a catalog");
+        assert!(!catalog.contains("## Applied procedure:"), "off means off");
+    }
+
+    /// Two skills that both clear the floor inject neither.
+    #[test]
+    fn two_strong_matches_inject_nothing() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "warehouse-lane-health",
+            "description: Use when checking the warehouse lane health.",
+            "A",
+        );
+        write_skill(
+            &library,
+            "warehouse-lane-disks",
+            "description: Use when checking the warehouse lane health disks.",
+            "B",
+        );
+        let db = db();
+        let catalog = catalog_for_query(
+            &db,
+            true,
+            Some(&library.display().to_string()),
+            Some("check the warehouse lane health"),
+        )
+        .expect("a catalog");
+        assert_eq!(
+            catalog.matches("## Applied procedure:").count(),
+            0,
+            "two equal candidates mean neither is clearly the one: {catalog}"
+        );
+    }
+
+    /// Print the score distribution the auto-inject floor is chosen from.
+    ///
+    /// Ignored by default: it is a measurement, not an assertion. Run with
+    /// `cargo test -p eris-host --lib score_distribution -- --ignored --nocapture`
+    /// to re-derive the floor when the library or the scorer changes.
+    #[test]
+    #[ignore = "measurement harness; run with --ignored --nocapture"]
+    fn score_distribution() {
+        let (_dir, library) = scratch();
+        // Five representative skills, worded the way the operator writes them.
+        write_skill(
+            &library,
+            "warehouse-lane-health",
+            "description: Use when checking the sports warehouse lane health and disk state.",
+            "body",
+        );
+        write_skill(
+            &library,
+            "weekly-brief-email",
+            "description: Use when sending the weekly brief email to the operator.",
+            "body",
+        );
+        write_skill(
+            &library,
+            "pdf-invoice",
+            "description: Use when rendering a PDF invoice from a template.",
+            "body",
+        );
+        write_skill(
+            &library,
+            "options-plays",
+            "description: Use when pulling the options plays for today's market.",
+            "body",
+        );
+        write_skill(
+            &library,
+            "headshot",
+            "description: Use when making a professional headshot from reference photos.",
+            "body",
+        );
+        // Noise, so the IDF is realistic rather than five perfectly separated rows.
+        for index in 0..40 {
+            write_skill(
+                &library,
+                &format!("filler-{index:02}"),
+                &format!("description: Use when handling unrelated task {index} about nothing."),
+                "body",
+            );
+        }
+        let db = db();
+        let (skills, _) = list(&db, Some(&library.display().to_string())).expect("library");
+        for message in [
+            "check the warehouse lane health",
+            "send me the weekly brief",
+            "pull the options plays for today",
+            "make a headshot from these photos",
+            "morning",
+        ] {
+            let ranked = rank_for(message, &skills, 3);
+            let top = ranked
+                .first()
+                .map(|skill| format!("{}={:.3}", skill.key, relevance_in(message, skill, &skills)))
+                .unwrap_or_else(|| "-".to_owned());
+            println!("{message:42} -> {top}");
+        }
+    }
+
+    /// The five-message check the handoff asks for, printed in one run.
+    ///
+    /// Ignored by default because it measures rather than asserts; the assertions it
+    /// would make are covered by the individual tests above.
+    #[test]
+    #[ignore = "measurement harness; run with --ignored --nocapture"]
+    fn digest_for_five_messages() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "warehouse-lane-health",
+            "description: Use when checking the sports warehouse lane health and disk state.",
+            "Inspect every lane.",
+        );
+        write_skill(
+            &library,
+            "weekly-brief-email",
+            "description: Use when sending the weekly brief email to the operator.",
+            "Draft and send it.",
+        );
+        write_skill(
+            &library,
+            "pdf-invoice",
+            "description: Use when rendering a PDF invoice from a template.",
+            "Render it.",
+        );
+        write_skill(
+            &library,
+            "options-plays",
+            "description: Use when pulling the options plays for today's market.",
+            "Pull the plays.",
+        );
+        write_skill(
+            &library,
+            "headshot",
+            "description: Use when making a professional headshot from reference photos.",
+            "Generate one.",
+        );
+        for index in 0..40 {
+            write_skill(
+                &library,
+                &format!("filler-{index:02}"),
+                &format!("description: Use when handling unrelated task {index} about nothing."),
+                "body",
+            );
+        }
+        let db = db();
+        for message in [
+            "check the warehouse lane health",
+            "send me the weekly brief",
+            "pull the options plays for today",
+            "make a headshot from these photos",
+            "morning",
+        ] {
+            let catalog = catalog_for_query(&db, true, Some(&library.display().to_string()), Some(message))
+                .expect("a catalog");
+            let keys: Vec<&str> = catalog
+                .lines()
+                .filter_map(|line| line.strip_prefix("- `"))
+                .filter_map(|line| line.split('`').next())
+                .collect();
+            let injected = catalog
+                .lines()
+                .find(|line| line.starts_with("## Applied procedure:"))
+                .map(|line| line.trim_start_matches("## Applied procedure: ").to_owned())
+                .unwrap_or_else(|| "none".to_owned());
+            println!("{message:42} digest={keys:?}");
+            println!("{:42} injected={injected}", "");
+        }
+    }
+
+    /// A search finds a deep skill by its words, best first.
+    #[test]
+    fn find_returns_a_deep_skill_by_its_description() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "sportsbook-odds",
+            "description: Use when reading sportsbook market lines and odds.",
+            "body",
+        );
+        for index in 0..30 {
+            write_skill(
+                &library,
+                &format!("filler-{index:02}"),
+                &format!("description: Use when doing filler task {index}."),
+                "body",
+            );
+        }
+        let db = db();
+        let access = Access::new(db, Some(library.display().to_string()));
+        let found = access
+            .find("sportsbook market odds", MAX_FIND)
+            .expect("a search");
+        let first = found.lines().next().unwrap_or_default();
+        assert!(
+            first.starts_with("sportsbook-odds:"),
+            "the deep skill leads: {found}"
+        );
+    }
+
+    /// The caller cannot ask for more than the cap.
+    #[test]
+    fn find_caps_results_at_eight() {
+        let (_dir, library) = scratch();
+        for index in 0..20 {
+            write_skill(
+                &library,
+                &format!("warehouse-{index:02}"),
+                "description: Use when checking the warehouse lane.",
+                "body",
+            );
+        }
+        let db = db();
+        let access = Access::new(db, Some(library.display().to_string()));
+        let found = access.find("warehouse lane", 50).expect("a search");
+        assert_eq!(
+            found.lines().count(),
+            MAX_FIND,
+            "asked for 50, got the cap: {found}"
+        );
+    }
+
+    /// An empty query is an empty answer, not an error.
+    #[test]
+    fn find_with_an_empty_query_is_not_an_error() {
+        let (_dir, library) = scratch();
+        write_skill(&library, "one", "description: Use when one.", "body");
+        let db = db();
+        let access = Access::new(db, Some(library.display().to_string()));
+        assert_eq!(access.find("   ", MAX_FIND).expect("no error"), "");
+        assert_eq!(access.find("", MAX_FIND).expect("no error"), "");
+    }
+
+    /// The search tool is offered with the read, and only when the library is.
+    #[test]
+    fn find_is_offered_alongside_read() {
+        let spec = find_spec();
+        assert_eq!(spec.name, FIND_TOOL);
+        assert!(spec.description.contains("Search every skill"));
+        let parameters = &spec.parameters;
+        assert_eq!(parameters["required"], serde_json::json!(["query"]));
+        assert_eq!(
+            parameters["properties"]["limit"]["default"],
+            serde_json::json!(MAX_FIND)
+        );
+    }
+
+    /// A skill built in memory, for ranking tests that do not need files.
+    fn skill(key: &str, description: &str, use_count: i64) -> Skill {
+        Skill {
+            key: key.to_owned(),
+            name: key.to_owned(),
+            description: Some(description.to_owned()),
+            path: String::new(),
+            enabled: true,
+            bytes: 0,
+            origin: crate::learning::Origin::Operator,
+            state: crate::learning::State::Active,
+            pinned: false,
+            editable: true,
+            use_count,
+            last_used: None,
+            archived_at: None,
+            archived_reason: None,
+        }
+    }
+
+    /// A relevant skill beats a famous one.
+    ///
+    /// This is the cold-start bug: 183 skills sit at `use_count = 0` and could never
+    /// enter a block ordered by lifetime popularity, so a new skill that matched the
+    /// task perfectly was invisible forever.
+    #[test]
+    fn a_relevant_skill_outranks_a_popular_one() {
+        let library = vec![
+            skill(
+                "unraid-wipe",
+                "Use when verifying an Unraid array wipe and the warehouse disk state.",
+                5000,
+            ),
+            skill(
+                "sportsbook-odds",
+                "Use when reading sportsbook odds and market lines.",
+                1,
+            ),
+        ];
+        let ranked = rank_for("verify the unraid warehouse wipe", &library, 10);
+        assert_eq!(
+            ranked[0].key, "unraid-wipe",
+            "relevance wins over use_count"
+        );
+    }
+
+    /// A skill nobody has ever read can reach the top.
+    #[test]
+    fn a_never_read_skill_can_rank_first() {
+        let library = vec![
+            skill("popular", "Use when doing something unrelated.", 900),
+            skill("brand-new", "Use when rendering a PDF invoice.", 0),
+        ];
+        let ranked = rank_for("render the pdf invoice", &library, 10);
+        assert_eq!(ranked[0].key, "brand-new");
+        assert_eq!(ranked[0].use_count, 0, "and it is still a cold row");
+    }
+
+    /// Pinned first, and not counted against the limit.
+    #[test]
+    fn pinned_skills_lead_and_are_not_counted_against_the_limit() {
+        let mut pinned = skill("always-on", "Use when it is Tuesday.", 0);
+        pinned.pinned = true;
+        let library = vec![
+            skill("match-one", "Use when handling warehouse health.", 5),
+            skill("match-two", "Use when handling warehouse disks.", 4),
+            pinned,
+        ];
+        let ranked = rank_for("warehouse health", &library, 1);
+        assert_eq!(ranked[0].key, "always-on", "pinned leads");
+        assert_eq!(ranked.len(), 2, "the limit applies to the scored tail only");
+        assert_eq!(ranked[1].key, "match-one");
+    }
+
+    /// No message reproduces the legacy order exactly.
+    #[test]
+    fn an_empty_query_reproduces_the_legacy_order() {
+        let library = vec![
+            skill("b-skill", "Use when b.", 1),
+            skill("a-skill", "Use when a.", 1),
+            skill("hot", "Use when hot.", 50),
+        ];
+        let ranked = rank_for("   ", &library, 10);
+        assert_eq!(
+            ranked.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+            vec!["hot", "a-skill", "b-skill"],
+            "use_count then key, as before"
+        );
+    }
+
+    /// The same message and library give the same order, every time.
+    #[test]
+    fn ranking_is_deterministic() {
+        let library = vec![
+            skill("a", "Use when handling warehouse health.", 3),
+            skill("b", "Use when handling warehouse disks.", 3),
+            skill("c", "Use when sending mail.", 0),
+        ];
+        let first: Vec<String> = rank_for("warehouse health", &library, 10)
+            .iter()
+            .map(|s| s.key.clone())
+            .collect();
+        for _ in 0..10 {
+            let again: Vec<String> = rank_for("warehouse health", &library, 10)
+                .iter()
+                .map(|s| s.key.clone())
+                .collect();
+            assert_eq!(first, again, "the same input gives the same digest");
+        }
     }
 
     fn write_skill(library: &Path, key: &str, front: &str, body: &str) {
@@ -1044,7 +2042,7 @@ mod tests {
         store::settings_put(&db, &setting_key("quiet"), "false").expect("the switch");
 
         let (skills, _) = list(&db, Some(&raw)).expect("the library");
-        let catalog = catalog(&skills).expect("a catalog");
+        let catalog = catalog(&skills, None).expect("a catalog");
         assert!(catalog.contains("`deploy`"), "{catalog}");
         assert!(!catalog.contains("`quiet`"), "{catalog}");
         assert!(matches!(
@@ -1064,10 +2062,14 @@ mod tests {
         );
         let db = db();
         let (skills, _) = list(&db, Some(&library.display().to_string())).expect("the library");
-        let catalog = catalog(&skills).expect("a catalog");
+        let catalog = catalog(&skills, None).expect("a catalog");
         assert!(catalog.contains("Ship it"), "{catalog}");
         assert!(!catalog.contains("SECRET STEP ORDER"), "{catalog}");
-        assert!(catalog.contains("read_skill"), "{catalog}");
+        // The header no longer tells the model to call `read_skill` before following
+        // one - that coaxing is gone, and a strong match is applied without a call.
+        // What the block still names is the finder, which is how a turn reaches a
+        // skill the digest left out.
+        assert!(catalog.contains("find_skill"), "{catalog}");
     }
 
     /// The prompt block is bounded, and it says so out loud.
@@ -1091,12 +2093,20 @@ mod tests {
         let db = db();
         let (skills, _) = list(&db, Some(&library.display().to_string())).expect("the library");
         assert_eq!(skills.len(), 120);
-        let catalog = catalog(&skills).expect("a catalog");
+        let catalog = catalog(&skills, None).expect("a catalog");
         let named = catalog.matches("- `skill-").count();
-        assert_eq!(named, MAX_CATALOG_PROMPT, "{catalog}");
+        // The block names the digest, not the old forty. With no query this is the
+        // legacy order truncated to MAX_DIGEST, which is what a caller with no
+        // message still gets.
+        assert_eq!(named, MAX_DIGEST, "{catalog}");
         assert!(
-            catalog.contains(&format!("{} more skill(s)", 120 - MAX_CATALOG_PROMPT)),
+            catalog.contains(&format!("{} more skill(s)", 120 - MAX_DIGEST)),
             "the block states what it left out: {catalog}"
+        );
+        // And it names the finder, so the omission is actionable rather than a gap.
+        assert!(
+            catalog.contains("`find_skill`"),
+            "the remainder line says how to search: {catalog}"
         );
     }
 
@@ -1115,7 +2125,7 @@ mod tests {
         crate::learning::note_use(&db, "well-used").expect("another read");
 
         let (skills, _) = list(&db, Some(&library.display().to_string())).expect("the library");
-        let catalog = catalog(&skills).expect("a catalog");
+        let catalog = catalog(&skills, None).expect("a catalog");
         assert!(
             !catalog.contains("put-away"),
             "an archived skill is out of the library: {catalog}"

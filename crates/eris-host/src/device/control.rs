@@ -829,6 +829,13 @@ pub async fn skills_list(State(service): State<DeviceService>, headers: HeaderMa
                         "last_used": skill.last_used,
                         "archived_at": skill.archived_at,
                         "reason": skill.archived_reason,
+                        // Read-only audit, so an operator can see why a skill local
+                        // retrieval will never surface. Empty is the ordinary case;
+                        // a warning never blocks anything.
+                        "warnings": crate::skills::lint_description(
+                            &skill.key,
+                            skill.description.as_deref().unwrap_or_default(),
+                        ),
                     })
                 })
                 .collect();
@@ -3844,9 +3851,7 @@ fn seal_claude_token(token: &str) -> Result<(), String> {
         // daemon's to do if it ever gained that path.
         origin: core_domain::provider::TokenOrigin::Login,
     };
-    store
-        .write(&record)
-        .map_err(|error| error.to_string())
+    store.write(&record).map_err(|error| error.to_string())
 }
 
 /// `PUT /v1/harness/tools/claude-code/auth` - store a sign-in token.

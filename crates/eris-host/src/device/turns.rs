@@ -2431,8 +2431,15 @@ impl TurnHub {
         let skills_dir = crate::web::store::settings_get(store.db(), crate::skills::SETTING_DIR)
             .ok()
             .flatten();
-        let skills_catalog =
-            crate::skills::catalog_for(store.db(), skills_enabled, skills_dir.as_deref());
+        // Ranked against the operator's message, exactly as the browser ranks.
+        // A divergence here is the defect the browser comment warns about: the two
+        // surfaces must offer the same digest and the same tools.
+        let skills_catalog = crate::skills::catalog_for_query(
+            store.db(),
+            skills_enabled,
+            skills_dir.as_deref(),
+            conversation.as_ref().map(|turn| turn.question.as_str()),
+        );
         let skills = skills_catalog
             .is_some()
             .then(|| crate::skills::Access::new(store.db().clone(), skills_dir.clone()));
