@@ -17,12 +17,26 @@ struct ReasoningView: View {
     let reasoning: String
     let isStreaming: Bool
     let duration: TimeInterval?
+    /// When this turn began, from the message it belongs to.
+    ///
+    /// The counter used to run off `@State startedAt = .now`, reset by
+    /// `.task(id: isStreaming)`. That task runs on every re-mount as well as on an
+    /// id change, and a streaming assistant message re-mounts constantly while
+    /// deltas arrive - so `startedAt` was pushed to `.now` several times a second
+    /// and the label read "Thinking... 0s" for the whole turn. Measured on
+    /// 2026-11-28: a 9-minute turn showed 0s while 47 KB of reasoning streamed
+    /// beneath it. The caller's own timestamp cannot drift like that.
+    var startedAt: Date?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     @State private var isLarge = false
     @State private var shimmerPhase: CGFloat = -1
-    @State private var startedAt: Date = .now
+    /// Only used when the caller supplied no start date.
+    @State private var mountedAt: Date = .now
+
+    /// The moment the counter measures from.
+    private var tickFrom: Date { startedAt ?? mountedAt }
 
     private let streamingViewportHeight: CGFloat = 132
     /// Build 128.56: large monitor viewport - ~52% of the screen height so a
@@ -52,7 +66,8 @@ struct ReasoningView: View {
         // task(id:) so state re-syncs on value change AND on LazyVStack re-mount.
         .task(id: isStreaming) {
             if isStreaming {
-                startedAt = .now
+                // Do NOT touch the clock here. This task re-runs on every re-mount,
+                // and resetting the start on each one froze the counter at 0s.
                 isExpanded = true
                 guard !reduceMotion else { return }
                 withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) {
@@ -142,9 +157,9 @@ struct ReasoningView: View {
                         .foregroundStyle(isStreaming ? Design.Brand.accent : Design.Colors.secondaryForeground)
 
                     if isStreaming {
-                        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                        TimelineView(.periodic(from: tickFrom, by: 1)) { context in
                             shimmering(
-                                Text("Thinking… \(Int(context.date.timeIntervalSince(startedAt)))s")
+                                Text("Thinking… \(Int(context.date.timeIntervalSince(tickFrom)))s")
                             )
                         }
                     } else {

@@ -371,7 +371,10 @@ struct MessageBubble: View, Equatable {
                     ReasoningView(
                         reasoning: message.reasoning,
                         isStreaming: message.isStreaming,
-                        duration: message.reasoningDuration
+                        duration: message.reasoningDuration,
+                        // The turn's own start, so the counter cannot be reset by a
+                        // re-mount while deltas stream.
+                        startedAt: message.timestamp
                     )
                     .transition(.opacity)
                 }
