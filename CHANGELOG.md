@@ -791,6 +791,16 @@ observe; commit history carries the detail.
 
 ## 1.11.0
 
+- **A dead harness token is refused instead of hanging the delegate.** A turn called
+  `delegate_to_harness` and the call took six minutes forty-six seconds to come back
+  as `{"exit_code":143,"stdout":"","stderr":""}` with no reason in it. The stored
+  Claude Code token had expired; `claude --print` printed its verdict to a stream
+  nothing was reading yet and then waited. The daemon already had a real probe for
+  this question - one tiny `--print` round trip, bounded at 25s - but it was wired
+  only to the sign-in status screen, so the delegate never asked. It is now asked
+  before the spawn and refuses in about a second with `harness_not_signed_in`, which
+  is the one thing the fix needs to be: immediate and named.
+
 - **Two build warnings that would become errors, found by JJ.** `#[must_use]` had been
   left on a constant rather than the function it described - accepted by today's
   compiler, a hard error in a future one - and a parameter survived a refactor with
