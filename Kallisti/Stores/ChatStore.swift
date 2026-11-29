@@ -1740,6 +1740,33 @@ final class ChatStore {
     ///
     /// Items in ambiguous/corrupted states are NEVER auto-resubmitted — they
     /// surface as visible failures with manual retry controls.
+    /// Drain the queue when nothing is running and nothing is stopping it.
+    ///
+    /// The queue chain only advanced from `submitNextEligible`'s terminal path: a
+    /// turn ends, that call fires, the next item goes. When the app did not know a
+    /// turn had ended - the stream detached, or a row was left at `.sending` - that
+    /// call never came and a queued message sat behind nothing forever. The operator
+    /// saw "1 queued message - will send after this turn" with no turn to stop, and
+    /// no message ever sent. Measured on 2026-11-28 alongside a daemon job holding a
+    /// live lease the phone could not see.
+    ///
+    /// Safe to call often: `submitNextEligible` is the only thing that submits, it is
+    /// re-entrancy guarded per conversation, and it no-ops while a lease is held. So
+    /// this is "try to advance" rather than "force".
+    func drainQueueIfIdle() async {
+        guard let conversationID = conversation?.id else { return }
+        guard heraldClient.connectionStatus == .connected else { return }
+        guard !restartInProgress else { return }
+        guard queuedCountForCurrentConversation > 0 else { return }
+        // Something is genuinely running: let it finish and drain normally.
+        guard !isStreaming, streamingPhase == .idle else { return }
+        guard activeLeases[conversationID] == nil else { return }
+        guard !outboxItems.contains(where: { $0.conversationID == conversationID && $0.isInFlight })
+        else { return }
+        Self.logger.info("drainQueueIfIdle: queue held by nothing, advancing conv=\(conversationID.uuidString.prefix(8))")
+        await submitNextEligible(for: conversationID)
+    }
+
     func recoverOutbox() async {
         guard !restartInProgress else { return }
         // Offline — settling accepted jobs or resubmitting would only fail
@@ -4376,8 +4403,30 @@ final class ChatStore {
         return nil
     }
 
+    /// Whether a send is genuinely in flight, which is not the same as a row that
+    /// still says `.sending`.
+    ///
+    /// The old definition asked the transcript, and a QUEUED message keeps its
+    /// optimistic user row at `.sending` until it is submitted - so waiting behind a
+    /// live turn and waiting behind nothing looked identical. That mattered because
+    /// `startServerTurnWatchIfNeeded` refuses to run while this is true, and the watch
+    /// is the only thing that surfaces a turn the phone is not streaming: the app then
+    /// showed no Stop, offered "queued message - will send after this turn" for a turn
+    /// it could not see, and the queue could not drain because nothing ended. Measured
+    /// on 2026-11-28: daemon job `01a22567-c9f1` was running with a live lease while
+    /// the phone showed no active turn at all.
+    ///
+    /// The outbox is the authority on submission: an item is in flight only while it
+    /// is materialising, submitting, or accepted. A row that says `.sending` with no
+    /// such item behind it is stale UI, not work, and must not block the watch.
     private var hasPendingMessages: Bool {
-        conversation?.messages.contains(where: { $0.sender == .user && $0.status == .sending }) == true
+        if outboxItems.contains(where: { $0.conversationID == conversation?.id && $0.isInFlight }) {
+            return true
+        }
+        // No outbox item owns this conversation, so nothing is being submitted. Any
+        // `.sending` row is left over from a force-quit or a dropped attempt, and
+        // `settleStaleTransientState` is what clears it.
+        return false
     }
 
     /// Build 128.46: reconcile transient send/stream state left over from a

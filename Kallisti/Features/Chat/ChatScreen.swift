@@ -318,6 +318,16 @@ struct ChatScreen: View {
                 // after the active turn (Electron parity).
                 if chatStore.queuedCountForCurrentConversation > 0 || chatStore.isQueueHeld {
                     queueStatusBar
+                        // The banner is drawn exactly when a queue exists, which is the
+                        // one moment a stalled queue is visible. Ask the store to
+                        // advance it: a real running turn makes this a no-op, and
+                        // nothing running means the message the operator is staring at
+                        // finally goes. Without it the only recovery was leaving the
+                        // chat and coming back, because nothing else retried the chain.
+                        .task(id: chatStore.queuedCountForCurrentConversation) {
+                            guard chatStore.queuedCountForCurrentConversation > 0 else { return }
+                            await chatStore.drainQueueIfIdle()
+                        }
                 }
                 if chatStore.activeSubagentCount > 0 {
                     subagentWaitBar
@@ -1842,7 +1852,20 @@ struct ChatScreen: View {
         if chatStore.isQueueHeld {
             return count > 0 ? "\(count) queued message\(count == 1 ? "" : "s") held" : "Queue held"
         }
-        return count > 0 ? "\(count) queued message\(count == 1 ? "" : "s") - will send after this turn" : "Queue ready"
+        guard count > 0 else { return "Queue ready" }
+        let plural = count == 1 ? "" : "s"
+        // Only promise the wait when there is something to wait for.
+        //
+        // This read "will send after this turn" whenever the queue was not held,
+        // whether or not a turn existed. In the stuck state the operator saw a
+        // promise about a turn, and no turn to stop - which reads as the app refusing
+        // to send for no reason. When nothing is running the queue is not waiting on
+        // anything; it is about to drain, or it is stuck, and either way the sentence
+        // should not claim a turn.
+        if chatStore.isStreaming || chatStore.streamingPhase != .idle {
+            return "\(count) queued message\(plural) - will send after this turn"
+        }
+        return "\(count) queued message\(plural) ready to send"
     }
 
     // D4: contextWarningBanner removed — was driven by fabricated percentage.
