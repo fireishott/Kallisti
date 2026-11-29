@@ -362,6 +362,17 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
     let id: String
     /// The stored title.
     let title: String
+    /// The model this conversation is on, provider-qualified.
+    ///
+    /// The daemon records a model PER CONVERSATION (`chat_conversations.model`),
+    /// writes it on every turn, and returns it here so a client can draw the right
+    /// chip for the chat it reopened. This field did not exist on the client, so
+    /// the decoder dropped it and the only model the app knew about was the
+    /// process-global picked in the last picker: open chat A after switching chat B
+    /// to MiniMax and A's chip read MiniMax while A's turns kept running on A's own
+    /// recorded model. Optional so a daemon that does not send the key still
+    /// decodes; absent means the conversation has never run a turn.
+    let model: String?
     /// The transcript, oldest first.
     let messages: [ErisConversationMessage]
     /// Whether the daemon bounded the page, so older rows are not in this body.
@@ -384,7 +395,8 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
         messages: [ErisConversationMessage],
         truncated: Bool,
         hasMore: Bool? = nil,
-        totals: ErisConversationTotals? = nil
+        totals: ErisConversationTotals? = nil,
+        model: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -392,6 +404,7 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
         self.truncated = truncated
         self.hasMore = hasMore
         self.totals = totals
+        self.model = model
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -401,6 +414,7 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
         case truncated
         case hasMore = "has_more"
         case totals
+        case model
     }
 
     init(from decoder: any Decoder) throws {
@@ -417,7 +431,8 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
             messages: try container.decodeIfPresent([ErisConversationMessage].self, forKey: .messages) ?? [],
             truncated: try container.decodeIfPresent(Bool.self, forKey: .truncated) ?? false,
             hasMore: try container.decodeIfPresent(Bool.self, forKey: .hasMore),
-            totals: try container.decodeIfPresent(ErisConversationTotals.self, forKey: .totals)
+            totals: try container.decodeIfPresent(ErisConversationTotals.self, forKey: .totals),
+            model: try container.decodeIfPresent(String.self, forKey: .model)
         )
     }
 

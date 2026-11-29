@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 // MARK: - Eris-backed Herald client
 //
@@ -24,6 +25,16 @@ enum ErisHeraldError: Error, LocalizedError {
 @MainActor
 final class ErisHeraldClient: HeraldClientProtocol {
     var connectionStatus: ConnectionStatus = .disconnected
+
+    private static let logger = Logger(subsystem: "net.fihonline.kallisti", category: "ErisHeraldClient")
+
+    /// Resolve the daemon job id of an accepted turn from the DURABLE outbox.
+    ///
+    /// The liveness probe cannot read the outbox itself - that record belongs to
+    /// the chat store - so the store injects this. It is the difference between a
+    /// probe that only knows turns THIS PROCESS sent and one that knows a turn
+    /// which outlived the app.
+    var durableJobIDProvider: ((UUID) -> String?)?
 
     /// A turn comes back as frames; there is no other form to ask for.
     var streamsOnly: Bool { true }
@@ -731,7 +742,11 @@ final class ErisHeraldClient: HeraldClientProtocol {
             id: id,
             title: detail.displayTitle,
             messages: Self.messages(from: detail),
-            sessionKey: conversationID
+            sessionKey: conversationID,
+            // The daemon's own answer for what THIS chat runs on. Carrying it is
+            // what lets the picker show this chat's model instead of whichever
+            // model was picked last somewhere else.
+            model: Self.nonEmpty(detail.model)
         )
         currentConversation = conversation
         return conversation
@@ -1186,27 +1201,81 @@ final class ErisHeraldClient: HeraldClientProtocol {
     /// turn this conversation started, which is an honest `false` rather than a
     /// guess.
     func resumeActiveSessionIfNeeded() async -> Bool {
-        guard let localID = currentConversation?.id,
-              let daemonJobID = trackedJobIDByLocalConversation[localID],
-              !daemonJobID.isEmpty,
-              let client = await pairedClient()
-        else { return false }
-        // A 401/404/timeout is not "still running": this probe exists to stop
-        // the app inventing liveness, so a failed read answers false and lets
-        // the caller's own deadline govern.
-        guard let state = try? await client.jobState(daemonJobID) else { return false }
-        let raw = (state.state ?? "").lowercased()
-        guard !raw.isEmpty else { return false }
-        let terminal = ["succeeded", "failed", "cancelled", "canceled",
-                        "interrupted", "expired", "terminal"]
-        if terminal.contains(raw) {
-            // Settled while nobody was watching. Drop the id so the next probe
-            // does not ask about a job that will never move again.
-            trackedJobIDByLocalConversation.removeValue(forKey: localID)
+        guard let localID = currentConversation?.id else { return false }
+        guard let client = await pairedClient() else { return false }
+
+        // Ask about the turn this chat is on, by the id the daemon gave it.
+        //
+        // The in-memory map is filled only by a send or a reattach IN THIS
+        // PROCESS, so on its own it answers "nothing is running" for every turn
+        // that outlived the process that started it: a force-quit, a background
+        // kill, or a turn sent before the app was last relaunched. That is not
+        // hypothetical - a screenshot at 6:15 AM on 2026-11-29 read "1 queued
+        // message ready to send" with no activity while the daemon was twelve
+        // minutes into job 01a226f9. The id also survives in the durable outbox,
+        // so consult that owner before concluding anything.
+        var daemonJobID = Self.nonEmpty(trackedJobIDByLocalConversation[localID])
+            ?? Self.nonEmpty(durableJobIDProvider?(localID))
+        // Still nothing. The daemon may hold a turn this device never recorded
+        // (another device sent it, or the record was pruned), so ask the session
+        // and scope each candidate by the conversation it names.
+        if daemonJobID == nil {
+            daemonJobID = await liveTurnForConversation(client, localID: localID)
+        }
+        guard let daemonJobID else {
+            Self.logger.info("resumeActiveSessionIfNeeded: no daemon job attributable to this chat - answering not-running")
             return false
         }
+        // A read that fails is NOT "finished". This probe exists to stop the app
+        // inventing liveness; the same rule forbids inventing death, so the
+        // caller's own deadline governs.
+        guard let live = await isJobLive(client, daemonJobID) else {
+            Self.logger.info("resumeActiveSessionIfNeeded: could not read job \(daemonJobID.prefix(8)) - leaving the caller its deadline")
+            return false
+        }
+        if live {
+            trackedJobIDByLocalConversation[localID] = daemonJobID
+        } else if trackedJobIDByLocalConversation[localID] == daemonJobID {
+            trackedJobIDByLocalConversation.removeValue(forKey: localID)
+        }
+        return live
+    }
+
+    /// The daemon job id of any turn the daemon still holds for one chat.
+    ///
+    /// `session.turns` carries a state but not a conversation, and `turn.state`
+    /// carries both, so the session narrows the candidates and `turn.state`
+    /// scopes them. A session with nothing non-terminal costs one request.
+    private func liveTurnForConversation(_ client: ErisClient, localID: UUID) async -> String? {
+        guard let conversationID = conversationIDByLocalID[localID],
+              let sessionID = store.lastSessionID,
+              let session = try? await client.session(sessionID: sessionID)
+        else { return nil }
+        for turn in session.turns where !Self.isTerminalTurnState(turn.state) {
+            guard let state = try? await client.jobState(turn.jobID) else { continue }
+            guard !Self.isTerminalTurnState(state.state ?? "") else { continue }
+            if state.conversationID == conversationID { return turn.jobID }
+        }
+        return nil
+    }
+
+    /// Whether one daemon job is still owned by the daemon.
+    ///
+    /// `nil` means the read failed, which is NOT the same as "finished".
+    private func isJobLive(_ client: ErisClient, _ daemonJobID: String) async -> Bool? {
+        guard let state = try? await client.jobState(daemonJobID) else { return nil }
+        let raw = (state.state ?? "").lowercased()
+        guard !raw.isEmpty else { return nil }
+        if Self.isTerminalTurnState(raw) { return false }
         // `queued` and `running` both mean the daemon still owns the work.
         return raw == "running" || raw == "queued"
+    }
+
+    /// Whether a job state means nothing more will arrive for it.
+    private static func isTerminalTurnState(_ state: String) -> Bool {
+        let terminal = ["succeeded", "failed", "cancelled", "canceled",
+                        "interrupted", "expired", "terminal"]
+        return terminal.contains(state.lowercased())
     }
 
     /// Heal the device transport before an HTTP refresh decides the turn is dead.
@@ -1287,6 +1356,18 @@ final class ErisHeraldClient: HeraldClientProtocol {
         localIDByConversationID[conversationID] = local
         conversationIDByLocalID[local] = conversationID
         return local
+    }
+
+    /// A trimmed non-empty string, or nil.
+    ///
+    /// The daemon sends `""` for "this conversation has no model recorded", and a
+    /// `""` reaching the picker renders a chip with no text - so blank and absent
+    /// have to mean the same thing at the boundary.
+    static func nonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty
+        else { return nil }
+        return trimmed
     }
 
     /// A deterministic UUID for an opaque Eris id (job/session/conversation).

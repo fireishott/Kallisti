@@ -15,6 +15,17 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
     /// thread - the out-of-order cross-session mix. Optional so caches
     /// written before this build decode cleanly.
     var sessionKey: String?
+    /// The model THIS conversation is on, provider-qualified, as the daemon
+    /// records it.
+    ///
+    /// The picker used to read one process-global value, so opening a chat that
+    /// had run on the default model showed whichever model was picked last in a
+    /// different chat - while a turn in it kept using its own recorded model,
+    /// which is why the chip and the footer disagreed. The daemon already stores
+    /// this per conversation and returns it on the transcript, so the chat carries
+    /// it too. Optional: a cache written before this build, or a conversation that
+    /// has never run a turn, has no answer and must not invent one.
+    var model: String?
 
     init(
         id: UUID = UUID(),
@@ -23,7 +34,8 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
         lastActivity: Date = .now,
         latestUsage: TokenUsage? = nil,
         contextPercent: Double? = nil,
-        sessionKey: String? = nil
+        sessionKey: String? = nil,
+        model: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -32,6 +44,7 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
         self.latestUsage = latestUsage
         self.contextPercent = contextPercent
         self.sessionKey = sessionKey
+        self.model = model
     }
 
     var lastMessage: Message? {

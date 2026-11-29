@@ -4355,6 +4355,38 @@ final class ChatStore {
         }
     }
 
+    /// Record that the OPEN conversation switched to `model`.
+    ///
+    /// The daemon stores a model per conversation and the picker reads it from
+    /// here, so a switch has to land on the chat it was made in. The daemon writes
+    /// the same answer on the next turn; this is the optimistic half, so the chip
+    /// is correct immediately instead of after a transcript refresh - and it is
+    /// what makes returning to this chat show the model it is actually using.
+    /// The daemon job id of the turn accepted for one conversation, from the
+    /// DURABLE outbox.
+    ///
+    /// `resumeActiveSessionIfNeeded` asks this when its in-memory map has nothing,
+    /// which is the normal case after a relaunch or a force-quit. It is the id the
+    /// reattach paths already use; the probe simply had no way to reach it.
+    func durableDaemonJobID(for conversationID: UUID) -> String? {
+        outboxItems.first {
+            $0.conversationID == conversationID
+                && $0.state == .accepted
+                && ($0.daemonJobID?.isEmpty == false)
+        }?.daemonJobID
+    }
+
+    /// Record that the OPEN conversation switched to `model`.
+    func noteModelSwitched(_ model: String) {
+        guard let trimmed = ErisHeraldClient.nonEmpty(model),
+              var current = conversation,
+              current.model != trimmed
+        else { return }
+        current.model = trimmed
+        conversation = current
+        persistence.saveConversationCache(current)
+    }
+
     func replaceCommandCatalog(_ catalog: [SlashCommand], activeModel: String? = nil, contextWindow: Int? = nil) {
         commandCatalog = catalog.isEmpty ? SlashCommand.allBuiltIn : catalog
         if let activeModel { activeModelName = activeModel }
@@ -5687,6 +5719,15 @@ final class ChatStore {
 
         if refreshedConversation.latestUsage == nil {
             refreshedConversation.latestUsage = localConversation.latestUsage
+        }
+
+        // The daemon is authoritative about which model a chat runs on, so its
+        // answer wins whenever it gives one. It is optional on the wire, though,
+        // and a daemon that omits it would blank a model this device already
+        // knew - which would put the chip back to "Model" for a chat that has
+        // been answering with one all along.
+        if ErisHeraldClient.nonEmpty(refreshedConversation.model) == nil {
+            refreshedConversation.model = localConversation.model
         }
 
         // Local id → index in refreshedConversation.messages, for messages the

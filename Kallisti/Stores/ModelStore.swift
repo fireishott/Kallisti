@@ -53,6 +53,17 @@ final class ModelStore {
     var currentModel: ActiveModel? { activeModel }
     private var lastLoadedAt: Date?
 
+    /// Called after a switch succeeds, with the model that was picked.
+    ///
+    /// `activeModel` is process-global, so a switch made in one chat is visible
+    /// from every other chat. The daemon records the model per conversation, and
+    /// the store that owns the open chat is what can write that down, so it
+    /// subscribes here rather than the picker reaching across two stores. Without
+    /// this a switch updated only the global, and the chat's own recorded model
+    /// stayed at whatever it opened with - the chip and the turn disagreeing again
+    /// on the next transcript refresh.
+    var onModelSwitched: ((String) -> Void)?
+
     private static let refreshInterval: TimeInterval = 60
 
     /// Build 55: number of self-healing retries after a native catalog load
@@ -330,6 +341,7 @@ final class ModelStore {
             switchGeneration &+= 1
             try await erisSwitchProvider(name, provider)
             activeModel = ActiveModel(name: name, provider: provider, contextWindow: nil)
+            onModelSwitched?(provider.isEmpty ? name : "\(provider)/\(name)")
             return
         }
         if let featureClient = nativeFeatureClientProvider() {
@@ -346,6 +358,7 @@ final class ModelStore {
                 // this write. The next natural loadModels call will refresh
                 // against the now-correct session scope.
                 activeModel = ActiveModel(name: name, provider: provider, contextWindow: nil)
+                onModelSwitched?(provider.isEmpty ? name : "\(provider)/\(name)")
                 return
             } catch {
                 // NATIVE mode: do NOT fall through to the legacy relay path.

@@ -547,6 +547,14 @@ final class AppContainer {
             }
         )
         let chatStore = ChatStore(heraldClient: heraldClient, persistence: persistence)
+        // The liveness probe lives on the client, but the record that survives a
+        // relaunch lives in the chat store's durable outbox. Hand the store over so
+        // a probe fired in a fresh process can still name the turn the previous one
+        // accepted - without this it answers "nothing is running" for exactly the
+        // long turns that outlive the app.
+        erisHeraldClient.durableJobIDProvider = { [weak chatStore] conversationID in
+            chatStore?.durableDaemonJobID(for: conversationID)
+        }
         // The setting defaults to on, but the store defaults to off and was only
         // ever synced by the Settings toggle — so a fresh launch ran the whole
         // app non-streaming until the user touched that switch.

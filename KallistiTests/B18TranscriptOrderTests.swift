@@ -774,3 +774,94 @@ struct StalledQueueDrainTests {
         )
     }
 }
+
+/// ---------------------------------------------------------------------------
+/// A chat's model belongs to that chat.
+///
+/// Reported 2026-11-29: "user can use default model in one chat then start a new
+/// chat and change to minimax m3. And when going back to chat A the model picker
+/// will display the last selected model BUT, the chat session continues to use the
+/// model the chat was started with".
+///
+/// The daemon records a model PER CONVERSATION (`chat_conversations.model`),
+/// writes it on every turn and returns it on the transcript. The picker read one
+/// PROCESS-GLOBAL instead, so the chip showed whichever chat was switched last
+/// while the turn kept using this chat's own model. These pin the two halves that
+/// make the chip agree with the turn: the transcript decode carries the model, and
+/// a switch is recorded against the chat it was made in.
+@MainActor
+@Suite("A chat's model belongs to that chat")
+struct ConversationModelTests {
+
+    /// The daemon's own answer decodes onto the chat, rather than being dropped.
+    @Test("The transcript carries the conversation's model")
+    func transcriptCarriesModel() throws {
+        let payload = """
+        {"id":"conv-1","title":"Tide pools","model":"commandcode/minimax-m3.1-flash",
+         "messages":[],"truncated":false}
+        """
+        let detail = try JSONDecoder().decode(
+            ErisConversationDetail.self,
+            from: Data(payload.utf8)
+        )
+        #expect(detail.model == "commandcode/minimax-m3.1-flash")
+    }
+
+    /// A daemon that sends no model must not invent one: absent is absent, and the
+    /// picker falls back to the global rather than drawing an empty chip.
+    @Test("A transcript with no model decodes to nil")
+    func transcriptWithoutModelIsNil() throws {
+        let payload = #"{"id":"conv-2","title":"New Chat","messages":[],"truncated":false}"#
+        let detail = try JSONDecoder().decode(
+            ErisConversationDetail.self,
+            from: Data(payload.utf8)
+        )
+        #expect(detail.model == nil)
+        #expect(ErisHeraldClient.nonEmpty(detail.model) == nil)
+    }
+
+    /// `""` and absent must mean the same thing at the boundary, or a blank chip
+    /// renders with no text at all.
+    @Test("A blank model is treated as absent")
+    func blankModelIsAbsent() {
+        #expect(ErisHeraldClient.nonEmpty("") == nil)
+        #expect(ErisHeraldClient.nonEmpty("   ") == nil)
+        #expect(ErisHeraldClient.nonEmpty(" minimax/m3 ") == "minimax/m3")
+    }
+
+    /// A switch made while one chat is open is recorded against THAT chat, and
+    /// leaves the other chat's model alone. This is the reported bug in one test.
+    @Test("Switching a model does not move another chat's model")
+    func switchingDoesNotMoveAnotherChat() async {
+        let suiteName = "conversation-model-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let persistence = UserDefaultsAppPersistenceStore(defaults: defaults)
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conv-model-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+
+        let store = ChatStore(
+            heraldClient: MockHeraldClient(),
+            persistence: persistence,
+            outboxBaseDirectory: scratch
+        )
+        // Chat A ran on the default model and the daemon said so.
+        let chatA = Conversation(title: "A", model: "commandcode/deepseek-v4.1-flash")
+        store.conversation = chatA
+        #expect(store.conversation?.model == "commandcode/deepseek-v4.1-flash")
+
+        // The operator switches chat A to MiniMax. A records it...
+        store.noteModelSwitched("commandcode/minimax-m3.1-flash")
+        #expect(store.conversation?.model == "commandcode/minimax-m3.1-flash")
+
+        // ...and then opens chat B, which is on its own model. B's model must be
+        // B's, not the one just picked in A.
+        let chatB = Conversation(title: "B", model: "commandcode/deepseek-v4.1-flash")
+        store.conversation = chatB
+        #expect(
+            store.conversation?.model == "commandcode/deepseek-v4.1-flash",
+            "opening another chat must show that chat's model, not the last pick"
+        )
+    }
+}

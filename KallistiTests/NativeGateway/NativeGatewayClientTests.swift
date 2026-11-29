@@ -23,7 +23,12 @@ struct NativeGatewayClientTests {
         let sent = transport.sentFrames
         #expect(sent.count == 1)
 
-        let obj = try JSONSerialization.jsonObject(with: sent[0]) as! [String: Any]
+        // A failed count assertion above does not stop the test, and indexing an
+        // empty array TRAPS - which aborts the entire test bundle, so every other
+        // suite in that run reports as failed with a 0.000s crash log. Guard the
+        // subscript so a timing regression here fails one test, not all of them.
+        let frame = try #require(sent.first, "the transport recorded no frame")
+        let obj = try JSONSerialization.jsonObject(with: frame) as! [String: Any]
         #expect(obj["method"] as? String == "session.list")
         #expect(obj["jsonrpc"] as? String == "2.0")
         let id = obj["id"] as! Int
