@@ -107,9 +107,40 @@ final class ChatStore {
     /// Streaming phase for UI indicators (e.g. "Sending…", "Waiting…", "Streaming…").
     /// Updated by `runStreamingAttemptLegacy` as the job progresses through the SSE pipeline.
     var streamingPhase: StreamingPhase = .idle
-    /// The round the current turn is on, as the daemon announced it. Cleared
-    /// when the turn ends, so a finished chat never shows a stale counter.
-    var liveRound = LiveRoundProgress()
+    /// The round each conversation's own turn is on, as the daemon announced it.
+    ///
+    /// Per conversation, not one value for the app.
+    ///
+    /// Two fixes tried to guard a single global before this, and the operator kept
+    /// seeing the ghost: "if a session is mid turn the turn counter in the top left
+    /// will still show activity for whatever session that is, across every chat
+    /// session". Both guards were guards on WRITES or on the render, and neither
+    /// could help, because a turn running in chat A is a real round in chat A -
+    /// there is no wrong write to block and no stale value to clear. The number was
+    /// correct and belonged to the wrong screen.
+    ///
+    /// Keyed by conversation, the badge can only ever show the turn of the chat
+    /// being drawn. Nothing has to be cleared for another chat's turn to disappear
+    /// from view, which is what makes this the shape that cannot regress.
+    private var liveRoundsByConversation: [UUID: LiveRoundProgress] = [:]
+
+    /// The round the chat ON SCREEN is on, if that chat has a turn running.
+    ///
+    /// `nil`-safe by construction: a chat with no turn has no entry, so the badge
+    /// is empty rather than inherited.
+    var liveRound: LiveRoundProgress {
+        guard let conversationID = conversation?.id else { return LiveRoundProgress() }
+        return liveRoundsByConversation[conversationID] ?? LiveRoundProgress()
+    }
+
+    /// Record a conversation's round. Cleared by passing the empty value.
+    private func setLiveRound(_ progress: LiveRoundProgress, for conversationID: UUID) {
+        if progress.isVisible {
+            liveRoundsByConversation[conversationID] = progress
+        } else {
+            liveRoundsByConversation.removeValue(forKey: conversationID)
+        }
+    }
     /// Build 128.76: pending clarify question the agent parked the turn on.
     /// When non-nil the chat shows the ClarifyCard (question + tappable
     /// choices + free-text row) above the composer. The card answers via
@@ -828,7 +859,7 @@ final class ChatStore {
         // Cleared before the fetch, not after: the fetch can be slow, and the old
         // number must not be on screen for the duration of it. The turn's own
         // frames restore it the moment this conversation's stream attaches.
-        liveRound = LiveRoundProgress()
+        liveRoundsByConversation.removeValue(forKey: id)
         do {
             let refreshed = try await heraldClient.loadConversation(id: id)
             conversation = mergeConversationMetadata(from: conversation, into: refreshed)
@@ -2765,8 +2796,11 @@ final class ChatStore {
             // frames then painted another chat's counter over a thread that had not
             // run a single round - "the turn counter shows activity for whatever
             // session that is, across every chat session".
-            if Self.isCurrentConversation(state.conversationID, showing: conversation?.id) {
-                liveRound = LiveRoundProgress(count: count, total: total)
+            // Recorded against the conversation the frame BELONGS to, never the one
+            // on screen. Another chat's turn then has nowhere to write that the
+            // badge can read, so no guard is required and none can be forgotten.
+            if let owner = state.conversationID {
+                setLiveRound(LiveRoundProgress(count: count, total: total), for: owner)
             }
         case .keepalive:
             // Transport keepalives prove the connection is alive but do
@@ -2779,8 +2813,8 @@ final class ChatStore {
             // must not outlive the turn that owned it. Scoped for the same reason
             // `.round` is: a turn belonging to another chat must not clear the
             // badge the chat on screen is legitimately showing.
-            if Self.isCurrentConversation(state.conversationID, showing: conversation?.id) {
-                liveRound = LiveRoundProgress()
+            if let owner = state.conversationID {
+                setLiveRound(LiveRoundProgress(), for: owner)
             }
             guard self.activeAttemptID == attemptID else { break }
             // Build 64: turn terminated, clear any pending stall
@@ -3501,7 +3535,9 @@ final class ChatStore {
         // that had done nothing - the number belonged to a different
         // conversation. Cleared here as well as on a load, because this path
         // replaces the conversation in place without going through one.
-        liveRound = LiveRoundProgress()
+        if let archived = conversation?.id {
+            liveRoundsByConversation.removeValue(forKey: archived)
+        }
         // Durable outbox: in-flight items belong to the conversation being
         // archived — cancel them; queued items for OTHER conversations are
         // preserved (they resubmit when that conversation becomes current).

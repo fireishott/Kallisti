@@ -738,8 +738,12 @@ struct StalledQueueDrainTests {
 
         await store.drainQueueIfIdle()
 
+        // The latch is gone, which is the whole claim. It is deliberately NOT
+        // `== .idle`: once the drain actually advances, the submit sets `.sending`,
+        // and asserting a post-submit phase made this test fail for the right
+        // reason at the wrong moment.
         #expect(
-            store.streamingPhase == .idle,
+            store.streamingPhase != .stalled,
             "a phase no stream owns must be cleared so the queue can advance"
         )
         #expect(
@@ -902,5 +906,128 @@ struct LiveRoundScopingTests {
         #expect(!LiveRoundProgress().isVisible)
         #expect(LiveRoundProgress(count: 1, total: 100).isVisible)
         #expect(LiveRoundProgress(count: 44, total: 100).isVisible)
+    }
+}
+
+/// ---------------------------------------------------------------------------
+/// A round badge must not outlive the turn that showed it.
+///
+/// Reported 2026-11-29, after the scoping fix shipped: "Still getting the ghost
+/// round counting in the top left corner".
+///
+/// The first fix stopped the WRONG chat writing the badge. It did not help a value
+/// nobody ever cleared: `.finished` was the only terminal frame that reset it, so a
+/// turn ending any other way - a Stop tap, a provider refusal, a job the daemon
+/// dropped - left `round 44/100` in the toolbar permanently. The badge is drawn
+/// once for the whole app, so it read as a live turn in whatever chat was opened
+/// next.
+@MainActor
+@Suite("A round badge does not outlive its turn")
+struct GhostRoundTests {
+
+    /// The reported sequence: a turn is running, the operator opens another chat.
+    ///
+    /// "Still getting the ghost round counting in the top left corner". The badge
+    /// is drawn once for the whole app, and a stream keeps producing `.round`
+    /// frames after the operator leaves its conversation - navigation detaches
+    /// rather than cancels, which is what the resume paths are for. So the guard
+    /// has to be on the CONSUMER, not only on the write.
+    @Test("A turn running in another chat does not show its round here")
+    func anotherChatsRunningTurnShowsNoBadge() async {
+        let client = RoundThenFailClient()
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ghost-switch-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let suiteName = "ghost-switch-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+
+        let store = ChatStore(
+            heraldClient: client,
+            persistence: UserDefaultsAppPersistenceStore(defaults: defaults),
+            outboxBaseDirectory: scratch
+        )
+        store.useStreaming = true
+        let chatA = UUID()
+        store.conversation = Conversation(id: chatA, title: "A")
+
+        let send = Task { await store.sendMessage("work in A") }
+        // Let the turn start and emit at least one round.
+        try? await Task.sleep(for: .milliseconds(250))
+        // The operator opens a different chat while A is still running.
+        store.conversation = Conversation(title: "B")
+        // Let the still-running A stream keep emitting rounds.
+        try? await Task.sleep(for: .milliseconds(400))
+        send.cancel()
+
+        #expect(
+            !store.liveRound.isVisible,
+            "chat B must not inherit A's round: \(store.liveRound.text ?? "none")"
+        )
+
+        // And the structural half, which is what makes this unable to regress: the
+        // badge is read through the OPEN conversation, so switching back to A shows
+        // A's round again and switching away hides it - no clearing required.
+        store.conversation = Conversation(id: chatA, title: "A")
+        #expect(
+            store.liveRound.isVisible,
+            "returning to the chat that IS running a turn must show its round"
+        )
+        store.conversation = Conversation(title: "B")
+        #expect(!store.liveRound.isVisible, "and leaving it hides it again")
+    }
+
+    /// Emits a round, then fails. The shape of the reported ghost.
+    private final class RoundThenFailClient: HeraldClientProtocol, @unchecked Sendable {
+        var connectionStatus: ConnectionStatus = .connected
+        var streamsOnly: Bool { true }
+        private(set) var currentConversation: Conversation?
+
+        init() { currentConversation = Conversation(title: "Failing chat") }
+
+        func connect() async {}
+        func disconnect() async {}
+        func send(message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) async -> Message {
+            Message(id: clientMessageID, clientMessageID: clientMessageID, sender: .herald, content: "ok", status: .delivered)
+        }
+        func sendStreaming(message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) -> AsyncStream<StreamingUpdate> {
+            AsyncStream { continuation in
+                Task { @MainActor in
+                    continuation.yield(.messageSent(jobID: UUID(), daemonJobID: nil))
+                    try? await Task.sleep(for: .milliseconds(120))
+                    // The badge appears, and KEEPS appearing: a real stream emits
+                    // a round per tool call, so the switch below lands mid-stream.
+                    for round in 1...8 {
+                        continuation.yield(.round(count: round, total: 100))
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    // ...and the turn ends without `.finished`.
+                    continuation.yield(.failed("provider refused", category: "rate_limited", action: nil))
+                    continuation.finish()
+                }
+            }
+        }
+        func resumeStreaming(jobID: String) -> AsyncStream<StreamingUpdate> { AsyncStream { $0.finish() } }
+        func loadConversation() async -> Conversation { currentConversation ?? Conversation(title: "New Chat") }
+        func loadConversation(id: UUID) async throws -> Conversation { currentConversation ?? Conversation(id: id, title: "New Chat") }
+        func clearConversation() async throws -> Conversation { Conversation(title: "New Chat") }
+        func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation { Conversation(title: "New Chat") }
+        func listSessions(limit: Int, offset: Int, allDevices: Bool) async throws -> SessionListResponse {
+            SessionListResponse(sessions: [], total: 0)
+        }
+        func searchSessions(query: String, allDevices: Bool) async throws -> [SessionSummary] { [] }
+        func createSession(title: String) async throws -> SessionSummary { SessionSummary(id: UUID(), title: title) }
+        func ensureConversation(id: UUID) async -> Bool { true }
+        func deleteSession(id: UUID) async throws {}
+        func archiveSession(id: UUID) async throws {}
+        func togglePinSession(id: UUID) async throws -> SessionSummary { SessionSummary(id: id, title: "T") }
+        func renameSession(id: UUID, title: String) async throws -> SessionSummary { SessionSummary(id: id, title: title) }
+        func generateSessionTitle(sessionId: UUID, userMessage: String, assistantMessage: String) async throws -> String { "T" }
+        func getJobStatus(_ jobId: UUID) async -> LiveHeraldClient.JobStatusResponse? { nil }
+        func sendMessage(_ text: String, conversationID: UUID, clientMessageID: UUID) async throws -> Message {
+            Message(sender: .herald, content: "ok", status: .delivered)
+        }
+        func cancelJob(jobID: UUID) async throws {}
+        func resumeActiveSessionIfNeeded() async -> Bool { false }
     }
 }
