@@ -561,6 +561,13 @@ struct ChatScreen: View {
                 // the composer after the host reconnects or changes profile.
                 async let profileLoad: Void = profileStore.loadProfiles(force: true)
                 async let modelLoad: Void = modelStore.loadModels()
+                // A switch is made in a chat, so it belongs to that chat. The
+                // daemon records the model per conversation and the picker reads
+                // it from there; without this the global moved and the chat's own
+                // record did not, which is how the chip and the turn disagreed.
+                modelStore.onModelSwitched = { model in
+                    chatStore.noteModelSwitched(model)
+                }
                 // Build 33 WSB: reconcile the durable outbox - settle accepted
                 // jobs against the relay, resubmit items whose backoff elapsed,
                 // and submit queued items for this conversation.
@@ -965,12 +972,27 @@ struct ChatScreen: View {
     /// it's set from the `POST /v1/model` response after a direct switch, so
     /// preferring it here means the chip updates the moment a switch
     /// succeeds instead of waiting for the next command-catalog refresh.
+    /// What the model chip shows.
+    ///
+    /// The order matters, and it used to be wrong. `ModelStore.activeModel` is a
+    /// PROCESS-GLOBAL: it holds whichever model was picked last, in any chat. So
+    /// picking MiniMax in chat B and walking back to chat A showed MiniMax on A's
+    /// chip while A's turns kept running on A's own recorded model - the chip lied
+    /// about the thing the footer was about to report truthfully.
+    ///
+    /// The daemon records a model per conversation and returns it on the
+    /// transcript, so the open chat is the authority when it has an answer. The
+    /// globals are the fallback for a chat that has never run a turn, where
+    /// "what would the next turn use" is the only true answer.
     private var displayedModelName: String? {
         // Build 53: an EMPTY model name (not nil) must fall through to the
         // fallback labels, otherwise the iPad pill renders just the context
         // ring with no text - a bare circle that hides both the model and
         // the failure state. Treat blank/whitespace as "no model".
-        let raw = modelStore.activeModel?.name ?? chatStore.activeModelName ?? hostStore.currentHost?.heraldModel
+        let raw = ErisHeraldClient.nonEmpty(chatStore.conversation?.model)
+            ?? modelStore.activeModel?.name
+            ?? chatStore.activeModelName
+            ?? hostStore.currentHost?.heraldModel
         guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return raw
     }
