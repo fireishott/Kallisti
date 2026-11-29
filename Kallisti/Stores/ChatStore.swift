@@ -1759,7 +1759,28 @@ final class ChatStore {
         guard !restartInProgress else { return }
         guard queuedCountForCurrentConversation > 0 else { return }
         // Something is genuinely running: let it finish and drain normally.
-        guard !isStreaming, streamingPhase == .idle else { return }
+        guard !isStreaming else { return }
+        // A non-idle phase with no stream behind it is a latch, not a running
+        // turn. It used to block this drain forever: the watchdog set the phase
+        // to `.stalled`, nothing cleared it because no stream would ever end,
+        // and every tick concluded "something is running" about a turn that had
+        // already been abandoned on screen. The operator's message then sat in
+        // the queue while the banner promised it would "send after this turn".
+        //
+        // The phase is only trustworthy while a stream owns it. With no stream,
+        // no in-flight outbox item and no lease, the honest reading is idle - so
+        // ask the daemon once, and clear the latch when it agrees the turn is
+        // gone. When the daemon says the turn IS alive, keep the phase: that is
+        // a real turn this device simply is not reading, and the server-turn
+        // watch is what surfaces it.
+        if streamingPhase != .idle {
+            let stillRunning = await heraldClient.resumeActiveSessionIfNeeded()
+            guard !stillRunning else { return }
+            guard !isStreaming else { return }
+            Self.logger.info("drainQueueIfIdle: clearing latched phase \(String(describing: self.streamingPhase)) - no stream owns it")
+            streamingPhase = .idle
+            if sendPhase != .idle { sendPhase = .idle }
+        }
         guard activeLeases[conversationID] == nil else { return }
         guard !outboxItems.contains(where: { $0.conversationID == conversationID && $0.isInFlight })
         else { return }

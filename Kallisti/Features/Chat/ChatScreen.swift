@@ -1862,7 +1862,12 @@ struct ChatScreen: View {
         // to send for no reason. When nothing is running the queue is not waiting on
         // anything; it is about to drain, or it is stuck, and either way the sentence
         // should not claim a turn.
-        if chatStore.isStreaming || chatStore.streamingPhase != .idle {
+        //
+        // The phase alone is not evidence of a turn: after a stall it stays
+        // non-idle with no stream behind it, and the banner then promised a wait
+        // on a turn the app had already given up on. Ask what is actually
+        // running: a live stream, or a server turn the watch has surfaced.
+        if chatStore.isStreaming || chatStore.isServerTurnActive {
             return "\(count) queued message\(plural) - will send after this turn"
         }
         return "\(count) queued message\(plural) ready to send"

@@ -186,6 +186,18 @@ final class ErisDaemonStore {
         defaults.set(sessionID, forKey: DefaultsKey.lastSession)
     }
 
+    /// The session this device last wrote into, if one was ever recorded.
+    ///
+    /// The daemon keys a session to one device and reports its turns as a list,
+    /// so this id is what lets the chat ask "is anything of mine still running"
+    /// without naming a job. `nil` means nothing has been queued yet, which is
+    /// not the same as "nothing is running".
+    var lastSessionID: String? {
+        let raw = defaults.string(forKey: DefaultsKey.lastSession) ?? ""
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     // MARK: Wiring
 
     /// Move to paired and start the sensor pipeline for that daemon.

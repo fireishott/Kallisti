@@ -617,3 +617,160 @@ struct TurnOrderTests {
         #expect(rows.map(\.content) == ["one", "two", "three", "four"])
     }
 }
+
+
+/// ---------------------------------------------------------------------------
+/// A latched stream phase must not be able to hold the queue forever.
+///
+/// Reported 2026-11-28, twice, with screenshots: "app looking like no activity
+/// going on and user is having to put in a nudge... not a nudge to the agent but
+/// more of a refresh of the app". Then, exactly: "a banner across the bottom to
+/// queue the message will come but no turn to stop or steer. Message just stuck
+/// in a hold."
+///
+/// The mechanism these tests pin: `drainQueueIfIdle` refused to advance while
+/// `streamingPhase != .idle`, and the one thing that sets that phase after a
+/// stall - the watchdog - has no stream left to clear it. So every tick answered
+/// "something is running" about a turn that no longer existed, the banner
+/// promised the message would "send after this turn", and it never did.
+///
+/// Live daemon job `01a22578-0ae9` is the turn behind that screenshot: it held a
+/// live lease and kept writing frames while the phone showed no active turn.
+
+@MainActor
+@Suite("A stalled turn cannot latch the queue")
+struct StalledQueueDrainTests {
+
+    private func makeStallScratchDirectory() -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("stalled-queue-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func makeStallPersistence() -> any AppPersistenceStoreProtocol {
+        let suiteName = "stalled-queue-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        return UserDefaultsAppPersistenceStore(defaults: defaults)
+    }
+
+    /// A client that reports a connected transport but knows no live turn, which
+    /// is what the phone had after the watchdog gave up: the daemon socket was
+    /// there, the turn it had been reading was not.
+    private final class StallBlindClient: HeraldClientProtocol, @unchecked Sendable {
+        var connectionStatus: ConnectionStatus = .connected
+        var streamsOnly: Bool { true }
+        private(set) var currentConversation: Conversation?
+        var probeCalls = 0
+        /// Whether the daemon still owns a turn for this conversation.
+        var live = false
+
+        init(conversation: Conversation) {
+            currentConversation = conversation
+        }
+
+        func connect() async {}
+        func disconnect() async {}
+        func send(message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) async -> Message {
+            Message(id: clientMessageID, clientMessageID: clientMessageID, sender: .herald, content: "ok", status: .delivered)
+        }
+        func sendStreaming(message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) -> AsyncStream<StreamingUpdate> {
+            AsyncStream { $0.finish() }
+        }
+        func resumeStreaming(jobID: String) -> AsyncStream<StreamingUpdate> {
+            AsyncStream { $0.finish() }
+        }
+        func loadConversation() async -> Conversation { currentConversation ?? Conversation(title: "New Chat") }
+        func loadConversation(id: UUID) async throws -> Conversation {
+            currentConversation ?? Conversation(id: id, title: "New Chat")
+        }
+        func clearConversation() async throws -> Conversation { Conversation(title: "New Chat") }
+        func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation { Conversation(title: "New Chat") }
+        func listSessions(limit: Int, offset: Int, allDevices: Bool) async throws -> SessionListResponse {
+            SessionListResponse(sessions: [], total: 0)
+        }
+        func searchSessions(query: String, allDevices: Bool) async throws -> [SessionSummary] { [] }
+        func createSession(title: String) async throws -> SessionSummary { SessionSummary(id: UUID(), title: title) }
+        func ensureConversation(id: UUID) async -> Bool { true }
+        func deleteSession(id: UUID) async throws {}
+        func archiveSession(id: UUID) async throws {}
+        func togglePinSession(id: UUID) async throws -> SessionSummary { SessionSummary(id: id, title: "T") }
+        func renameSession(id: UUID, title: String) async throws -> SessionSummary { SessionSummary(id: id, title: title) }
+        func generateSessionTitle(sessionId: UUID, userMessage: String, assistantMessage: String) async throws -> String { "T" }
+        func getJobStatus(_ jobId: UUID) async -> LiveHeraldClient.JobStatusResponse? { nil }
+        func sendMessage(_ text: String, conversationID: UUID, clientMessageID: UUID) async throws -> Message {
+            Message(sender: .herald, content: "ok", status: .delivered)
+        }
+        func cancelJob(jobID: UUID) async throws {}
+        /// No live turn behind this conversation, which is the truth after a
+        /// stall: the daemon settled it or this device stopped tracking it.
+        /// `live` flips it for the test that checks a real turn is respected.
+        func resumeActiveSessionIfNeeded() async -> Bool {
+            probeCalls += 1
+            return live
+        }
+    }
+
+    /// RED without the fix: with no stream and no in-flight item, a non-idle
+    /// phase must not stop the queue from advancing. Before the fix this
+    /// returned early on `streamingPhase == .idle` and the queued message sat
+    /// there for good.
+    @Test("A stalled phase with no stream behind it does not hold the queue")
+    func stalledPhaseDoesNotHoldQueue() async throws {
+        let conversation = Conversation(title: "Stalled")
+        let client = StallBlindClient(conversation: conversation)
+        let store = ChatStore(
+            heraldClient: client,
+            persistence: makeStallPersistence(),
+            outboxBaseDirectory: makeStallScratchDirectory()
+        )
+        store.useStreaming = true
+        store.setPollingEnabled(true)
+        store.conversation = conversation
+
+        // The state the screenshot showed: a latched phase, nothing streaming.
+        store.streamingPhase = .stalled
+        #expect(!store.isStreaming, "the precondition is a phase with no stream")
+
+        let record = store.enqueueMessage("Follow-up that must send", clientMessageID: UUID())
+        #expect(record?.state == .queued, "the message lands in the queue")
+
+        await store.drainQueueIfIdle()
+
+        #expect(
+            store.streamingPhase == .idle,
+            "a phase no stream owns must be cleared so the queue can advance"
+        )
+        #expect(
+            client.probeCalls > 0,
+            "the daemon is asked before the app declares its own turn gone"
+        )
+    }
+
+    /// The other half of the contract: a phase that DOES have a live turn behind
+    /// it must not be cleared, or the app would abandon a turn that is working.
+    @Test("A phase the daemon still reports live is left alone")
+    func liveTurnIsNeverCleared() async throws {
+        let conversation = Conversation(title: "Live")
+        let client = StallBlindClient(conversation: conversation)
+        client.live = true
+        let store = ChatStore(
+            heraldClient: client,
+            persistence: makeStallPersistence(),
+            outboxBaseDirectory: makeStallScratchDirectory()
+        )
+        store.useStreaming = true
+        store.setPollingEnabled(true)
+        store.conversation = conversation
+        store.streamingPhase = .streaming
+
+        _ = store.enqueueMessage("Queued behind a live turn", clientMessageID: UUID())
+        await store.drainQueueIfIdle()
+
+        #expect(
+            store.streamingPhase == .streaming,
+            "a turn the daemon still owns must keep its phase"
+        )
+    }
+}
