@@ -47,15 +47,26 @@ for kc in "$LOGIN_KC" "$SIGN_KC"; do
 done
 
 say "=== probe (a copy of /bin/echo, so a bad session costs seconds not minutes) ==="
-cp /bin/echo /tmp/sigtest-260
-if codesign --force --sign "$DIST_ID" /tmp/sigtest-260 2>&1 | grep -q errSecInternalComponent; then
+PROBE=/tmp/sigtest-probe-$$
+cp /bin/echo "$PROBE"
+# Capture first, grep second. `codesign ... | grep -q` looks fine but `grep -q`
+# exits on the first match, which SIGPIPEs codesign, and under `set -o pipefail`
+# that makes the whole pipeline report failure - so a PERFECTLY SIGNED binary
+# aborts the release. This bit build 262 once; do not put the pipe back.
+SIGN_OUT="$(codesign --force --sign "$DIST_ID" "$PROBE" 2>&1 || true)"
+if printf '%s' "$SIGN_OUT" | grep -q errSecInternalComponent; then
   say "ABORT: keychain unusable in this session (errSecInternalComponent)"
+  rm -f "$PROBE"
   exit 3
 fi
-codesign -dv /tmp/sigtest-260 2>&1 | grep -q "TeamIdentifier=58U7UPFS53" \
-  && say "probe ok: TeamIdentifier=58U7UPFS53" \
-  || { say "ABORT: probe signed but the team is not 58U7UPFS53"; exit 3; }
-rm -f /tmp/sigtest-260
+INFO_OUT="$(codesign -dv "$PROBE" 2>&1 || true)"
+rm -f "$PROBE"
+case "$INFO_OUT" in
+  *"TeamIdentifier=58U7UPFS53"*) say "probe ok: TeamIdentifier=58U7UPFS53" ;;
+  *) say "ABORT: probe signed but the team is not 58U7UPFS53"
+     printf '%s\n' "$INFO_OUT" | tail -3
+     exit 3 ;;
+esac
 
 say "=== archive, sign, upload ==="
 cd "$REPO" || exit 2
