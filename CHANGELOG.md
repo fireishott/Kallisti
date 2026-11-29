@@ -10,6 +10,23 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.3] - 2026-11-29
+
+### Fixed
+
+- **A queued message can no longer sit behind a turn nobody can see.** The app would
+  reach a state where interrupt and steer did nothing, a follow-up would not send, and
+  the banner read "1 queued message - will send after this turn" with no turn to stop.
+  A queued message keeps its user row at `.sending`, and that was being read as "a
+  send is in flight", which disabled the one watch that surfaces a turn the phone is
+  not streaming: the recovery mechanism was blocked by the state it recovers from.
+  The check now asks the outbox whether an item is genuinely in flight.
+- The banner no longer promises a turn. It reads "ready to send" when nothing is
+  running, instead of claiming a wait on a turn the app cannot see.
+- Nothing retried the queue. The chain only advanced when a turn ended, so a turn the
+  app never saw end left the queue stalled until the chat was reopened. The banner now
+  asks the store to advance it, which is a no-op while anything is actually running.
+
 ## [1.9.2] - 2026-11-29
 
 ### Fixed
