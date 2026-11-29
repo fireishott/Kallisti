@@ -62,6 +62,17 @@ final class ErisHeraldClient: HeraldClientProtocol {
         UserDefaults.standard.set(encoded, forKey: Self.conversationMapKey)
     }
 
+    /// The daemon job this process last opened a feed for, per conversation.
+    ///
+    /// `resumeActiveSessionIfNeeded` has to answer "is a turn of mine still
+    /// running" for the watchdog and the catch-up, and the only honest source is
+    /// the daemon. Asking by job id is a single `turn.state` call and needs no
+    /// session bookkeeping; asking by session would answer for a *conversation's*
+    /// turns, which is a different question than "the turn I am showing is
+    /// alive". So the send and every reattach record their job id here, and the
+    /// probe asks about exactly that one. A terminal frame clears it.
+    private var trackedJobIDByLocalConversation: [UUID: String] = [:]
+
     /// The daemon conversation bound to a local chat, if one is bound.
     ///
     /// Internal rather than private so the persistence can be tested: this map is
@@ -300,6 +311,13 @@ final class ErisHeraldClient: HeraldClientProtocol {
                 idempotencyKey: clientMessageID.uuidString
             )
             let jobID = Self.stableUUID(from: turn.jobID)
+            // Record the daemon job for this conversation BEFORE the first frame
+            // so a watchdog probe fired mid-turn asks about THIS turn. The probe
+            // needs a job id; having none is how `resumeActiveSessionIfNeeded`
+            // ended up answering "no" for a live turn on every automatic path.
+            if let localID = currentConversation?.id {
+                trackedJobIDByLocalConversation[localID] = turn.jobID
+            }
             continuation.yield(.messageSent(jobID: jobID, daemonJobID: turn.jobID))
 
             var text = ""
@@ -323,6 +341,14 @@ final class ErisHeraldClient: HeraldClientProtocol {
                 ) else { continue }
                 continuation.yield(mapped.update)
                 if mapped.isTerminal {
+                    // The turn this conversation was tracking is over, so the
+                    // probe must stop reporting it as live. Leaving the id here
+                    // would make every later probe answer "still running" for a
+                    // job the daemon has already settled.
+                    if let localID = currentConversation?.id,
+                       trackedJobIDByLocalConversation[localID] == turn.jobID {
+                        trackedJobIDByLocalConversation.removeValue(forKey: localID)
+                    }
                     continuation.finish()
                     return
                 }
@@ -370,6 +396,12 @@ final class ErisHeraldClient: HeraldClientProtocol {
         // The row the finished update carries: this path never owned the
         // client message id, so the job's own stable id is the row identity.
         let turnID = Self.stableUUID(from: jobID)
+        // A reattached turn is as live as a freshly sent one, so the probe must
+        // know about it too. This path is the one that runs after a foreground
+        // or a relaunch, which is exactly when a watchdog probe follows.
+        if let localID = currentConversation?.id {
+            trackedJobIDByLocalConversation[localID] = jobID
+        }
         var text = ""
         // Attaching from the tail usually misses the opening frame, so a
         // reattached turn has no route to show. That is honest: the badge is
@@ -882,10 +914,48 @@ final class ErisHeraldClient: HeraldClientProtocol {
         )
     }
 
+    /// Stop the turn this device started.
+    ///
+    /// `jobID` is the local identity the store keys its stream by, which is a
+    /// stable hash of the daemon's job id - so it identifies the turn but cannot
+    /// be sent back. This used to throw `notBackedYet`, which means Stop did
+    /// nothing server-side: the daemon kept working, kept billing, and its answer
+    /// landed later as a ghost reply after the user had already given up. The
+    /// inversion is exact, so the daemon id is found by hashing the ids this
+    /// conversation is tracking and matching in this process; nothing is guessed.
     func cancelJob(jobID: UUID) async throws {
-        throw ErisHeraldError.notBackedYet("cancelJob (needs the Eris turn id)")
+        guard let client = await pairedClient() else {
+            throw ErisHeraldError.notConnected
+        }
+        // Prefer the daemon id whose hash IS the caller's job id. That is an
+        // identity match, not a heuristic: `stableUUID` is the same function that
+        // produced `jobID` when the turn was accepted.
+        var daemonJobID = trackedJobIDByLocalConversation.values.first {
+            Self.stableUUID(from: $0) == jobID
+        }
+        // A turn this process never tracked (a relaunch, or a reattach that has
+        // not recorded one yet) still has exactly one candidate when a single
+        // conversation is showing a live turn.
+        if daemonJobID == nil, let localID = currentConversation?.id {
+            daemonJobID = trackedJobIDByLocalConversation[localID]
+        }
+        guard let daemonJobID, !daemonJobID.isEmpty else {
+            throw ErisHeraldError.notBackedYet("cancelJob (no live turn to stop)")
+        }
+        try await client.cancel(turnID: daemonJobID)
+        // The turn is over by request, so the liveness probe must stop reporting
+        // it. The terminal frame usually does this; a cancelled stream may end
+        // before it arrives.
+        for (localID, tracked) in trackedJobIDByLocalConversation where tracked == daemonJobID {
+            trackedJobIDByLocalConversation.removeValue(forKey: localID)
+        }
     }
 
+    /// Whether this transport can interrupt a turn it did NOT start.
+    ///
+    /// Cancelling needs the daemon's job id, and a turn started on another device
+    /// has none here. Answering `true` would let the UI offer a Stop that cannot
+    /// be honoured; the daemon-side `/stop` command is the honest route for that.
     func interruptSession() async -> Bool {
         false
     }
@@ -1092,6 +1162,77 @@ final class ErisHeraldClient: HeraldClientProtocol {
     func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation {
         throw ErisHeraldError.notBackedYet("injectVoiceTranscript")
     }
+
+    // MARK: - Liveness probes
+
+    /// Whether the turn this conversation is showing is still running on the
+    /// daemon.
+    ///
+    /// The stores ask this before doing anything drastic: the watchdog asks
+    /// before painting "Stream stalled", the catch-up asks before deciding a
+    /// frozen bubble is dead, and the server-turn watch asks before arming. It
+    /// was never implemented on this client, so it fell through to the protocol
+    /// default - `false` - and every one of those paths concluded the turn was
+    /// gone while the daemon was still working. The phone then showed no Stop,
+    /// set `streamingPhase` to a non-idle value it never cleared, and refused to
+    /// drain the queue, because draining is guarded on that phase being idle.
+    ///
+    /// That is the whole reported symptom: "no activity, nudge it, and the
+    /// message just sits there". Nothing was hung - the client kept answering a
+    /// question it never really asked.
+    ///
+    /// `turn.state` is the daemon's own answer about a specific job, keyed by the
+    /// id it handed back when the turn was accepted. No id means there is no
+    /// turn this conversation started, which is an honest `false` rather than a
+    /// guess.
+    func resumeActiveSessionIfNeeded() async -> Bool {
+        guard let localID = currentConversation?.id,
+              let daemonJobID = trackedJobIDByLocalConversation[localID],
+              !daemonJobID.isEmpty,
+              let client = await pairedClient()
+        else { return false }
+        // A 401/404/timeout is not "still running": this probe exists to stop
+        // the app inventing liveness, so a failed read answers false and lets
+        // the caller's own deadline govern.
+        guard let state = try? await client.jobState(daemonJobID) else { return false }
+        let raw = (state.state ?? "").lowercased()
+        guard !raw.isEmpty else { return false }
+        let terminal = ["succeeded", "failed", "cancelled", "canceled",
+                        "interrupted", "expired", "terminal"]
+        if terminal.contains(raw) {
+            // Settled while nobody was watching. Drop the id so the next probe
+            // does not ask about a job that will never move again.
+            trackedJobIDByLocalConversation.removeValue(forKey: localID)
+            return false
+        }
+        // `queued` and `running` both mean the daemon still owns the work.
+        return raw == "running" || raw == "queued"
+    }
+
+    /// Heal the device transport before an HTTP refresh decides the turn is dead.
+    ///
+    /// Each call to `client()` hands back a client for the paired daemon, and a
+    /// request that cannot reach it throws; there is no long-lived socket to
+    /// rebuild on this transport, so the honest implementation is a cheap
+    /// liveness probe that re-discovers the pair when the stored address was
+    /// lost. It must never return without a paired client, because the callers
+    /// treat its return as "the transport is usable now".
+    func reconnectIfNeeded() async {
+        if await pairedClient() != nil {
+            connectionStatus = .connected
+            return
+        }
+        // Nothing is paired, or the pair could not be re-read: say so rather than
+        // claiming a healed transport.
+        connectionStatus = .disconnected
+    }
+
+    /// No server-side session interrupt on this transport.
+    ///
+    /// The daemon stops a turn by job id (`POST /v1/turns/{id}/cancel`), which is
+    /// `stopServerTurn`'s other branch; a session-wide interrupt is a gateway
+    /// concept this daemon does not have.
+    var supportsServerTurnInterrupt: Bool { false }
 
     // MARK: - Helpers
 

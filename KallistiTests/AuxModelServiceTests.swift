@@ -56,7 +56,8 @@ struct AuxModelServiceTests {
         )
 
         await aux.set(
-            task: "Vision",
+            key: "vision",
+            label: "Vision",
             provider: "openrouter",
             model: "anthropic/claude-3.5-sonnet"
         )
@@ -96,7 +97,8 @@ struct AuxModelServiceTests {
         )
 
         await aux.set(
-            task: "Web extract",
+            key: "web_extract",
+            label: "Web extract",
             provider: "openrouter",
             model: "openai/gpt-4o-mini"
         )
@@ -117,7 +119,8 @@ struct AuxModelServiceTests {
         )
 
         await aux.set(
-            task: "Compression",
+            key: "compression",
+            label: "Compression",
             provider: "openrouter",
             model: "openai/gpt-4o-mini"
         )
@@ -137,7 +140,8 @@ struct AuxModelServiceTests {
             nativeFeatureClientProvider: { harness.featureClient }
         )
 
-        await aux.set(task: "Vision", provider: "auto", model: "")
+        await aux.set(key: "vision",
+label: "Vision", provider: "auto", model: "")
 
         let frames = harness.transport.sentFrames
         let providerFrame = try #require(frames.first.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])
@@ -158,7 +162,8 @@ struct AuxModelServiceTests {
         )
 
         await aux.set(
-            task: "Vision",
+            key: "vision",
+            label: "Vision",
             provider: "openrouter",
             model: "anthropic/claude-3.5-sonnet"
         )
