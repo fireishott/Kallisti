@@ -865,3 +865,42 @@ struct ConversationModelTests {
         )
     }
 }
+
+/// ---------------------------------------------------------------------------
+/// A turn's round badge belongs to the chat that is running it.
+///
+/// Reported 2026-11-29: "if a session is mid turn the turn counter in the top
+/// left will still show activity for whatever session that is, across every chat
+/// session".
+///
+/// `liveRound` is one value drawn once in the toolbar, and `.round` wrote it
+/// unconditionally. A stream keeps running after the operator leaves its
+/// conversation - that is what the detach-and-resume paths are for - so its
+/// frames painted another chat's counter onto a thread that had done nothing.
+@MainActor
+@Suite("A round badge belongs to its own chat")
+struct LiveRoundScopingTests {
+
+    @Test("Only the chat that owns the turn may move the badge")
+    func onlyOwningChatMovesBadge() {
+        let running = UUID()
+        let showingSomethingElse = UUID()
+
+        #expect(ChatStore.isCurrentConversation(running, showing: running))
+        #expect(!ChatStore.isCurrentConversation(running, showing: showingSomethingElse))
+        // An attempt with no chat cannot be attributed, so it must not write:
+        // skipping a cosmetic update is recoverable, painting it on the wrong
+        // chat is not.
+        #expect(!ChatStore.isCurrentConversation(nil, showing: running))
+        #expect(!ChatStore.isCurrentConversation(running, showing: nil))
+    }
+
+    /// The badge is visible state, so the guard has to be reachable from the
+    /// store's own consumer as well as from a test.
+    @Test("LiveRoundProgress hides itself at zero")
+    func badgeIsHiddenAtZero() {
+        #expect(!LiveRoundProgress().isVisible)
+        #expect(LiveRoundProgress(count: 1, total: 100).isVisible)
+        #expect(LiveRoundProgress(count: 44, total: 100).isVisible)
+    }
+}
