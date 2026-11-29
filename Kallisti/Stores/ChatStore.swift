@@ -2247,6 +2247,9 @@ final class ChatStore {
             self.appendLog(level: .info, "Streaming started")
             var state = StreamingContext(
                 attemptID: attemptID,
+                // The chat this attempt belongs to, captured before any await so
+                // a narrow switch cannot re-point it mid-stream.
+                conversationID: self.sendPhaseOwner?.conversationID ?? self.conversation?.id,
                 clientMessageID: clientMessageID,
                 placeholderID: placeholderID,
                 sendStartedAt: sendStartedAt,
@@ -2394,6 +2397,16 @@ final class ChatStore {
     private struct StreamingContext {
         /// The attempt generation that owns the frames.
         let attemptID: UUID
+        /// The conversation this attempt was started for.
+        ///
+        /// A stream outlives the screen: switching chats detaches the reader but
+        /// leaves the turn running, and a reattached feed is read on whatever chat
+        /// happens to be open. `liveRound` is ONE global drawn in the toolbar, so
+        /// an unscoped `.round` frame painted another chat's `round 44/100` on a
+        /// thread that had done nothing. Every per-turn write checks this first.
+        /// Nil only when the store genuinely has no conversation, in which case the
+        /// scoped writes are skipped rather than applied to the wrong chat.
+        let conversationID: UUID?
         /// The client message id: the outbox record and the user row.
         let clientMessageID: UUID
         /// The row the frames are drawn on.
@@ -2744,7 +2757,17 @@ final class ChatStore {
 
         case .round(let count, let total):
             // One-based on the wire: the count is the round about to run.
-            liveRound = LiveRoundProgress(count: count, total: total)
+            //
+            // The badge is ONE global in the toolbar, so this frame may only move
+            // it when the chat the attempt belongs to is the chat on screen. A
+            // stream keeps running after the operator leaves its conversation (that
+            // is the whole point of the detach-and-resume paths), and its `round`
+            // frames then painted another chat's counter over a thread that had not
+            // run a single round - "the turn counter shows activity for whatever
+            // session that is, across every chat session".
+            if Self.isCurrentConversation(state.conversationID, showing: conversation?.id) {
+                liveRound = LiveRoundProgress(count: count, total: total)
+            }
         case .keepalive:
             // Transport keepalives prove the connection is alive but do
             // NOT prove the model is making progress. Do not reset the
@@ -2753,8 +2776,12 @@ final class ChatStore {
 
         case .finished(let finalMessage, let usage, let diff, let context):
             // The footer carries the settled round count, so the live counter
-            // must not outlive the turn that owned it.
-            liveRound = LiveRoundProgress()
+            // must not outlive the turn that owned it. Scoped for the same reason
+            // `.round` is: a turn belonging to another chat must not clear the
+            // badge the chat on screen is legitimately showing.
+            if Self.isCurrentConversation(state.conversationID, showing: conversation?.id) {
+                liveRound = LiveRoundProgress()
+            }
             guard self.activeAttemptID == attemptID else { break }
             // Build 64: turn terminated, clear any pending stall
             // snapshot so the banner hides.
@@ -5461,6 +5488,22 @@ final class ChatStore {
         )
     }
 
+    /// Whether a frame from `attemptConversation` may touch the shared UI state.
+    ///
+    /// A stream belongs to the chat that started it, and that chat is not always
+    /// the chat on screen: navigation detaches instead of cancelling, reattached
+    /// feeds are read while whatever chat is open, and a turn started before the
+    /// app switched threads keeps producing frames. Anything drawn once for the
+    /// whole app - the live round badge, the stall banner, the send phase - must
+    /// therefore be scoped, or one chat's progress shows up on another.
+    ///
+    /// An unknown attempt conversation (nil) is NOT allowed to write: skipping a
+    /// cosmetic update is recoverable, painting it on the wrong chat is not.
+    static func isCurrentConversation(_ attemptConversation: UUID?, showing: UUID?) -> Bool {
+        guard let attemptConversation else { return false }
+        return attemptConversation == showing
+    }
+
     /// Whether a job status means the turn is over.
     ///
     /// The transports speak two vocabularies: the relay's words
@@ -5534,6 +5577,10 @@ final class ChatStore {
             }
             var state = StreamingContext(
                 attemptID: attemptID,
+                // A reattach reads a turn that belongs to a specific chat, which
+                // is the one the outbox record names - not whichever chat happens
+                // to be open when the frames arrive.
+                conversationID: conversationID,
                 // The outbox record's id is the user row this turn belongs to,
                 // so a terminal frame settles the same item a live send would.
                 clientMessageID: record.clientMessageID,
