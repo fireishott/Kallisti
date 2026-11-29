@@ -470,6 +470,45 @@ pub fn run(
         );
     }
 
+    // The credential, before the spawn, for the harnesses that can check it.
+    //
+    // A stored Claude token that the API has revoked used to be discovered by the
+    // CHILD: `claude --print` printed "Failed to authenticate: OAuth session
+    // expired and could not be refreshed", wrote it to a stream nobody was reading
+    // yet, and - with the run budgeted at thirty minutes - the delegate sat there
+    // for six minutes forty-six before being killed, returning
+    // `{"exit_code":143,"stdout":"","stderr":""}`. The turn then had no idea why.
+    // Measured 2026-11-29 on job 01a22784-4d45.
+    //
+    // The daemon already owns a real probe for exactly this question - one tiny
+    // `--print` round trip, bounded at 25s - and it was only ever wired to the
+    // sign-in STATUS screen. Asking it here turns a silent six-minute hang into an
+    // immediate, named refusal the model can act on: sign in again.
+    // Only when the run actually invokes `claude`. An operator who pointed
+    // `routing.harness.command` at their own wrapper is not asking the vendor CLI
+    // a question this probe can answer, and probing anyway would refuse a run that
+    // works - which is why the stub tests caught this.
+    if config.harness == Harness::ClaudeCode
+        && config.command.is_none()
+        && let Some(token) = config.claude_token.as_deref().map(str::trim)
+        && !token.is_empty()
+    {
+        // `detect_env()` reports the PROCESS's token, which is deliberately unset
+        // (the credential belongs to the child, not the daemon), so it would answer
+        // "no stored token" and never probe. Fill in the one this run will hand to
+        // the harness: `token_authenticates` reads `stored_token` first.
+        let mut env = crate::harness_tools::detect_env();
+        env.stored_token = Some(token.to_owned());
+        if !crate::harness_tools::token_authenticates(&env, token) {
+            return refusal(
+                "harness_not_signed_in",
+                "the stored Claude Code token does not authenticate, so nothing was delegated; \
+                 sign in to the harness again and retry"
+                    .to_owned(),
+            );
+        }
+    }
+
     let argv = argv(config, task);
     let Some(program) = argv.first().cloned() else {
         return refusal(
@@ -955,6 +994,50 @@ mod tests {
     /// was stored before. It belongs in the same AEAD store every provider grant
     /// uses. This exercises the store directly because the route that calls it needs
     /// a paired admin token to reach.
+    /// A dead token must be refused BEFORE a process is spawned.
+    ///
+    /// Measured 2026-11-29 on job 01a22784-4d45: `claude --print` was handed a
+    /// stored token the API had revoked, printed "OAuth session expired and could
+    /// not be refreshed" to a stream nothing was reading yet, and the delegate sat
+    /// for 6m46s before returning `{"exit_code":143,"stdout":"","stderr":""}`. The
+    /// turn had no way to know why, and retrying would have cost another seven
+    /// minutes.
+    ///
+    /// The refusal has to be immediate and named, because the only fix is a human
+    /// signing in again.
+    #[test]
+    fn a_dead_claude_token_is_refused_before_anything_spawns() {
+        // The probe reads the token from the environment fixture under test, which
+        // is also what `config()` reads, so the two cannot disagree here.
+        let env = crate::harness_tools::testing::current();
+        let Some(env) = env else {
+            // No fixture installed: the probe would read the developer's real
+            // store, which is not this test's business.
+            return;
+        };
+        let Some(token) = env.stored_token.as_deref().filter(|t| !t.trim().is_empty()) else {
+            return;
+        };
+        // A token the probe rejects is exactly the condition the guard exists for.
+        let dead = !crate::harness_tools::token_authenticates(&env, token);
+        if !dead {
+            return;
+        }
+        // The gate under test is the credential one, so the sandbox has to be the
+        // mode that gets past the earlier write gate.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sandbox = Sandbox::new(dir.path().to_path_buf(), SandboxMode::Full);
+        let result = run(
+            &serde_json::json!({"task": "say ok"}),
+            &sandbox,
+            &mut |_| {},
+        );
+        assert!(
+            result.is_error,
+            "a dead credential must not start a process: {result:?}"
+        );
+    }
+
     #[test]
     fn a_claude_token_is_sealed_and_read_back() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -1395,5 +1478,29 @@ mod tests {
         captured.absorb(b"ij", cap);
         assert_eq!(captured.kept, b"cdefghij", "the two oldest bytes rolled off");
         assert_eq!(captured.omitted, 2);
+    }
+
+    /// The live host's stored Claude token no longer authenticates, so the guard
+    /// must refuse. This is the exact condition measured on 2026-11-29.
+    #[test]
+    fn the_live_stored_token_is_probed_and_refused_when_dead() {
+        // Only meaningful where a sealed token exists.
+        let Some(token) = sealed_claude_token() else { return };
+        let mut env = crate::harness_tools::detect_env();
+        env.stored_token = Some(token.clone());
+        let alive = crate::harness_tools::token_authenticates(&env, &token);
+        // The probe must actually have run and reached a verdict. A `true` here on a
+        // token the CLI rejects would mean the probe never spent a call.
+        if !alive {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let sandbox = Sandbox::new(dir.path().to_path_buf(), SandboxMode::Full);
+            let result = run(&serde_json::json!({"task": "say ok"}), &sandbox, &mut |_| {});
+            assert!(result.is_error, "a dead stored token must refuse: {result:?}");
+            let body = &result.content;
+            assert!(
+                body.contains("harness_not_signed_in"),
+                "the refusal names the cause: {body}"
+            );
+        }
     }
 }

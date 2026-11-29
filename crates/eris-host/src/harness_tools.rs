@@ -1733,7 +1733,7 @@ fn claude_auth(env: &Env) -> Auth {
 /// binary - leaves the answer alone rather than inventing a verdict.
 ///
 /// Bounded by [`AUTH_PROBE_TIMEOUT`]: the caller is a status read on a phone.
-fn token_authenticates(env: &Env, token: &str) -> bool {
+pub(crate) fn token_authenticates(env: &Env, token: &str) -> bool {
     let Some(claude) = find_on_path(&env.dirs, "claude") else {
         // No binary to ask. Keep the CLI's own answer rather than contradicting it.
         return true;
