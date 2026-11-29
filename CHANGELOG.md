@@ -14,6 +14,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The recovery probes the phone never implemented.** This is the root cause behind
+  the recurring "no activity, nudge it" report. `ErisHeraldClient` never implemented
+  `resumeActiveSessionIfNeeded`, `reconnectIfNeeded`, `isServerTurnAwaitingUserInput`
+  or `fetchPendingClarify`, so every automatic recovery path fell through to the
+  protocol's no-op defaults - which are documented for mocks and the legacy relay.
+  The watchdog asked "is my turn still running", was told no, and painted "Stream
+  stalled". The catch-up asked the same question and concluded there was nothing to
+  reattach. The server-turn watch refused to arm, because it asks the same probe.
+  Meanwhile the daemon held a live lease: job `01a22578-0ae9` was still writing frames
+  20 minutes in while the phone showed no active turn at all. Only a sidebar tap
+  recovered it, because that path asks `jobState(daemonJobID)` - which was implemented
+  - instead of the missing probe. The client now tracks the daemon job id per
+  conversation and answers from `turn.state` about the turn actually on screen.
+- **Stop did nothing server-side.** `cancelJob` threw `notBackedYet`, so the daemon
+  kept working and kept billing after a Stop tap, and its answer landed later as a
+  ghost reply. It now resolves the daemon's job id by inverting the stable hash that
+  produced the local one - an identity match, not a heuristic.
+- **A stalled phase latched the queue shut.** `drainQueueIfIdle` treated any non-idle
+  `streamingPhase` as "a turn is running", and after a stall nothing clears that
+  phase, so the guard held forever and the queue never drained. With no stream, no
+  lease and no in-flight item the phase is a latch: the store now asks the daemon once
+  and clears it when the daemon agrees the turn is gone.
 - **A queued message can no longer sit behind a turn nobody can see.** The app would
   reach a state where interrupt and steer did nothing, a follow-up would not send, and
   the banner read "1 queued message - will send after this turn" with no turn to stop.
