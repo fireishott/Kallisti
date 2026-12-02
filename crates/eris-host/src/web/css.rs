@@ -363,6 +363,28 @@ a:focus-visible { outline: 2px solid var(--platinum); outline-offset: 2px; borde
 .harness > summary:focus-visible { outline: 2px solid var(--platinum); outline-offset: 2px; border-radius: 999px; }
 .subagents[open] > summary,
 .harness[open] > summary { color: var(--text); }
+/* The coding-harness card in settings: one row per tool, and the sign-in that
+   belongs to the one being finished. */
+.harness-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--raise);
+}
+.harness-actions { display: flex; gap: 8px; }
+.harness-signin {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--raise);
+  border-radius: 10px;
+}
+.harness-code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-weight: 620;
+  letter-spacing: 0.06em;
+}
 .subagents-count,
 .harness-count {
   min-width: 18px;

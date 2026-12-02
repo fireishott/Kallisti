@@ -44,6 +44,7 @@ use crate::admin::{
     ROUTE_SETTINGS_PUSH, ROUTE_SETTINGS_QUOTA, ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART,
     ROUTE_SETTINGS_SCHEDULES, ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS,
     ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD, ROUTE_SETTINGS_STREAMING,
+    ROUTE_SETTINGS_HARNESS_COMPLETE, ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START,
     ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
     ROUTE_SETTINGS_UPDATE_APPLY, ROUTE_SETTINGS_UPDATE_CHECK, ROUTE_SETTINGS_UPDATE_PROGRESS,
     ROUTE_SETTINGS_WORKSPACE, ROUTE_SIDEBAR, ROUTE_SKILLS, ROUTE_SKILLS_DELETE,
@@ -154,6 +155,9 @@ pub fn dashboard_routes() -> axum::Router<AppState> {
         .route(ROUTE_SETTINGS_PUSH, post(save_push))
         .route(ROUTE_SIDEBAR, post(toggle_sidebar))
         .route(ROUTE_SETTINGS_TOOLS, post(save_tools))
+        .route(ROUTE_SETTINGS_HARNESS_START, post(harness_signin_start))
+        .route(ROUTE_SETTINGS_HARNESS_COMPLETE, post(harness_signin_complete))
+        .route(ROUTE_SETTINGS_HARNESS_LOGOUT, post(harness_signin_logout))
         .route(ROUTE_SETTINGS_PROVIDERS, post(save_providers))
         .route(ROUTE_SETTINGS_PROVIDERS_PROBE, post(probe_providers))
         .route(ROUTE_SETTINGS_PROVIDERS_ADD, post(add_provider))
@@ -755,6 +759,26 @@ async fn read_pairs_within(
 }
 
 /// Percent-decode one form component, with `+` as a space.
+/// Percent-encode a value for a query string.
+///
+/// The counterpart to [`percent_decode`]. Written here rather than pulled in as a
+/// dependency for one function: the set of characters that must be escaped in a
+/// query value is small and fixed, and a value that is not escaped goes into the
+/// URL raw - which is how an authorize URL, with its own `&` and `#` in it, would
+/// otherwise be cut in half by the page's own parameters.
+fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char);
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
+}
+
 fn percent_decode(input: &str) -> Result<String, FormError> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -1180,6 +1204,24 @@ fn build_settings_view(state: &AppState) -> Result<SettingsView, FormError> {
     // daemon itself writes. Read on every render rather than cached, because the
     // one thing this panel exists to state is the truth as of now.
     let account_registry = chat::provider_registry(engine).unwrap_or_default();
+    // The coding harnesses, with their sign-in state. Read from the same detector
+    // the device route uses, so the page and the phone never disagree about who is
+    // signed in.
+    view.harnesses = {
+        let env = crate::harness_tools::detect_env();
+        crate::harness_tools::detect_in(&env)
+            .tools
+            .iter()
+            .map(|tool| crate::web::templates::HarnessView {
+                id: tool.id.to_owned(),
+                name: tool.name.to_owned(),
+                installed: tool.installed,
+                has_oauth: tool.auth.is_some(),
+                signed_in: tool.auth.as_ref().is_some_and(|auth| auth.verified),
+                account: tool.auth.as_ref().and_then(|auth| auth.account.clone()),
+            })
+            .collect()
+    };
     view.accounts = crate::web::accounts::rows(
         &state.oauth,
         crate::zone::offset_minutes(
@@ -1603,6 +1645,18 @@ async fn settings(
             // showing an empty edit form that would refuse every save.
             if let Some(id) = query_value(&uri, "edit") {
                 view.provider_edit = view.providers.iter().find(|row| row.id == id).cloned();
+            }
+            // A sign-in in progress, carried in the query so the page can be a plain
+            // form with no script. Absent means no sign-in is being finished.
+            if let Some(harness) = query_value(&uri, "harness_signin") {
+                view.harness_signin = Some(crate::web::templates::HarnessSignInView {
+                    id: query_value(&uri, "harness_id").unwrap_or_default(),
+                    signin_id: harness,
+                    url: query_value(&uri, "harness_url").unwrap_or_default(),
+                    flow: query_value(&uri, "harness_flow").unwrap_or_default(),
+                    prompt: query_value(&uri, "harness_prompt").unwrap_or_default(),
+                    browser_code: query_value(&uri, "harness_browser_code"),
+                });
             }
             page(settings_page(&view))
         }
@@ -6619,7 +6673,162 @@ async fn toggle_sidebar(
 /// The local path the browser came from, or `None`.
 ///
 /// Only a same-origin path is honoured, so a crafted `Referer` cannot turn a
-/// redirect into a bounce anywhere else. The scheme and host are dropped and the
+/// redirect into a bounce anywhere else. The scheme and host are dropped and the/// `POST /dashboard/settings/harness/start` - open one harness's OAuth sign-in.
+///
+/// The dashboard's own session is the authority here, the same as every other
+/// settings write: the device routes want a bearer token, and the dashboard has a
+/// cookie. Both are administration, so both are allowed, and this one is the
+/// dashboard's.
+async fn harness_signin_start(
+    State(state): State<AppState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    if !session_valid(&state, &headers) {
+        return no_dashboard_session(&headers, &request_id.0);
+    }
+    let fields = match read_fields(&headers, body).await {
+        Ok(fields) => fields,
+        Err(error) => return fail_settings(&state, wants_html(&headers), error),
+    };
+    let harness = field(&fields, "harness").trim().to_owned();
+    let Some(provider) = crate::harness_tools::login_provider(&harness) else {
+        return fail_settings(
+            &state,
+            wants_html(&headers),
+            FormError::new(
+                Some("harness"),
+                "harness_login_unsupported",
+                format!("`{harness}` does not sign in with OAuth, so there is no browser flow to open"),
+            ),
+        );
+    };
+    let env = crate::harness_tools::detect_env();
+    let started = tokio::task::spawn_blocking(move || provider.start(&env))
+        .await
+        .unwrap_or_else(|error| Err(format!("the sign-in could not start: {error}")));
+    match started {
+        Ok(started) => {
+            // Everything the page needs to finish the sign-in, carried back in the
+            // query so the page can be a plain form with no script.
+            let mut target = format!(
+                "{}?harness_signin={}&harness_id={}&harness_url={}&harness_flow={}",
+                crate::admin::ROUTE_SETTINGS,
+                percent_encode(&started.id),
+                percent_encode(&harness),
+                percent_encode(&started.url),
+                percent_encode(started.flow),
+            );
+            if let Some(code) = &started.browser_code {
+                target.push_str(&format!(
+                    "&harness_browser_code={}",
+                    percent_encode(code)
+                ));
+            }
+            if !started.prompt.is_empty() {
+                target.push_str(&format!(
+                    "&harness_prompt={}",
+                    percent_encode(started.prompt)
+                ));
+            }
+            axum::response::Redirect::to(&target).into_response()
+        }
+        Err(reason) => fail_settings(
+            &state,
+            wants_html(&headers),
+            FormError::new(Some("harness"), "harness_login_unavailable", reason),
+        ),
+    }
+}
+
+/// `POST /dashboard/settings/harness/complete` - finish one harness's sign-in.
+async fn harness_signin_complete(
+    State(state): State<AppState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    if !session_valid(&state, &headers) {
+        return no_dashboard_session(&headers, &request_id.0);
+    }
+    let fields = match read_fields(&headers, body).await {
+        Ok(fields) => fields,
+        Err(error) => return fail_settings(&state, wants_html(&headers), error),
+    };
+    let harness = field(&fields, "harness").trim().to_owned();
+    let id = field(&fields, "id").trim().to_owned();
+    let code = field(&fields, "code").trim().to_owned();
+    let Some(provider) = crate::harness_tools::login_provider(&harness) else {
+        return fail_settings(
+            &state,
+            wants_html(&headers),
+            FormError::new(
+                Some("harness"),
+                "harness_login_unsupported",
+                format!("`{harness}` has no OAuth sign-in to finish"),
+            ),
+        );
+    };
+    let finished = tokio::task::spawn_blocking(move || {
+        let env = crate::harness_tools::detect_env();
+        provider.complete(&env, &id, &code)
+    })
+    .await
+    .unwrap_or_else(|error| Err(format!("the sign-in could not finish: {error}")));
+    match finished {
+        Ok(()) => axum::response::Redirect::to(crate::admin::ROUTE_SETTINGS).into_response(),
+        Err(reason) => fail_settings(
+            &state,
+            wants_html(&headers),
+            FormError::new(Some("harness"), "harness_login_failed", reason),
+        ),
+    }
+}
+
+/// `POST /dashboard/settings/harness/logout` - drop one harness's credential.
+async fn harness_signin_logout(
+    State(state): State<AppState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    if !session_valid(&state, &headers) {
+        return no_dashboard_session(&headers, &request_id.0);
+    }
+    let fields = match read_fields(&headers, body).await {
+        Ok(fields) => fields,
+        Err(error) => return fail_settings(&state, wants_html(&headers), error),
+    };
+    let harness = field(&fields, "harness").trim().to_owned();
+    let Some(provider) = crate::harness_tools::login_provider(&harness) else {
+        return fail_settings(
+            &state,
+            wants_html(&headers),
+            FormError::new(
+                Some("harness"),
+                "harness_login_unsupported",
+                format!("`{harness}` has no OAuth sign-in to end"),
+            ),
+        );
+    };
+    let env = crate::harness_tools::detect_env();
+    let ended = tokio::task::spawn_blocking(move || provider.logout(&env))
+        .await
+        .unwrap_or_else(|error| Err(format!("the sign-out could not run: {error}")));
+    // `spawn_blocking` already flattened the inner Result: the join's error is the
+    // only outer failure left, and a refusal from the provider is the inner one.
+    match ended {
+        Ok(()) => axum::response::Redirect::to(crate::admin::ROUTE_SETTINGS).into_response(),
+        Err(reason) => fail_settings(
+            &state,
+            wants_html(&headers),
+            FormError::new(Some("harness"), "harness_logout_failed", reason),
+        ),
+    }
+}
+
+
 /// path kept, which is what a form post's referer always is.
 fn local_path_from(headers: &HeaderMap) -> Option<String> {
     headers

@@ -247,6 +247,12 @@ pub const ROUTE_SETTINGS_TIMEZONE: &str = "/dashboard/settings/timezone";
 
 /// `POST /dashboard/settings/tools` - tool calling on or off, and its budget.
 pub const ROUTE_SETTINGS_TOOLS: &str = "/dashboard/settings/tools";
+/// Start one harness's OAuth sign-in from the dashboard.
+pub const ROUTE_SETTINGS_HARNESS_START: &str = "/dashboard/settings/harness/start";
+/// Finish one harness's OAuth sign-in from the dashboard.
+pub const ROUTE_SETTINGS_HARNESS_COMPLETE: &str = "/dashboard/settings/harness/complete";
+/// Drop one harness's stored credential from the dashboard.
+pub const ROUTE_SETTINGS_HARNESS_LOGOUT: &str = "/dashboard/settings/harness/logout";
 
 /// `POST /dashboard/settings/providers` - the provider registry and its primary.
 pub const ROUTE_SETTINGS_PROVIDERS: &str = "/dashboard/settings/providers";
@@ -597,6 +603,9 @@ pub const POST_ROUTES: &[&str] = &[
     ROUTE_SETTINGS_DEVICE,
     ROUTE_SETTINGS_TIMEZONE,
     ROUTE_SETTINGS_TOOLS,
+    ROUTE_SETTINGS_HARNESS_START,
+    ROUTE_SETTINGS_HARNESS_COMPLETE,
+    ROUTE_SETTINGS_HARNESS_LOGOUT,
     ROUTE_SETTINGS_PROVIDERS,
     ROUTE_SETTINGS_PROVIDERS_PROBE,
     ROUTE_ENV,
