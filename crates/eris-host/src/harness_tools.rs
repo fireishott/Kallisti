@@ -47,11 +47,17 @@ pub const TOOL_DSH: &str = "dsh";
 /// The harness id the Antigravity tool is stored under.
 pub const TOOL_ANTIGRAVITY: &str = "antigravity";
 
+/// The harness id the OpenAI Codex tool is stored under.
+pub const TOOL_CODEX: &str = "codex";
+
 /// Every harness this build can drive, in the order a picker lists them.
-pub const IDS: [&str; 3] = [TOOL_DSH, TOOL_CLAUDE_CODE, TOOL_ANTIGRAVITY];
+pub const IDS: [&str; 4] = [TOOL_DSH, TOOL_CLAUDE_CODE, TOOL_ANTIGRAVITY, TOOL_CODEX];
 
 /// The command that installs the Claude tool.
 pub const CLAUDE_CODE_INSTALL: &str = "npm install -g @anthropic-ai/claude-code";
+
+/// The command that installs the OpenAI Codex CLI.
+pub const CODEX_INSTALL: &str = "npm install -g @openai/codex";
 
 /// The command that installs the DeepSeek Harness CLI.
 pub const DSH_INSTALL: &str = "npm install -g @deepseek-ai/dsh";
@@ -220,6 +226,21 @@ pub const ANTIGRAVITY_MODELS: [Model; 3] = [
     },
 ];
 
+/// The models Codex accepts.
+///
+/// `default` is the honest entry: Codex picks its own model from the signed-in
+/// account's plan, and pinning an id here would go stale against every release.
+pub const CODEX_MODELS: [Model; 2] = [
+    Model {
+        id: "default",
+        label: "its own default",
+    },
+    Model {
+        id: "gpt-5-codex",
+        label: "GPT-5 Codex",
+    },
+];
+
 /// The models the DeepSeek Harness CLI accepts.
 ///
 /// One: the tool picks its own model, and the daemon has nothing to say about it.
@@ -234,6 +255,7 @@ pub fn models(harness: &str) -> Option<&'static [Model]> {
     match harness.trim() {
         TOOL_CLAUDE_CODE => Some(&CLAUDE_CODE_MODELS),
         TOOL_ANTIGRAVITY => Some(&ANTIGRAVITY_MODELS),
+        TOOL_CODEX => Some(&CODEX_MODELS),
         TOOL_DSH => Some(&DSH_MODELS),
         _ => None,
     }
@@ -344,7 +366,7 @@ struct ToolDef {
 }
 
 /// The three harnesses, in the order the routing picker lists them.
-const TOOLS: [ToolDef; 3] = [
+const TOOLS: [ToolDef; 4] = [
     ToolDef {
         id: TOOL_DSH,
         name: "DeepSeek Harness",
@@ -362,6 +384,12 @@ const TOOLS: [ToolDef; 3] = [
         name: "Antigravity",
         binary: "agy",
         models: &ANTIGRAVITY_MODELS,
+    },
+    ToolDef {
+        id: TOOL_CODEX,
+        name: "OpenAI Codex",
+        binary: CODEX_BINARY,
+        models: &CODEX_MODELS,
     },
 ];
 
@@ -1260,10 +1288,14 @@ fn inspect(def: &ToolDef, env: &Env) -> Tool {
     let installable = env.platform.installs()
         && installer_for(def.id, env.platform)
             .is_some_and(|installer| find_on_path(&env.dirs, installer).is_some());
-    let auth = if def.id == TOOL_CLAUDE_CODE {
-        Some(claude_auth(env))
-    } else {
-        None
+    // Every harness that signs in by OAuth reports its credential. DSH has no
+    // OAuth at all - its providers are `apiKeyEnv:` rows - so it reports nothing
+    // rather than a Sign in button that could never work.
+    let auth = match def.id {
+        TOOL_CLAUDE_CODE => Some(claude_auth(env)),
+        TOOL_ANTIGRAVITY => Some(antigravity_auth(env)),
+        TOOL_CODEX => Some(codex_auth(env)),
+        _ => None,
     };
     Tool {
         id: def.id,
@@ -1280,6 +1312,490 @@ fn inspect(def: &ToolDef, env: &Env) -> Tool {
         models: def.models,
     }
 }
+
+/// What a sign-in handed back, in the shape one screen can render.
+///
+/// The fields exist because the three flows genuinely differ: Claude wants a pasted
+/// code, Codex finishes in the browser and wants nothing, Antigravity is
+/// interactive. `flow` and `prompt` let a single button area describe the right
+/// thing instead of pretending they are the same interaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginStart {
+    /// The sign-in's identity, for the complete call. Empty when nothing to paste.
+    pub id: String,
+    /// Where the person goes to approve.
+    pub url: String,
+    /// `paste-code`, `browser-callback`, `device-code`, or `interactive`.
+    pub flow: &'static str,
+    /// What to hand back, or empty when the browser finishes it alone.
+    pub prompt: &'static str,
+    /// A code the operator types INTO the browser, for a device-code flow.
+    ///
+    /// Not the same as the one they paste back to us: a device flow hands the code
+    /// to the browser and the browser hands the RESULT to the CLI. So the client
+    /// has to SHOW this one, not collect it.
+    pub browser_code: Option<String>,
+}
+
+/// Whether a harness is signed in, and as whom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginStatus {
+    /// A credential was found and is usable.
+    pub signed_in: bool,
+    /// The account, when the credential names one.
+    pub account: Option<String>,
+    /// Anything the probe wants a person to know.
+    pub detail: Option<String>,
+}
+
+/// One harness's OAuth flow.
+///
+/// A trait rather than three match arms in the route, because the three flows have
+/// genuinely different shapes and a single `start_login` that had to grow a vendor
+/// switch per method would end up unreadable. This way each vendor answers the same
+/// four questions and the route never mentions a vendor again.
+pub trait HarnessLogin: Send + Sync {
+    /// Begin a sign-in, answering where to go and what comes back.
+    fn start(&self, env: &Env) -> Result<LoginStart, String>;
+    /// Finish one with whatever the person was handed. `code` may be empty for a
+    /// flow the browser completed alone.
+    fn complete(&self, env: &Env, id: &str, code: &str) -> Result<(), String>;
+    /// Is it signed in now.
+    fn status(&self, env: &Env) -> LoginStatus;
+    /// Drop the stored credential.
+    fn logout(&self, env: &Env) -> Result<(), String>;
+}
+
+/// The flow for one harness id, or `None` when it has no OAuth at all.
+#[must_use]
+pub fn login_provider(id: &str) -> Option<Box<dyn HarnessLogin>> {
+    match id {
+        TOOL_CLAUDE_CODE => Some(Box::new(ClaudeLogin)),
+        TOOL_ANTIGRAVITY => Some(Box::new(AntigravityLogin)),
+        TOOL_CODEX => Some(Box::new(CodexLogin)),
+        // DSH included: it has no OAuth, and saying so is the honest answer.
+        _ => None,
+    }
+}
+
+/// Claude Code: the CLI prints a link, the operator pastes a code back.
+struct ClaudeLogin;
+
+impl HarnessLogin for ClaudeLogin {
+    fn start(&self, env: &Env) -> Result<LoginStart, String> {
+        let (id, url) = start_login(env)?;
+        Ok(LoginStart {
+            id,
+            url,
+            flow: "paste-code",
+            prompt: "Paste the code here",
+            browser_code: None,
+        })
+    }
+    fn complete(&self, _env: &Env, id: &str, code: &str) -> Result<(), String> {
+        let token = complete_login(id, code)?;
+        seal_harness_token(&token)
+    }
+    fn status(&self, env: &Env) -> LoginStatus {
+        let auth = claude_auth(env);
+        LoginStatus {
+            signed_in: auth.verified,
+            account: auth.account,
+            detail: None,
+        }
+    }
+    fn logout(&self, env: &Env) -> Result<(), String> {
+        let Some(claude) = find_on_path(&env.dirs, "claude") else {
+            return Err("Claude Code is not installed on this host".to_owned());
+        };
+        let _ = run_captured(&claude, &["auth", "logout"], KEYCHAIN_TIMEOUT);
+        // The sealed copy is this daemon's own, so the CLI's logout does not touch
+        // it. Both have to go or the harness still reads as signed in.
+        clear_sealed_harness_token()
+    }
+}
+
+/// OpenAI Codex: it opens its own loopback callback server, so nothing is pasted.
+struct CodexLogin;
+
+impl HarnessLogin for CodexLogin {
+    fn start(&self, env: &Env) -> Result<LoginStart, String> {
+        let Some(codex) = find_on_path(&env.dirs, CODEX_BINARY) else {
+            return Err("OpenAI Codex is not installed on this host".to_owned());
+        };
+        // DEVICE auth, not the local callback server.
+        //
+        // `codex login` opens a callback server on 127.0.0.1:1455 and tells the
+        // browser to redirect there. That only completes when the browser is ON THE
+        // SAME MACHINE as the daemon - and it never is. The phone and the laptop
+        // that reach this daemon are somewhere else, so their browsers would
+        // redirect to their OWN loopback and the sign-in would hang forever.
+        //
+        // `codex login --device-auth` is the CLI's own answer to exactly that: the
+        // browser gets a one-time code to type, and the result travels back through
+        // the CLI rather than through a loopback redirect. So the code goes INTO the
+        // browser, and the client has to SHOW it rather than collect it.
+        let mut child = std::process::Command::new(&codex)
+            .arg("login")
+            .arg("--device-auth")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("Codex could not start its sign-in: {error}"))?;
+        let stdout = child.stdout.take().ok_or("Codex printed no output pipe")?;
+        let rx = chunk_reader(stdout);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut seen = String::new();
+        let mut url: Option<String> = None;
+        let mut code: Option<String> = None;
+        while std::time::Instant::now() < deadline {
+            match rx.recv_timeout(std::time::Duration::from_millis(250)) {
+                Ok(chunk) => {
+                    seen.push_str(&chunk);
+                    if url.is_none() {
+                        if let Some(found) = finished_field(&seen, "https://") {
+                            url = Some(found);
+                        }
+                    }
+                    if code.is_none() {
+                        code = device_code_in(&seen);
+                    }
+                    if url.is_some() && code.is_some() {
+                        break;
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let (Some(url), Some(code)) = (url, code) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            let tail: String = strip_terminal_escapes(&seen).chars().rev().take(200).collect();
+            let tail: String = tail.chars().rev().collect();
+            return Err(format!(
+                "Codex did not print a sign-in link and code. It said: {}",
+                tail.trim()
+            ));
+        };
+        // The child stays alive: it is waiting for the browser's authorization, and
+        // killing it would break the sign-in it just started. It ends on its own
+        // once the browser approves, or when its own deadline passes.
+        let id = format!("codex-{}", uuid::Uuid::now_v7());
+        codex_logins()
+            .lock()
+            .map_err(|_| "the Codex sign-in list is unavailable".to_owned())?
+            .insert(id.clone(), child);
+        Ok(LoginStart {
+            id,
+            url,
+            flow: "device-code",
+            prompt: "Enter this one-time code in the browser, then approve the sign-in.",
+            browser_code: Some(code),
+        })
+    }
+    fn complete(&self, env: &Env, id: &str, _code: &str) -> Result<(), String> {
+        // Nothing is pasted back to us in a device flow - the browser took the code
+        // and the CLI is waiting for the result. So this waits for the CLI to finish
+        // and then asks it what it thinks.
+        let child = codex_logins()
+            .lock()
+            .map_err(|_| "the Codex sign-in list is unavailable".to_owned())?
+            .remove(id);
+        if let Some(mut child) = child {
+            // The CLI ends when the browser approves. Bounded, so a sign-in nobody
+            // finished does not hold the request open.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) => {
+                        if std::time::Instant::now() >= deadline {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return Err("the sign-in was not approved in time".to_owned());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                    Err(error) => return Err(format!("the Codex sign-in failed: {error}")),
+                }
+            }
+        }
+        let status = self.status(env);
+        if status.signed_in {
+            Ok(())
+        } else {
+            Err("Codex is still not signed in: approve it in the browser, then try again"
+                .to_owned())
+        }
+    }
+    fn status(&self, env: &Env) -> LoginStatus {
+        let auth = codex_auth(env);
+        LoginStatus {
+            signed_in: auth.verified,
+            account: auth.account,
+            detail: None,
+        }
+    }
+    fn logout(&self, env: &Env) -> Result<(), String> {
+        let Some(codex) = find_on_path(&env.dirs, CODEX_BINARY) else {
+            return Err("OpenAI Codex is not installed on this host".to_owned());
+        };
+        run_captured_both(&codex, &["logout"], KEYCHAIN_TIMEOUT)
+            .map(|_| ())
+            .ok_or_else(|| "Codex refused to sign out".to_owned())
+    }
+}
+
+/// The Codex sign-ins this process is holding open, by id.
+fn codex_logins() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::process::Child>> {
+    static CODEX_LOGINS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::process::Child>>,
+    > = std::sync::OnceLock::new();
+    CODEX_LOGINS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// The one-time code out of a device-authorization banner.
+///
+/// Codex prints it as `Enter this one-time code (expires in 15 minutes)` and then
+/// the code on its own line. The code itself is a short group of characters with a
+/// dash in the middle, and it is read from that line rather than guessed from the
+/// shape, because a shape that matches the wrong line is worse than no code.
+fn device_code_in(seen: &str) -> Option<String> {
+    let clean = strip_terminal_escapes(seen);
+    for line in clean.lines() {
+        let line = line.trim();
+        // Two groups, a dash between them, and nothing else on the line.
+        if line.is_empty() {
+            continue;
+        }
+        let mut groups = line.split('-');
+        let (Some(first), Some(second), None) = (groups.next(), groups.next(), groups.next())
+        else {
+            continue;
+        };
+        // The groups are NOT the same length. Measured 2026-11-29: the code Codex
+        // prints is `EK2X-5KGI3` - four characters, a dash, and FIVE. A shape that
+        // demanded four and four read the real code as no code at all, and the
+        // sign-in silently failed with nothing to show.
+        //
+        // So the shape is loose on purpose: four to eight uppercase-or-digit
+        // characters a side. What it will NOT accept is a line with prose on it -
+        // "2. Enter this one-time code (expires in 15 minutes)" has a dash in it
+        // too, and reading that as a code would send the operator somewhere wrong.
+        let shaped = |part: &str| (4..=8).contains(&part.len())
+            && part.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        if shaped(first) && shaped(second) {
+            return Some(line.to_owned());
+        }
+    }
+    None
+}
+
+/// Antigravity: Google consent, run by its own client.
+struct AntigravityLogin;
+
+impl HarnessLogin for AntigravityLogin {
+    fn start(&self, env: &Env) -> Result<LoginStart, String> {
+        let Some(agy) = find_on_path(&env.dirs, "agy") else {
+            return Err("Antigravity is not installed on this host".to_owned());
+        };
+        // Antigravity has no `login` subcommand; its sign-in is the client's own
+        // first-run consent, which writes `~/.gemini/oauth_creds.json`. Opening that
+        // client is the only honest way to start it.
+        let spawned = std::process::Command::new(&agy)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match spawned {
+            Ok(_) => Ok(LoginStart {
+                id: String::new(),
+                url: String::new(),
+                flow: "interactive",
+                prompt: "Finish the Google sign-in on the host, then check again",
+                browser_code: None,
+            }),
+            Err(error) => Err(format!("Antigravity could not be started: {error}")),
+        }
+    }
+    fn complete(&self, env: &Env, _id: &str, _code: &str) -> Result<(), String> {
+        let status = self.status(env);
+        if status.signed_in {
+            Ok(())
+        } else {
+            Err("Antigravity is not signed in yet: finish the Google consent, then check again"
+                .to_owned())
+        }
+    }
+    fn status(&self, env: &Env) -> LoginStatus {
+        let mut auth = antigravity_auth(env);
+        // An expired credential with a refresh token reads as signed in above, which
+        // is right for whether a RUN would work - but a screen asking "are you signed
+        // in" deserves to know the token itself is old.
+        if auth.verified {
+            if let Some(home) = env.home.as_ref() {
+                if let Ok(text) = std::fs::read_to_string(home.join(".gemini").join("oauth_creds.json")) {
+                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                        let expiry = value.get("expiry_date").and_then(serde_json::Value::as_i64).unwrap_or(0);
+                        if expiry > 0 && expiry < now_ms() {
+                            auth.verified = true;
+                            return LoginStatus {
+                                signed_in: true,
+                                account: auth.account,
+                                detail: Some("the stored token has expired; the next run refreshes it".to_owned()),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        LoginStatus {
+            signed_in: auth.verified,
+            account: auth.account,
+            detail: None,
+        }
+    }
+    fn logout(&self, env: &Env) -> Result<(), String> {
+        let Some(home) = env.home.as_ref() else {
+            return Err("this process has no HOME, so there is no credential to remove".to_owned());
+        };
+        let creds = home.join(".gemini").join("oauth_creds.json");
+        match std::fs::remove_file(&creds) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("the Google credential could not be removed: {error}")),
+        }
+    }
+}
+
+/// Seal a Claude Code token in the daemon's encrypted store.
+///
+/// The same record `seal_claude_token` writes in `device/control.rs`, moved here so a
+/// sign-in that runs through the provider trait stores its credential the one way.
+fn seal_harness_token(token: &str) -> Result<(), String> {
+    let store = crate::oauth::TokenFileStore::from_home().map_err(|error| error.to_string())?;
+    let record = core_domain::provider::TokenRecord {
+        provider: crate::tools::harness::CLAUDE_TOKEN_PROVIDER.to_owned(),
+        access_token: token.trim().to_owned(),
+        refresh_token: None,
+        expires_at: None,
+        scopes: Vec::new(),
+        project_id: None,
+        token_type: Some("Bearer".to_owned()),
+        last_refresh: None,
+        account: None,
+        origin: core_domain::provider::TokenOrigin::Login,
+    };
+    store.write(&record).map_err(|error| error.to_string())
+}
+
+/// Remove the sealed Claude Code token, if one is there.
+fn clear_sealed_harness_token() -> Result<(), String> {
+    let store = crate::oauth::TokenFileStore::from_home().map_err(|error| error.to_string())?;
+    // The store has no `remove`, and adding one to a credential file writer for this
+    // caller would be a wider change than the job needs. Its own `path_for` names the
+    // file, so removing it is honest and stays inside the store's layout.
+    let path = store.path_for(crate::tools::harness::CLAUDE_TOKEN_PROVIDER);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("the sealed token could not be removed: {error}")),
+    }
+}
+
+/// Antigravity's OAuth credential, read from the Google CLI's own store.
+///
+/// Measured on this host 2026-11-29: `~/.gemini/oauth_creds.json` holds
+/// `access_token`, `refresh_token`, `id_token`, `expiry_date` and `scope`, and
+/// `~/.gemini/settings.json` selects `oauth-personal`. So the "sign in with Google"
+/// flow the client already runs leaves a real, verifiable credential here - this
+/// daemon does not need to reimplement the consent screen to report on it.
+///
+/// The `expiry_date` is milliseconds since the epoch. An EXPIRED token is still
+/// reported as signed in when a refresh token is present, because that is the
+/// truth: the CLI refreshes it on the next call without asking anybody. Calling that
+/// "signed out" would send the operator through a consent screen they do not need.
+fn antigravity_auth(env: &Env) -> Auth {
+    let Some(home) = env.home.as_ref() else {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    };
+    let creds = home.join(".gemini").join("oauth_creds.json");
+    let Ok(text) = std::fs::read_to_string(&creds) else {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    };
+    let access = value.get("access_token").and_then(serde_json::Value::as_str).unwrap_or("");
+    let refresh = value.get("refresh_token").and_then(serde_json::Value::as_str).unwrap_or("");
+    if access.is_empty() && refresh.is_empty() {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    }
+    let expiry = value.get("expiry_date").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let fresh = expiry > now_ms();
+    // A refreshable-but-expired credential is usable, so it is signed in. Without a
+    // refresh token an expired one is genuinely dead.
+    let usable = fresh || !refresh.is_empty();
+    Auth {
+        kind: OAUTH,
+        verified: usable,
+        account: google_account(home),
+        source: "credentials file",
+    }
+}
+
+/// The Google account Antigravity last signed in as, when it recorded one.
+fn google_account(home: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(home.join(".gemini").join("google_accounts.json")).ok()?;
+    let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let active = value.get("active").and_then(serde_json::Value::as_str)?.trim();
+    if active.is_empty() { None } else { Some(active.to_owned()) }
+}
+
+/// Codex's sign-in, asked of the CLI because it owns the answer.
+///
+/// `codex login status` is authoritative in a way a file read is not: the tokens
+/// live in Codex's own store and the CLI also knows whether the refresh is still
+/// good. Its wording is read rather than a file guessed at, the same rule the Claude
+/// probe follows after a stale leftover there read as signed in.
+fn codex_auth(env: &Env) -> Auth {
+    let Some(codex) = find_on_path(&env.dirs, CODEX_BINARY) else {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    };
+    let Some(text) = run_captured_both(&codex, &["login", "status"], KEYCHAIN_TIMEOUT) else {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    };
+    // A probe that printed nothing cannot be read as a sign-in. Before this, an
+    // empty answer counted as "not signed out" and a signed-out Codex reported
+    // itself signed in.
+    if text.trim().is_empty() {
+        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+    }
+    let said = text.to_lowercase();
+    // "Not logged in" is the CLI's own sentence for signed out. Anything else that
+    // does not name a failure is a sign-in; the account line is passed through when
+    // the CLI prints one.
+    let signed_out = said.contains("not logged in") || said.contains("logged out");
+    let account = text
+        .lines()
+        .find_map(|line| {
+            let line = line.trim();
+            line.split_once(|c: char| c == ':' || c == '(')
+                .filter(|(_, rest)| rest.contains('@'))
+                .map(|(_, rest)| rest.trim_matches(|c: char| c == ')' || c == ',' || c.is_whitespace()).to_owned())
+        });
+    Auth {
+        kind: OAUTH,
+        verified: !signed_out && !said.contains("error"),
+        account,
+        source: "cli",
+    }
+}
+
+/// The Codex binary name.
+pub const CODEX_BINARY: &str = "codex";
 
 /// What a request to install one harness resolved to, before anything ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1325,6 +1841,7 @@ pub fn install_command(id: &str, platform: Platform) -> Option<&'static str> {
         (TOOL_DSH, _) => Some(DSH_INSTALL),
         (TOOL_ANTIGRAVITY, Platform::MacOs) => Some(ANTIGRAVITY_INSTALL_MACOS),
         (TOOL_ANTIGRAVITY, _) => Some(ANTIGRAVITY_INSTALL),
+        (TOOL_CODEX, _) => Some(CODEX_INSTALL),
         _ => None,
     }
 }
@@ -1332,7 +1849,7 @@ pub fn install_command(id: &str, platform: Platform) -> Option<&'static str> {
 /// The package manager one harness needs on one platform.
 fn installer_for(id: &str, platform: Platform) -> Option<&'static str> {
     match (id.trim(), platform) {
-        (TOOL_CLAUDE_CODE | TOOL_DSH, _) => Some(NPM),
+        (TOOL_CLAUDE_CODE | TOOL_DSH | TOOL_CODEX, _) => Some(NPM),
         (TOOL_ANTIGRAVITY, _) => Some(CURL),
         _ => None,
     }
@@ -1527,6 +2044,58 @@ fn first_line(text: &str) -> Option<String> {
 /// A sibling of [`run_captured`] rather than a parameter on it: only the Claude
 /// status probe needs an environment, and every other caller reading a `--version`
 /// line must not silently inherit one.
+/// Run and capture BOTH streams, because some CLIs answer on stderr.
+///
+/// `codex login status` prints "Not logged in" to stderr and nothing to stdout, so
+/// `run_captured` returned an empty string - and an empty answer read as "not signed
+/// out", which reported a signed-out CLI as signed in. Reading both streams is the
+/// only way to ask this question safely: the distinction that matters is between
+/// "the CLI said I am logged in" and everything else, and silently discarding half
+/// its output collapses that distinction.
+fn run_captured_both(program: &Path, args: &[&str], timeout: Duration) -> Option<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    // Two spawns rather than a loop: the two pipe types are distinct, and boxing
+    // them just to share four lines of reading is worse than writing them twice.
+    if let Some(mut pipe) = child.stdout.take() {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+        });
+    }
+    if let Some(mut pipe) = child.stderr.take() {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+        });
+    }
+    drop(sender);
+    let deadline = std::time::Instant::now() + timeout;
+    let mut seen = String::new();
+    while std::time::Instant::now() < deadline {
+        match receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(chunk) => seen.push_str(&chunk),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Some(seen)
+}
+
 fn run_captured_with_env(
     program: &Path,
     args: &[&str],
@@ -2270,6 +2839,18 @@ mod tests {
                     "{} still states the command that would install it",
                     row.id
                 );
+                // Only the three that sign in by OAuth report an auth shape. DSH has
+                // none, and inventing one would offer a button that cannot complete.
+                let expects_auth = matches!(
+                    row.id,
+                    TOOL_CLAUDE_CODE | TOOL_ANTIGRAVITY | TOOL_CODEX
+                );
+                assert_eq!(
+                    row.auth.is_some(),
+                    expects_auth,
+                    "{} reports auth only when it has an OAuth flow",
+                    row.id
+                );
             }
         }
     }
@@ -2747,10 +3328,141 @@ mod tests {
             "nor into a debug line: {auth:?}"
         );
 
-        // The other two harnesses have no sign-in to report, which is what a
-        // client reads as null.
+        // DSH has no sign-in to report, which is what a client reads as null. It is
+        // the ONLY one: Antigravity and Codex both sign in by OAuth, so they carry an
+        // auth shape and this test used to assert the opposite. That assumption was
+        // wrong on this host - `~/.gemini/oauth_creds.json` is a real Google
+        // credential - and the fixture below has no Google or Codex store, so both
+        // must read as signed OUT rather than as absent.
         assert!(tool(&report, TOOL_DSH).auth.is_none());
-        assert!(tool(&report, TOOL_ANTIGRAVITY).auth.is_none());
+        for id in [TOOL_ANTIGRAVITY, TOOL_CODEX] {
+            let auth = tool(&report, id)
+                .auth
+                .clone()
+                .unwrap_or_else(|| panic!("{id} reports an OAuth shape"));
+            assert!(!auth.verified, "{id} has no credential in this fixture");
+        }
+    }
+
+    /// Antigravity's Google credential, read from the CLI's own store.
+    ///
+    /// Measured on this host: `~/.gemini/oauth_creds.json` with an access token, a
+    /// refresh token and an expiry, and `~/.gemini/google_accounts.json` naming the
+    /// account. So the sign-in the Antigravity client runs leaves a real credential
+    /// this daemon can report on without reimplementing the consent screen.
+    #[test]
+    fn the_antigravity_google_credential_is_read_and_named() {
+        let home = tempfile::tempdir().expect("home");
+        std::fs::create_dir_all(home.path().join(".gemini")).expect("gemini dir");
+        let expires = now_ms() + 3_600_000;
+        std::fs::write(
+            home.path().join(".gemini").join("oauth_creds.json"),
+            format!(
+                r#"{{"access_token":"secret-value","refresh_token":"refresh-value","id_token":"id-value","expiry_date":{expires},"scope":"https://www.googleapis.com/auth/cloud-platform"}}"#
+            ),
+        )
+        .expect("credentials");
+        std::fs::write(
+            home.path().join(".gemini").join("google_accounts.json"),
+            r#"{"active":"operator@example.test","old":[]}"#,
+        )
+        .expect("accounts");
+
+        let env = Env {
+            home: Some(home.path().to_path_buf()),
+            ..env_in(&[])
+        };
+        let auth = antigravity_auth(&env);
+        assert!(auth.verified, "a fresh Google credential is a sign-in");
+        assert_eq!(auth.account.as_deref(), Some("operator@example.test"));
+        assert!(
+            !format!("{auth:?}").contains("secret-value"),
+            "nor into a debug line: {auth:?}"
+        );
+    }
+
+    /// An expired Antigravity credential with a refresh token is still signed in.
+    ///
+    /// The CLI refreshes it on the next call without asking anybody, so calling it
+    /// signed out would send the operator through a consent screen they do not need.
+    #[test]
+    fn an_expired_antigravity_credential_is_refreshable_and_therefore_signed_in() {
+        let home = tempfile::tempdir().expect("home");
+        std::fs::create_dir_all(home.path().join(".gemini")).expect("gemini dir");
+        std::fs::write(
+            home.path().join(".gemini").join("oauth_creds.json"),
+            r#"{"access_token":"old","refresh_token":"refresh-value","expiry_date":1}"#,
+        )
+        .expect("credentials");
+        let env = Env {
+            home: Some(home.path().to_path_buf()),
+            ..env_in(&[])
+        };
+        assert!(
+            antigravity_auth(&env).verified,
+            "an expired but refreshable credential is still usable"
+        );
+    }
+
+    /// Codex reports its sign-in on STDERR, and an empty answer is not a sign-in.
+    ///
+    /// Measured on this host: `codex login status` prints "Not logged in" to stderr
+    /// and nothing to stdout. A probe that read only stdout got an empty string, and
+    /// an empty string read as "not signed out" - so a signed-out Codex reported
+    /// itself signed in. The fix is to read both streams AND to refuse to call
+    /// silence a sign-in.
+    #[test]
+    fn a_codex_that_prints_nothing_is_not_signed_in() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let stub = dir.path().join("codex");
+        std::fs::write(&stub, "#!/bin/sh
+exit 0
+").expect("stub");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+        let env = env_in(&[dir.path().to_path_buf()]);
+        let auth = codex_auth(&env);
+        assert!(!auth.verified, "silence is not a sign-in");
+        assert_eq!(auth.account, None);
+    }
+
+    /// The one-time code out of a device-authorization banner.
+    #[test]
+    fn a_device_code_is_read_off_the_line_that_carries_it() {
+        // The banner as Codex actually printed it on this host, captured
+        // 2026-11-29: four characters, a dash, and FIVE. The shape is not
+        // symmetric, which is the thing a parser that assumed 4-4 gets wrong.
+        let banner = "Welcome to Codex\n\nFollow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   https://auth.openai.com/codex/device\n\n2. Enter this one-time code (expires in 15 minutes)\n   EKNO-HZERZ\n\nContinue only if you started this login in Codex.\n\n";
+        assert_eq!(device_code_in(banner).as_deref(), Some("EKNO-HZERZ"));
+        // A banner with no code in it answers nothing rather than inventing one.
+        assert_eq!(device_code_in("no code here\njust prose\n"), None);
+        // The instruction line has a dash in it too, and reading THAT as the code
+        // would send the operator to the wrong place.
+        assert_eq!(
+            device_code_in("2. Enter this one-time code (expires in 15 minutes)\n"),
+            None,
+            "the instruction line is not the code"
+        );
+        // A line with prose around the code is not the code either.
+        assert_eq!(device_code_in("see AB-CD for details\n"), None);
+    }
+
+    /// DSH has no OAuth, so it has no sign-in to offer.
+    #[test]
+    fn dsh_has_no_oauth_flow_to_offer() {
+        assert!(
+            login_provider(TOOL_DSH).is_none(),
+            "DSH's providers are apiKeyEnv rows; a Sign in button there would offer something that cannot happen"
+        );
+        for id in [TOOL_CLAUDE_CODE, TOOL_ANTIGRAVITY, TOOL_CODEX] {
+            assert!(
+                login_provider(id).is_some(),
+                "{id} signs in by OAuth and must have a flow"
+            );
+        }
     }
 
     /// An expired credential is still named, and is not verified.
@@ -2923,7 +3635,9 @@ mod tests {
         assert_eq!(body["ok"], serde_json::json!(true));
         assert_eq!(body["platform"], serde_json::json!("linux"));
         let tools = body["tools"].as_array().expect("tools is an array");
-        assert_eq!(tools.len(), 3);
+        // Four: DSH, Claude Code, Antigravity, OpenAI Codex. Codex joined when its
+        // OAuth flow was wired, and this count is the place that notices.
+        assert_eq!(tools.len(), 4);
 
         let mut keys: Vec<&str> = tools[0]
             .as_object()

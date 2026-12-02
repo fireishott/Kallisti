@@ -3019,6 +3019,44 @@ pub struct SettingsView {
     /// A tab is a view, not a setting: it lives on the request rather than in a
     /// row, so two browsers can look at two tabs and neither is wrong.
     pub tab: SettingsTab,
+    /// One row per coding harness, with its sign-in state.
+    pub harnesses: Vec<HarnessView>,
+    /// A sign-in this page is in the middle of, when one was started.
+    pub harness_signin: Option<HarnessSignInView>,
+}
+
+/// One coding harness, as the settings page shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessView {
+    /// The stored harness id.
+    pub id: String,
+    /// What a screen shows.
+    pub name: String,
+    /// Whether the binary is here.
+    pub installed: bool,
+    /// Whether it signs in by OAuth at all. DSH does not, so it has no button.
+    pub has_oauth: bool,
+    /// Whether a credential was found.
+    pub signed_in: bool,
+    /// The account, when the credential names one.
+    pub account: Option<String>,
+}
+
+/// A sign-in in progress, carried through the page by its query parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarnessSignInView {
+    /// The harness being signed in.
+    pub id: String,
+    /// The sign-in's identity, handed back to finish it.
+    pub signin_id: String,
+    /// Where the person goes to approve.
+    pub url: String,
+    /// `paste-code`, `device-code`, `browser-callback`, or `interactive`.
+    pub flow: String,
+    /// The instruction for this flow.
+    pub prompt: String,
+    /// A code the operator types INTO the browser.
+    pub browser_code: Option<String>,
 }
 
 impl SettingsView {
@@ -3111,6 +3149,8 @@ impl SettingsView {
             chat_hint: crate::greeting::DEFAULT_HINT.to_owned(),
             aux_roles: Vec::new(),
             accounts: Vec::new(),
+            harnesses: Vec::new(),
+            harness_signin: None,
             models: Vec::new(),
             mcp_servers: "[]".to_owned(),
             mcp_errors: Vec::new(),
@@ -5800,8 +5840,102 @@ fn update_card(view: &SettingsView) -> Markup {
 }
 
 /// The System tab: what a turn may touch, when it is, and how the page looks.
+/// The coding harnesses, and the sign-in for the ones that have one.
+///
+/// Every harness on the host gets a row, so an operator can see what is installed
+/// without asking. Only the ones that sign in by OAuth get a button: DSH's
+/// providers are `apiKeyEnv:` rows, so a "Sign in" there would offer something that
+/// cannot happen.
+///
+/// The sign-in itself is a plain form. Starting one redirects back here with the
+/// sign-in's details in the query, so the page can finish it without a line of
+/// script - and so a browser with JavaScript blocked can still sign in.
+fn harness_card(view: &SettingsView) -> Markup {
+    html! {
+        section .card aria-labelledby="harness-heading" {
+            h2 id="harness-heading" { "Coding harnesses" }
+            p .small {
+                "The tools a turn can be delegated to. Some sign in with an account; "
+                "the rest take an API key."
+            }
+            @if view.harnesses.is_empty() {
+                p .small { "No harness is installed on this host." }
+            } @else {
+                @for harness in &view.harnesses {
+                    div .harness-row {
+                        div {
+                            strong { (harness.name) }
+                            @if harness.installed {
+                                span .small { " installed" }
+                            } @else {
+                                span .small { " not installed" }
+                            }
+                            @if harness.has_oauth {
+                                @if harness.signed_in {
+                                    span .small {
+                                        " signed in"
+                                        @if let Some(account) = &harness.account {
+                                            " as " (account)
+                                        }
+                                    }
+                                } @else {
+                                    span .small { " not signed in" }
+                                }
+                            }
+                        }
+                        div .harness-actions {
+                            @if harness.has_oauth {
+                                @if harness.signed_in {
+                                    form method="post" action=(crate::admin::ROUTE_SETTINGS_HARNESS_LOGOUT) novalidate {
+                                        input type="hidden" name="harness" value=(harness.id.clone()) {}
+                                        button type="submit" { "Sign out" }
+                                    }
+                                } @else {
+                                    form method="post" action=(crate::admin::ROUTE_SETTINGS_HARNESS_START) novalidate {
+                                        input type="hidden" name="harness" value=(harness.id.clone()) {}
+                                        button type="submit" { "Sign in" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            @if let Some(signin) = &view.harness_signin {
+                div .harness-signin {
+                    h3 { "Finish the sign-in" }
+                    p .small { (signin.prompt.clone()) }
+                    @if let Some(one_time) = &signin.browser_code {
+                        p .small {
+                            "Enter this code in the browser: "
+                            span .harness-code { (one_time.clone()) }
+                        }
+                    }
+                    @if !signin.url.is_empty() {
+                        p .small {
+                            a href=(signin.url.clone()) rel="noopener noreferrer" { "Open the sign-in page" }
+                        }
+                    }
+                    form method="post" action=(crate::admin::ROUTE_SETTINGS_HARNESS_COMPLETE) novalidate {
+                        input type="hidden" name="harness" value=(signin.id.clone()) {}
+                        input type="hidden" name="id" value=(signin.signin_id.clone()) {}
+                        @if signin.flow == "paste-code" {
+                            label { "Code" }
+                            input type="text" name="code" autocomplete="off" {}
+                        }
+                        button type="submit" {
+                            @if signin.flow == "paste-code" { "Finish sign-in" } @else { "I finished it" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn tab_system(view: &SettingsView) -> Markup {
     html! {
+        (harness_card(view))
         section .card aria-labelledby="permissions-heading" {
             h2 id="permissions-heading" { "Permissions" }
             p .small {

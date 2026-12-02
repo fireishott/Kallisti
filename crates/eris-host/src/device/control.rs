@@ -78,6 +78,7 @@ fn require_login_scope(token: &crate::auth::VerifiedToken) -> Result<(), DeviceE
 /// the URL the CLI printed and the id that the code comes back with.
 pub async fn harness_tool_login_start(
     State(service): State<DeviceService>,
+    Path(harness_id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
     let token = match authenticate(&service, &headers) {
@@ -87,14 +88,38 @@ pub async fn harness_tool_login_start(
     if let Err(error) = require_login_scope(&token) {
         return error.into_response();
     }
+    // Only a harness this build drives, and only one that HAS an OAuth flow. DSH has
+    // none - its providers are `apiKeyEnv:` rows - so it is refused by name here
+    // rather than offered a button that could never complete.
+    let Some(provider) = crate::harness_tools::login_provider(&harness_id) else {
+        return DeviceError::new(
+            StatusCode::BAD_REQUEST,
+            "harness_login_unsupported",
+            format!(
+                "`{harness_id}` does not sign in with OAuth: it takes an API key, so there is \n                 no browser flow to open"
+            ),
+        )
+        .into_response();
+    };
     let env = crate::harness_tools::detect_env();
-    let started = tokio::task::spawn_blocking(move || crate::harness_tools::start_login(&env))
+    let started = tokio::task::spawn_blocking(move || provider.start(&env))
         .await
         .unwrap_or_else(|error| Err(format!("the sign-in could not start: {error}")));
     match started {
-        Ok((id, url)) => {
-            axum::Json(serde_json::json!({ "ok": true, "id": id, "url": url })).into_response()
-        }
+        // `prompt` names what the operator must hand back, so one screen can serve a
+        // flow that wants a pasted code and one that completes itself in the browser
+        // and wants nothing at all.
+        Ok(started) => axum::Json(serde_json::json!({
+            "ok": true,
+            "id": started.id,
+            "url": started.url,
+            "flow": started.flow,
+            "prompt": started.prompt,
+            // A device flow's code goes INTO the browser, so the client has to show
+            // it. Null for every other flow.
+            "browser_code": started.browser_code,
+        }))
+        .into_response(),
         Err(reason) => {
             DeviceError::new(StatusCode::BAD_REQUEST, "harness_login_unavailable", reason)
                 .into_response()
@@ -102,8 +127,144 @@ pub async fn harness_tool_login_start(
     }
 }
 
+/// `GET /v1/harness/tools/{id}/login/status` - signed in, and as whom.
+///
+/// The same three fields the tool list reports, so a screen can drive one row per
+/// harness without cross-referencing two payloads.
+pub async fn harness_tool_login_status(
+    State(service): State<DeviceService>,
+    Path(harness_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match authenticate(&service, &headers) {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = require_login_scope(&token) {
+        return error.into_response();
+    }
+    let Some(provider) = crate::harness_tools::login_provider(&harness_id) else {
+        return DeviceError::new(
+            StatusCode::BAD_REQUEST,
+            "harness_login_unsupported",
+            format!("`{harness_id}` has no OAuth sign-in to report on"),
+        )
+        .into_response();
+    };
+    let env = crate::harness_tools::detect_env();
+    let status = tokio::task::spawn_blocking(move || provider.status(&env))
+        .await
+        .unwrap_or_else(|error| {
+            crate::harness_tools::LoginStatus {
+                signed_in: false,
+                account: None,
+                detail: Some(format!("the status probe failed: {error}")),
+            }
+        });
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "signed_in": status.signed_in,
+        "account": status.account,
+        "detail": status.detail,
+    }))
+    .into_response()
+}
+
+/// `POST /v1/harness/tools/{id}/login/logout` - drop the stored credential.
+pub async fn harness_tool_login_logout(
+    State(service): State<DeviceService>,
+    Path(harness_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match authenticate(&service, &headers) {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = require_login_scope(&token) {
+        return error.into_response();
+    }
+    let Some(provider) = crate::harness_tools::login_provider(&harness_id) else {
+        return DeviceError::new(
+            StatusCode::BAD_REQUEST,
+            "harness_login_unsupported",
+            format!("`{harness_id}` has no OAuth sign-in to end"),
+        )
+        .into_response();
+    };
+    let env = crate::harness_tools::detect_env();
+    match tokio::task::spawn_blocking(move || provider.logout(&env)).await {
+        Ok(Ok(())) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
+        Ok(Err(reason)) => {
+            DeviceError::new(StatusCode::BAD_REQUEST, "harness_logout_failed", reason)
+                .into_response()
+        }
+        Err(error) => DeviceError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "harness_logout_failed",
+            format!("the sign-out could not run: {error}"),
+        )
+        .into_response(),
+    }
+}
+
 /// `POST /v1/harness/tools/claude-code/login/complete` - take the code back.
 pub async fn harness_tool_login_complete(
+    State(service): State<DeviceService>,
+    Path(harness_id): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let token = match authenticate(&service, &headers) {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = require_login_scope(&token) {
+        return error.into_response();
+    }
+    let Some(provider) = crate::harness_tools::login_provider(&harness_id) else {
+        return DeviceError::new(
+            StatusCode::BAD_REQUEST,
+            "harness_login_unsupported",
+            format!("`{harness_id}` has no OAuth sign-in to finish"),
+        )
+        .into_response();
+    };
+    let fields = match read_fields(&headers, body).await {
+        Ok(fields) => fields,
+        Err(error) => return error.into_response(),
+    };
+    let id = fields
+        .get("id")
+        .map(|raw| raw.trim().to_owned())
+        .unwrap_or_default();
+    let code = fields
+        .get("code")
+        .map(|raw| raw.trim().to_owned())
+        .unwrap_or_default();
+    // Only a flow that ASKS for something needs it. Codex and Antigravity finish in
+    // the browser, so demanding a code here is what would make their button dead.
+    let finished = tokio::task::spawn_blocking(move || {
+        let env = crate::harness_tools::detect_env();
+        provider.complete(&env, &id, &code)
+    })
+    .await
+    .unwrap_or_else(|error| Err(format!("the sign-in could not finish: {error}")));
+    // The old shape carried the sealed token back; the provider now seals it itself,
+    // so the answer is the same report the tool list serves.
+    if let Err(reason) = finished {
+        tracing::warn!(reason = %reason, "the harness sign-in did not complete");
+        return DeviceError::new(StatusCode::BAD_REQUEST, "harness_login_failed", reason)
+            .into_response();
+    }
+    match detect_harnesses().await {
+        Ok(report) => axum::Json(report.json()).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+/// The previous body: seal a token handed straight to the daemon.
+#[allow(dead_code)]
+async fn harness_tool_login_complete_legacy(
     State(service): State<DeviceService>,
     headers: HeaderMap,
     body: Body,
@@ -2995,7 +3156,9 @@ mod tests {
         assert_eq!(body["ok"], true);
         assert_eq!(body["platform"], "linux");
         let tools = body["tools"].as_array().expect("tools is an array");
-        assert_eq!(tools.len(), 3);
+        // Four since OpenAI Codex joined: it is the second harness with a real OAuth
+        // flow, and the list is what the sign-in screen is built from.
+        assert_eq!(tools.len(), 4);
 
         for (index, (id, name, binary, hint, models)) in [
             (
@@ -3041,14 +3204,21 @@ mod tests {
             assert_eq!(offered, models, "{id} offers its own models");
         }
 
-        // The sign-in is described only for the harness that has one, and it
+        // The sign-in is described only for the harnesses that HAVE one, and it
         // carries no token at all.
-        assert_eq!(tools[0]["auth"], serde_json::Value::Null);
-        assert_eq!(tools[2]["auth"], serde_json::Value::Null);
-        assert_eq!(tools[1]["auth"]["kind"], "oauth");
-        assert_eq!(tools[1]["auth"]["verified"], false);
-        assert_eq!(tools[1]["auth"]["account"], serde_json::Value::Null);
-        assert_eq!(tools[1]["auth"]["source"], "none");
+        //
+        // DSH is the only one without: its providers are `apiKeyEnv:` rows, so
+        // there is no OAuth to describe. Antigravity used to sit in this list as a
+        // null too - it does sign in with OAuth, through the Google client, so it
+        // reports a shape now.
+        assert_eq!(tools[0]["auth"], serde_json::Value::Null, "dsh has no OAuth");
+        for index in 1..tools.len() {
+            let id = tools[index]["id"].as_str().expect("a tool id");
+            assert_eq!(tools[index]["auth"]["kind"], "oauth", "{id} signs in with OAuth");
+            assert_eq!(tools[index]["auth"]["verified"], false, "{id} has no credential here");
+            assert_eq!(tools[index]["auth"]["account"], serde_json::Value::Null);
+            assert_eq!(tools[index]["auth"]["source"], "none");
+        }
 
         let (status, body) = send(&fx.service, "GET", "/v1/harness/tools", "", "").await;
         assert_eq!(

@@ -167,6 +167,16 @@ struct RoutingSettingsSection: View {
     /// The Claude sign-in sheet: a token pasted from the host, or the command to
     /// produce one there.
     @State private var showingClaudeSignIn = false
+    /// The harness being signed in. Not always Claude Code: Codex and Antigravity
+    /// sign in by OAuth too, each in its own shape.
+    @State private var signInHarnessID = ""
+    /// The display name of that harness, for the sheet's title.
+    @State private var signInHarnessName = ""
+    /// What the daemon said the flow is: `paste-code`, `browser-callback`, or
+    /// `interactive`. Only the first needs a field to type into.
+    @State private var signInFlow = "paste-code"
+    /// The instruction the daemon gave for this flow.
+    @State private var signInPrompt = ""
     /// Build 242: the token field is open on arrival. Collapsed, the popup read
     /// as if a pasted token had been removed.
     @State private var showTokenInstead = true
@@ -468,11 +478,13 @@ struct RoutingSettingsSection: View {
             Form {
                 Section {
                     if claudeLoginID.isEmpty {
-                        Text("Sign in with the account Claude Code runs as. The daemon opens the same sign-in the tool uses, and takes the code back.")
+                        Text("Sign in with the account \(signInHarnessName.isEmpty ? "this harness" : signInHarnessName) runs as. The daemon opens that tool's own sign-in.")
                             .font(Design.Typography.caption)
                             .foregroundStyle(Design.Colors.secondaryForeground)
                     } else {
-                        Text("Finish in the browser that just opened, then paste the code it shows.")
+                        Text(signInPrompt.isEmpty
+                             ? "Finish in the browser that just opened."
+                             : signInPrompt)
                             .font(Design.Typography.caption)
                             .foregroundStyle(Design.Colors.secondaryForeground)
                     }
@@ -481,19 +493,19 @@ struct RoutingSettingsSection: View {
                 if claudeLoginID.isEmpty {
                     Section {
                         Button {
-                            Task { await startClaudeLogin() }
+                            Task { await startClaudeLogin(harnessID: signInHarnessID) }
                         } label: {
                             HStack {
                                 if isStartingClaudeLogin {
                                     ProgressView().controlSize(.small)
                                 }
-                                Text(isStartingClaudeLogin ? "Opening…" : "Sign in with Claude")
+                                Text(isStartingClaudeLogin ? "Opening…" : "Sign in")
                             }
                         }
                         .disabled(isStartingClaudeLogin)
                         .accessibilityIdentifier("settings.routing.claude.signin.start")
                     }
-                } else {
+                } else if signInFlow == "paste-code" {
                     Section("Code") {
                         TextField("Paste the code", text: $claudeLoginCode)
                             .textInputAutocapitalization(.never)
@@ -510,6 +522,23 @@ struct RoutingSettingsSection: View {
                             }
                         }
                         .disabled(claudeLoginCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSavingClaudeToken)
+                        .accessibilityIdentifier("settings.routing.claude.signin.finish")
+                    }
+                } else {
+                    // The browser did the work; this only asks the daemon whether it
+                    // landed. Codex needs this - its flow hands back nothing to type.
+                    Section {
+                        Button {
+                            Task { await finishClaudeLogin() }
+                        } label: {
+                            HStack {
+                                if isSavingClaudeToken {
+                                    ProgressView().controlSize(.small)
+                                }
+                                Text(isSavingClaudeToken ? "Checking…" : "I finished it")
+                            }
+                        }
+                        .disabled(isSavingClaudeToken)
                         .accessibilityIdentifier("settings.routing.claude.signin.finish")
                     }
                 }
@@ -536,7 +565,7 @@ struct RoutingSettingsSection: View {
                     .font(Design.Typography.caption)
                 }
             }
-            .navigationTitle("Claude Code sign-in")
+            .navigationTitle(signInHarnessName.isEmpty ? "Sign in" : "\(signInHarnessName) sign-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -550,12 +579,15 @@ struct RoutingSettingsSection: View {
         }
     }
 
-    private func startClaudeLogin() async {
+    private func startClaudeLogin(harnessID: String) async {
         guard !isStartingClaudeLogin else { return }
         isStartingClaudeLogin = true
         defer { isStartingClaudeLogin = false }
         claudeSignInError = nil
-        guard let url = daemonURL("/v1/harness/tools/claude-code/login/start") else { return }
+        signInHarnessID = harnessID
+        // The route carries the harness, so one function drives every OAuth flow and
+        // the daemon decides what that flow needs.
+        guard let url = daemonURL("/v1/harness/tools/\(harnessID)/login/start") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         if let token = await sessionStore.currentAccessToken(), !token.isEmpty {
@@ -569,18 +601,25 @@ struct RoutingSettingsSection: View {
                 return
             }
             let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            guard (200..<300).contains(status),
-                  let id = body?["id"] as? String,
-                  let link = body?["url"] as? String,
-                  let linkURL = URL(string: link)
-            else {
+            guard (200..<300).contains(status) else {
                 let code = (body?["code"] as? String) ?? "unknown"
                 let message = (body?["message"] as? String) ?? ""
                 claudeSignInError = "The daemon refused (\(code), \(status)). \(message)"
                 return
             }
+            // The flow decides what the sheet shows. Codex finishes in the browser
+            // and hands back nothing to paste; Antigravity is interactive; only
+            // Claude Code prints a code. Reading it from the daemon is what lets one
+            // sheet serve all three without a guess.
+            signInFlow = (body?["flow"] as? String) ?? "paste-code"
+            signInPrompt = (body?["prompt"] as? String) ?? "Paste the code here"
+            let id = (body?["id"] as? String) ?? ""
             claudeLoginID = id
-            openURL(linkURL)
+            if let link = body?["url"] as? String,
+               let linkURL = URL(string: link),
+               !link.isEmpty {
+                openURL(linkURL)
+            }
         } catch {
             claudeSignInError = "The sign-in could not open: \(error.localizedDescription)"
         }
@@ -601,7 +640,7 @@ struct RoutingSettingsSection: View {
             claudeSignInError = "This sign-in has no session. Close this and tap Sign in with Claude again."
             return
         }
-        guard let url = daemonURL("/v1/harness/tools/claude-code/login/complete") else {
+        guard let url = daemonURL("/v1/harness/tools/\(signInHarnessID)/login/complete") else {
             claudeSignInError = "No daemon address is configured, so the code had nowhere to go."
             return
         }
@@ -760,7 +799,7 @@ struct RoutingSettingsSection: View {
                     }
                 }
 
-                if tool.id == "claude-code" {
+                if tool.auth != nil {
                     Text(authLine(tool.auth))
                         .font(Design.Typography.caption)
                         .foregroundStyle(
@@ -800,7 +839,7 @@ struct RoutingSettingsSection: View {
                 .tint(Design.Brand.accent)
                 .disabled(installingToolID != nil || isSaving)
                 .accessibilityIdentifier("settings.routing.tools.\(tool.id).install")
-            } else if tool.installed && tool.id == "claude-code" {
+            } else if tool.installed && tool.auth != nil {
                 // Sign in is ALWAYS offered, and reads "Sign in again" once there is
                 // a credential.
                 //
@@ -815,6 +854,12 @@ struct RoutingSettingsSection: View {
                 // account, and a missing one gets the plain invitation.
                 Button {
                     claudeSignInError = nil
+                    signInHarnessID = tool.id
+                    signInHarnessName = tool.name
+                    signInFlow = "paste-code"
+                    signInPrompt = ""
+                    claudeLoginID = ""
+                    claudeLoginCode = ""
                     showingClaudeSignIn = true
                 } label: {
                     Text(tool.auth?.verified == true ? "Sign in again" : "Sign in")

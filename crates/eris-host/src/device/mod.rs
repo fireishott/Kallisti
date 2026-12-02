@@ -173,10 +173,20 @@ pub const ROUTE_HARNESS_EVENTS: &str = "/v1/harness/events";
 pub const ROUTE_HARNESS_TOOLS: &str = "/v1/harness/tools";
 /// Where a sign-in token is stored for the Claude harness.
 pub const ROUTE_HARNESS_TOOL_AUTH: &str = "/v1/harness/tools/claude-code/auth";
-/// The CLI's own sign-in, opened and finished by the app.
-pub const ROUTE_HARNESS_LOGIN_START: &str = "/v1/harness/tools/claude-code/login/start";
-/// The same sign-in, completed with the code the person was shown.
-pub const ROUTE_HARNESS_LOGIN_COMPLETE: &str = "/v1/harness/tools/claude-code/login/complete";
+/// The CLI's own sign-in, opened by the app, per harness.
+///
+/// `{id}` rather than a hardcoded `claude-code`: three harnesses on this host
+/// authenticate by OAuth and they do NOT share a flow. Claude prints a URL and the
+/// operator pastes a code back; Codex opens its own callback server; Antigravity
+/// is interactive. One route with the id in the path lets each answer in its own
+/// shape instead of growing a route per vendor.
+pub const ROUTE_HARNESS_LOGIN_START: &str = "/v1/harness/tools/{id}/login/start";
+/// The same sign-in, completed with whatever the person was handed.
+pub const ROUTE_HARNESS_LOGIN_COMPLETE: &str = "/v1/harness/tools/{id}/login/complete";
+/// Whether that harness is currently signed in, and as whom.
+pub const ROUTE_HARNESS_LOGIN_STATUS: &str = "/v1/harness/tools/{id}/login/status";
+/// Drop the stored credential, so the next run is signed out.
+pub const ROUTE_HARNESS_LOGIN_LOGOUT: &str = "/v1/harness/tools/{id}/login/logout";
 
 /// `POST /v1/harness/tools/{id}/install` - install one that is missing.
 pub const ROUTE_HARNESS_TOOL_INSTALL: &str = "/v1/harness/tools/{id}/install";
@@ -1272,6 +1282,14 @@ pub fn router(service: DeviceService) -> Router {
             post(control::harness_tool_login_complete),
         )
         .route(
+            ROUTE_HARNESS_LOGIN_STATUS,
+            get(control::harness_tool_login_status),
+        )
+        .route(
+            ROUTE_HARNESS_LOGIN_LOGOUT,
+            post(control::harness_tool_login_logout),
+        )
+        .route(
             ROUTE_HARNESS_TOOL_INSTALL,
             post(control::harness_tool_install),
         )
@@ -1591,6 +1609,8 @@ mod tests {
             ROUTE_HARNESS_TOOL_AUTH,
             ROUTE_HARNESS_LOGIN_START,
             ROUTE_HARNESS_LOGIN_COMPLETE,
+            ROUTE_HARNESS_LOGIN_STATUS,
+            ROUTE_HARNESS_LOGIN_LOGOUT,
             ROUTE_HARNESS_TOOL_INSTALL,
             ROUTE_PUSH_REGISTER,
             ROUTE_PUSH_DEACTIVATE,
