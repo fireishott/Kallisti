@@ -10874,6 +10874,13 @@ const CHAT_JS: &str = r##"(function () {
     bubble.appendChild(bubbleMax);
     var text = document.createElement("p");
     bubble.appendChild(text);
+    // Where a file this turn attached goes: under the answer, where the server
+    // puts it when the transcript is reloaded. It used to land in the run log's
+    // body, which is a collapsed panel, so the chip was on the page and nowhere
+    // the operator could see it.
+    var attached = document.createElement("div");
+    attached.className = "attached";
+    bubble.appendChild(attached);
     // What the turn is doing right now, if anything. Hidden until a status frame
     // arrives and hidden again the moment one settles, so a finished reply carries
     // no leftover claim about work that is over.
@@ -11141,7 +11148,7 @@ const CHAT_JS: &str = r##"(function () {
       chip.appendChild(badge);
       chip.appendChild(name);
       chip.appendChild(size);
-      body.appendChild(chip);
+      attached.appendChild(chip);
       toBottom();
     }
 
