@@ -12508,6 +12508,66 @@ const CHAT_JS: &str = r##"(function () {
 
 #[cfg(test)]
 mod tests {
+    /// The harness card shows one row per harness, and a button only where there
+    /// is a sign-in to do.
+    ///
+    /// DSH takes an API key, so a "Sign in" button there would offer something that
+    /// cannot happen. The three that sign in by OAuth each get one.
+    #[test]
+    fn the_harness_card_offers_a_sign_in_only_where_there_is_one() {
+        use super::{harness_card, HarnessView, SettingsView};
+        let view = SettingsView {
+            harnesses: vec![
+                HarnessView {
+                    id: "dsh".to_owned(),
+                    name: "DeepSeek Harness".to_owned(),
+                    installed: true,
+                    has_oauth: false,
+                    signed_in: false,
+                    account: None,
+                },
+                HarnessView {
+                    id: "claude-code".to_owned(),
+                    name: "Claude Code".to_owned(),
+                    installed: true,
+                    has_oauth: true,
+                    signed_in: false,
+                    account: None,
+                },
+                HarnessView {
+                    id: "antigravity".to_owned(),
+                    name: "Antigravity".to_owned(),
+                    installed: true,
+                    has_oauth: true,
+                    signed_in: true,
+                    account: Some("operator@example.test".to_owned()),
+                },
+            ],
+            ..SettingsView::new(crate::db::SetupState::Ready, "1.0")
+        };
+        let html = harness_card(&view).into_string();
+        // Every harness gets a row.
+        assert!(html.contains("DeepSeek Harness"), "{html}");
+        assert!(html.contains("Claude Code"), "{html}");
+        assert!(html.contains("Antigravity"), "{html}");
+        // The account is named when there is one.
+        assert!(html.contains("operator@example.test"), "{html}");
+        // The sign-in POST names the harness, so the form can tell them apart.
+        assert!(
+            html.contains(crate::admin::ROUTE_SETTINGS_HARNESS_START),
+            "the card posts to the sign-in route: {html}"
+        );
+        assert!(html.contains("value=\"claude-code\""), "{html}");
+        assert!(html.contains("value=\"antigravity\""), "{html}");
+        // DSH has no OAuth, so it has no sign-in form.
+        assert!(!html.contains("value=\"dsh\""), "{html}");
+        // And the sign-out route is offered for the one that is signed in.
+        assert!(
+            html.contains(crate::admin::ROUTE_SETTINGS_HARNESS_LOGOUT),
+            "a signed-in harness can sign out: {html}"
+        );
+    }
+
     /// A count of the work and a "was it forced" flag are two facts. The footer
     /// used to print only the first, so a reply cut off at a hundred calls read
     /// exactly like a reply that chose to stop at a hundred calls.

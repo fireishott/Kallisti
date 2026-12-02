@@ -3140,6 +3140,64 @@ mod tests {
         );
     }
 
+    /// The sign-in surface answers per harness, and refuses the one that has none.
+    ///
+    /// The route used to name `claude-code`, so it could only ever serve one
+    /// vendor. It carries the id now, and each harness answers through its own
+    /// flow - which is what lets one client drive three different sign-ins.
+    #[tokio::test]
+    async fn the_login_routes_are_per_harness() {
+        let fx = routing_fixture();
+        let _gate = crate::harness_tools::testing::GATE.lock().await;
+        let _fixture = crate::harness_tools::testing::install(empty_env(
+            crate::harness_tools::Platform::Linux,
+        ));
+
+        // DSH has no OAuth, so the refusal names it rather than failing obscurely.
+        let (status, body) = send(
+            &fx.service,
+            "POST",
+            "/v1/harness/tools/dsh/login/start",
+            &fx.chat,
+            "",
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "harness_login_unsupported");
+        assert!(
+            body["message"].as_str().unwrap_or("").contains("API key"),
+            "the refusal says what DSH uses instead: {body}"
+        );
+
+        // A harness nobody has heard of is refused the same way.
+        let (status, body) = send(
+            &fx.service,
+            "POST",
+            "/v1/harness/tools/not-a-harness/login/start",
+            &fx.chat,
+            "",
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "harness_login_unsupported");
+
+        // The status route answers for every harness that has a flow, and says
+        // signed out when it is. The fixture has no credential anywhere.
+        for id in ["claude-code", "antigravity", "codex"] {
+            let (status, body) = send(
+                &fx.service,
+                "GET",
+                &format!("/v1/harness/tools/{id}/login/status"),
+                &fx.chat,
+                "",
+            )
+            .await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{id}: {body}");
+            assert_eq!(body["ok"], true, "{id}");
+            assert_eq!(body["signed_in"], false, "{id} has no credential here");
+        }
+    }
+
     /// `GET /v1/harness/tools` answers the documented shape: one row per harness,
     /// the models that harness accepts, and a sign-in object only where there is
     /// a sign-in to report.
