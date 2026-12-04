@@ -28,19 +28,31 @@ struct DuoSupportTests {
     func foldedPaneNeverExceedsContainer() {
         // Half of a 1366pt inner display after a fold. The old code returned
         // max(240, UIScreen.height * 0.52) = ~710, which is taller than this
-        // pane, so the viewport was clipped against the fold.
+        // pane, so the viewport was clipped against the fold. The fraction of
+        // the pane is 355, which fits.
         let pane: CGFloat = 683
         let height = DuoMetrics.clampedViewportHeight(available: pane)
         #expect(height <= pane)
-        #expect(height == pane)
+        #expect(height == pane * 0.52)
+        // The screen-relative answer this replaced would not have fit.
+        #expect(1366 * 0.52 > pane)
     }
 
-    @Test("A short pane still wins over the old 240pt floor")
+    @Test("A short pane is capped by the floor, not by the pane")
     func shortPaneClampsBelowFloor() {
-        // A 300pt pane: the floor alone would overflow it.
+        // A 300pt pane: 52% is only 156, so the 240pt floor applies and still
+        // fits inside the pane. This is the case that proves the floor is safe.
         let height = DuoMetrics.clampedViewportHeight(available: 300)
-        #expect(height == 300)
+        #expect(height == DuoMetrics.largeViewportFloor)
         #expect(height <= 300)
+    }
+
+    @Test("When the floor would overflow the pane, the pane wins")
+    func paneWinsOverFloorWhenTooShort() {
+        // The only case where the floor must give way: a pane shorter than it.
+        let height = DuoMetrics.clampedViewportHeight(available: 200)
+        #expect(height == 200)
+        #expect(height <= 200)
     }
 
     @Test("The floor survives when there is plenty of room")
