@@ -23,6 +23,26 @@ struct ConfigEditorScreen: View {
     /// The values as the daemon last reported them, so a save sends only a diff.
     @State private var loadedSettings: [String: String] = [:]
 
+    /// Guards against a second `load()` starting while one is in flight.
+    ///
+    /// Build 269: `.task { await load() }` re-fires whenever SwiftUI changes the
+    /// view's identity - which happens on foreground and on a fold, when the
+    /// surrounding pane is rebuilt. `load()` writes `content` and `path`, which
+    /// the body renders, so a re-entrant load could re-trigger itself. The crash
+    /// log for this was a stack overflow at 7,959 frames with the innermost
+    /// frames in this type's `load`/`saveAndRestart`.
+    ///
+    /// `isLoading` cannot serve as the guard: `load()` clears it in a `defer`
+    /// before the recursive re-entry sees it, and it also drives the spinner, so
+    /// conflating the two would leave a stuck spinner. A dedicated latch that is
+    /// only ever cleared at the end of the outermost call is what actually
+    /// bounds the recursion.
+    @State private var isLoadInFlight = false
+
+    /// Changes only when something explicitly wants a fresh load. Binding
+    /// `.task` to this keeps a plain body re-evaluation from re-fetching.
+    @State private var loadGeneration = 0
+
     /// `key: value` lines, ignoring comments and blanks.
     static func parseSettingsText(_ text: String) -> [String: String] {
         var fields: [String: String] = [:]
@@ -177,7 +197,11 @@ struct ConfigEditorScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .task { await load() }
+        // Build 269: keyed so a rebuilt view body does not re-run the fetch.
+        // Without an id this fired again on every identity change - foreground,
+        // fold, and rotation - and each re-entry wrote the state the body
+        // renders.
+        .task(id: loadGeneration) { await load() }
         .onDisappear {
             restartPollTask?.cancel()
         }
@@ -267,6 +291,12 @@ struct ConfigEditorScreen: View {
     // MARK: - Actions
 
     private func load() async {
+        // Re-entrancy guard: a second entry returns immediately instead of
+        // stacking another async chain on the same view state.
+        guard !isLoadInFlight else { return }
+        isLoadInFlight = true
+        defer { isLoadInFlight = false }
+
         isLoading = true
         errorMessage = nil
         savedMessage = nil
