@@ -33,14 +33,23 @@ SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)" || {
 }
 say "  SDK: $SDK_PATH"
 
+# These symbols span TWO modules, and only one of them is obvious:
+#   SwiftUI       ToolbarItemAxisBehavior, axisBehavior(_:)
+#   SwiftUICore   ArrangementView, reservedRegions, toolbarVerticalEdge
+# An earlier version of this script grepped only SwiftUI and wrongly reported
+# three of the four missing on a perfectly good iOS 27.2 SDK. Search both.
+CORE_IFACE="$SDK_PATH/System/Library/Frameworks/SwiftUICore.framework/Modules/SwiftUICore.swiftmodule/arm64e-apple-ios.swiftinterface"
 IFACE="$SDK_PATH/System/Library/Frameworks/SwiftUI.framework/Modules/SwiftUI.swiftmodule/arm64e-apple-ios.swiftinterface"
 [ -f "$IFACE" ] || { say "ABORT: no SwiftUI.swiftinterface in the selected SDK"; exit 2; }
+[ -f "$CORE_IFACE" ] || { say "ABORT: no SwiftUICore.swiftinterface in the selected SDK"; exit 2; }
 
 say "=== symbol check (all must be non-zero) ==="
 missing=0
 for sym in ArrangementView reservedRegions toolbarVerticalEdge ToolbarItemAxisBehavior; do
-  n=$(grep -c "$sym" "$IFACE" || true)
-  printf '  %-26s %s\n' "$sym" "$n"
+  n=$( (grep -c "$sym" "$IFACE"; grep -c "$sym" "$CORE_IFACE") 2>/dev/null | awk '{s+=$1} END {print s+0}')
+  where="SwiftUI"
+  [ "$(grep -c "$sym" "$CORE_IFACE" || true)" -gt 0 ] && where="SwiftUICore"
+  printf '  %-26s %-4s (%s)\n' "$sym" "$n" "$where"
   [ "$n" -gt 0 ] || missing=$((missing + 1))
 done
 if [ "$missing" -gt 0 ]; then
