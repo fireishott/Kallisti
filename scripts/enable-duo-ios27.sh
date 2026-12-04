@@ -46,9 +46,13 @@ IFACE="$SDK_PATH/System/Library/Frameworks/SwiftUI.framework/Modules/SwiftUI.swi
 say "=== symbol check (all must be non-zero) ==="
 missing=0
 for sym in ArrangementView reservedRegions toolbarVerticalEdge ToolbarItemAxisBehavior; do
-  n=$( (grep -c "$sym" "$IFACE"; grep -c "$sym" "$CORE_IFACE") 2>/dev/null | awk '{s+=$1} END {print s+0}')
+  # `grep -c` exits 1 when it finds nothing, which under `set -e` kills this
+  # script mid-loop. Count with `|| true` and never let a zero count be fatal.
+  a=$(grep -c "$sym" "$IFACE" 2>/dev/null || true); a=${a:-0}
+  b=$(grep -c "$sym" "$CORE_IFACE" 2>/dev/null || true); b=${b:-0}
+  n=$((a + b))
   where="SwiftUI"
-  [ "$(grep -c "$sym" "$CORE_IFACE" || true)" -gt 0 ] && where="SwiftUICore"
+  [ "$b" -gt 0 ] && where="SwiftUICore"
   printf '  %-26s %-4s (%s)\n' "$sym" "$n" "$where"
   [ "$n" -gt 0 ] || missing=$((missing + 1))
 done
