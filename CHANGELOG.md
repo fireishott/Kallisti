@@ -10,6 +10,78 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.4] - 2026-12-03
+
+### Added
+
+- **iPhone Duo support, first layer: the app measures its pane, not the screen.**
+  iPhone Duo is a foldable with a compact outer display, a large inner display, a
+  camera above each one, and a fold the system reports as a reserved region while
+  the device is partially open. Most of Apple's guidance for it is one idea
+  repeated: size layout against the container, and decide layout from size class
+  rather than the device idiom. Kallisti already sized almost everything from its
+  container, so this is the handful of places that did not.
+
+### Fixed
+
+- **The large reasoning viewport could grow past its own pane.** `ReasoningView`
+  sized its expanded viewport at `max(240, UIScreen.main.bounds.height * 0.52)`.
+  On a Duo the screen is the whole panel while the view can be one half of a fold,
+  so the viewport could exceed its container and clip its last lines against the
+  hinge. It now sizes against the transcript pane, which `ChatScreen` measures
+  with `onGeometryChange`, and the pane wins if it is shorter than the 240pt floor.
+  `MessageBubble` takes the pane height as a parameter and compares it in its
+  `Equatable` conformance, so a fold or a rotate re-renders the bubble instead of
+  keeping a height measured for the other pose.
+- **The same 52%-of-screen maths in the Notes transcript.** `NoteEditorView`'s
+  `.large` size option had the identical `UIScreen` expression. It now takes the
+  pane too.
+- **The composer estimated its wrap width from the screen.** Before layout
+  settles, `ChatInputBar` guessed the text width as screen minus padding. On a Duo
+  the composer can be one pane of a split or the narrower outer display, so a
+  screen-width guess over-measures the line and under-counts how many lines a
+  message needs - the same trap that the old 200pt fallback set. The estimate now
+  reads the pane when one is known and still falls back to the screen otherwise.
+- **A wide Duo pane was treated as a narrow phone.** `ChatScreen` picked its
+  compact phone toolbar, its 12-character model-name truncation, and
+  `ContentView`/`SettingsScreen` gated the Notes workspace and its defaults, all
+  on `DeviceClass.isPhone`/`isPad`. A Duo reports `.phone` in every pose, so a
+  fully opened, iPad-wide pane got the compact phone bar and was denied a Notes
+  workspace it had room for. These now ask `DeviceClass.hasWideRoom` /
+  `DuoLayoutWidth.isWide`, which read `horizontalSizeClass`; the outer display is
+  compact and behaves exactly as before.
+- **The inspector could squeeze the transcript under the fold.** `AdaptiveRootView`
+  clamps the inspector to a 280pt minimum, which in a split Duo pane can push the
+  chat below its own `minChatWidth` of 420pt. The inspector is now offered only
+  when the pane has room, and its toggle is hidden rather than left as a tap that
+  does nothing. This is the same guard the width clamp was already trying to be.
+
+### Notes
+
+- **No camera change was needed, and that is deliberate.** Discovering
+  `builtInWideAngleCamera` at `.front` already returns iPhone Duo's *virtual front
+  camera*, which streams from whichever display the app is on and follows the app
+  as the phone opens and closes. `AVCaptureDeviceDirectionCoordinator` is only
+  required to follow which way a *physical* inner or outer camera faces, which this
+  overlay does not capture. The reasoning is recorded at the call site so a later
+  change does not "fix" a correct request into a coordinator.
+- **The reserved-region layer is written but not compiled.** Reading the fold and
+  camera occlusions (`ReservedRegion`, `GeometryProxy.reservedRegions`), the system
+  arrangement container (`ArrangementView`), vertical-bar detection
+  (`toolbarVerticalEdge`), and axis behaviour (`ToolbarItemAxisBehavior`) are all
+  iOS 27.1. The Xcode 26.6 install on the build Mac ships the iOS 26.5 SDK, whose
+  `SwiftUI.swiftinterface` has zero occurrences of any of them. A
+  `#if compiler(...)` guard cannot bridge that: the compiler is new enough, the SDK
+  is not, and `if #available` still needs the symbol at compile time. That layer
+  lives in `docs/duo/DuoSupport-iOS27.swift.txt` with its verification and
+  re-enable steps. Until then the app never lays out around the fold or an
+  occlusion; it only measures its pane correctly, which is the part that does not
+  need new API.
+- Toolbars are already icon-first, so nothing had to change for vertical bar
+  presentation. When the bar layer is enabled, any item that must survive a
+  vertical bar needs a `Label` with an SF Symbol - the system refuses to present a
+  title-only item or a custom view vertically.
+
 ## [1.9.3] - 2026-11-29
 
 ### Fixed
