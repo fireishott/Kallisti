@@ -12,6 +12,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 267
+
+- **The iOS 27.1 Duo layer is compiled, not parked.** Build 265 and 266 shipped
+  the pane-measurement half and could not ship the rest: the Duo-specific APIs are
+  iOS 27.1, and Xcode 26.6 installs the iOS 26.5 SDK. That gap is closed - the Mac
+  is on macOS 26.7.3 and Xcode 27.2 (27B52) with iPhoneOS27.2.sdk. The build Mac
+  now has a real **iPhone Duo simulator**, and Kallisti installs and runs on it.
+- `DuoReservedRegions` reads the fold (`Kind.division`) and camera/Dynamic Island
+  (`Kind.occlusion`) actual `ReservedRegion` frames from a `GeometryProxy`, active
+  regions only - so a flat-open Duo reports no division and lays out as one pane
+  with no special case.
+- `DuoAware` is a `GeometryReader` that hands its reader the measured geometry.
+- `DuoArrangement` wraps the system container: `.split` for views laid out with an
+  HStack/VStack, `.overlay` for a ZStack. Below iOS 27.1 it renders the primary
+  view only, which is exactly what the app did before.
+- `DuoBars.verticalEdge(in:)` reports the system's vertical bar edge from
+  `toolbarVerticalEdge`.
+
+### Notes on where those symbols live
+
+The four symbols span **two modules**, which cost time: `ArrangementView`,
+`reservedRegions` and `toolbarVerticalEdge` are in **SwiftUICore**;
+`ToolbarItemAxisBehavior` is in **SwiftUI**. Grepping only `SwiftUI.swiftinterface`
+reports three of them missing on a perfectly good iOS 27.2 SDK. All four are
+`@available(anyAppleOS 27.1, *)`. `scripts/enable-duo-ios27.sh` now checks both
+modules and prints which one supplied each hit.
+
 ### Build 266
 
 - **Build 265's composer fix was incomplete and 266 corrects it.** 265 declared a
