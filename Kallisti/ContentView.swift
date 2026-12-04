@@ -5,29 +5,18 @@ struct MainTabView: View {
     @Environment(TalkStore.self) private var talkStore
     @Environment(ChatStore.self) private var chatStore
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSessionDrawerOpen = false
 
-    /// Whether the Notes tab exists right now.
+    /// A selection the tab set can honour.
     ///
-    /// Build 268: the Notes tab is conditional on available width, which changes
-    /// at runtime when an iPhone Duo folds, unfolds, or moves between displays.
-    /// The old code let `router.selectedTab` stay `.notes` after the tab had been
-    /// removed from the hierarchy, and a `TabView` whose selection names a tag it
-    /// no longer contains traps the SwiftUI runtime (SIGTRAP). Every pose change
-    /// while Notes was showing crashed the app.
-    private var notesTabAvailable: Bool {
-        DeviceClass.hasWideRoom(horizontalSizeClass)
-    }
-
-    /// A selection the current tab set can actually honour.
-    ///
-    /// Never derive this by mutating state during `body`; the binding below is
-    /// what guarantees it, and `onChange` is the belt-and-braces for selections
-    /// written elsewhere.
+    /// Build 270: the tab set is now unconditional, so this is a plain pass-through.
+    /// It stays a binding because the previously conditional tab taught the lesson
+    /// the hard way - a `TabView` whose selection names a tag it no longer contains
+    /// traps the runtime - and keeping the indirection makes that a one-line change
+    /// rather than an architectural one if a tab is ever conditional again.
     private var safeSelectedTab: Binding<AppTab> {
         Binding(
-            get: { notesTabAvailable || router.selectedTab != .notes ? router.selectedTab : .chat },
+            get: { router.selectedTab },
             set: { router.selectedTab = $0 }
         )
     }
@@ -65,22 +54,25 @@ struct MainTabView: View {
                 .tag(AppTab.talk)
 
                 // ── Notes Tab (handwriting icon) ──
-                // Build 128.88: iPad only. Notes is a full handwriting /
-                // sketch workspace that makes no sense on the phone's tab
-                // bar; it was crowding the iPhone tabs down to 5.
+                // Build 270: always present.
                 //
-                // Build 265: gated on room, not on the idiom. An opened iPhone
-                // Duo is iPad-wide while its idiom stays `.phone`, so `isPhone`
-                // hid a workspace the inner display has plenty of room for. On
-                // the outer display the size class is compact and the tab stays
-                // hidden, exactly as before.
-                if notesTabAvailable {
-                    NavigationStack {
-                        NotesWorkspaceView()
-                    }
-                    .tabItem { Label(AppTab.notes.title, systemImage: AppTab.notes.icon) }
-                    .tag(AppTab.notes)
+                // 265 made this conditional on available width so a collapsed
+                // phone bar would not be crowded. That was a mistake on a
+                // foldable: width changes at runtime, so the tab was inserted
+                // and removed from a live `TabView` on every fold, unfold and
+                // display switch. A container that appears and disappears
+                // mid-transition - and carries its own `NavigationSplitView` -
+                // is what produced the black window before the crash.
+                //
+                // It was never needed. `NotesWorkspaceView` is a
+                // `NavigationSplitView`, which collapses to a single column by
+                // itself at compact width, so the outer display degrades
+                // gracefully with no conditional at all.
+                NavigationStack {
+                    NotesWorkspaceView()
                 }
+                .tabItem { Label(AppTab.notes.title, systemImage: AppTab.notes.icon) }
+                .tag(AppTab.notes)
 
                 // ── Settings Tab ──
                 NavigationStack {
@@ -98,15 +90,6 @@ struct MainTabView: View {
             .toolbarBackground(Design.Colors.background.opacity(0.92), for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
             .toolbarColorScheme(.dark, for: .tabBar)
-            // Build 268: if the pane narrows while Notes is showing, move the
-            // selection off the tab that just disappeared. The guarded binding
-            // above already reports `.chat`, but the stored value would otherwise
-            // stay `.notes` and restore the crash on the next pose change.
-            .onChange(of: notesTabAvailable) { _, available in
-                if !available && router.selectedTab == .notes {
-                    router.selectedTab = .chat
-                }
-            }
             .sheet(item: $router.activeSheet) { destination in
                 sheetDestination(destination)
             }
