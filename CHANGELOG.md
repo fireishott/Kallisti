@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 272
+
+- **Fixed: rotating to landscape stretched the UI and then crashed, and returning
+  from the background or moving between displays could crash too.** All three
+  changed `horizontalSizeClass` at runtime, and three pieces of view *structure*
+  were gated on it: the chat toolbar (which swapped between two entirely different
+  toolbar subtrees inside a live navigation stack), the Notes section in Settings
+  (appearing and disappearing inside a live list), and previously the Notes tab.
+  On a phone landscape is `.regular` and portrait is `.compact`, so the gate
+  flipped on every rotation and SwiftUI replaced a subtree mid-transition rather
+  than resizing it.
+
+  Those gates are back on the device idiom, which cannot change while the app is
+  running. Width adaptation still happens where it belongs - `ViewThatFits` inside
+  the toolbar, and pane-relative sizing in the transcript viewport - so a wide
+  display still gets a wide layout. Width may size a view; it must not decide
+  whether the view exists.
+
 ### Build 271
 
 - **Fixed: a blank window and then a crash when the device moved the app to its
