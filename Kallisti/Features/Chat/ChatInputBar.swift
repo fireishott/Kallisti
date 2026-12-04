@@ -271,6 +271,17 @@ struct ChatInputBar: View {
         .animation(Design.Motion.quickResponse, value: isSlashMode)
         .animation(Design.Motion.quickResponse, value: isStreaming)
         .animation(Design.Motion.quickResponse, value: canSend)
+        // Build 265: report the composer's pane to the text view's first-pass
+        // wrap estimate. On a Duo this is the folded half or the narrow outer
+        // display, which the old screen-width guess did not know about.
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            geometry.size.width
+        } action: { width in
+            PasteAwareComposerTextView.reportedPaneWidth = width > 0 ? width : nil
+        }
+        .onDisappear {
+            PasteAwareComposerTextView.reportedPaneWidth = nil
+        }
         .onAppear {
             speechService?.onTranscriptChange = { partialTranscript in
                 text = mergedDictationText(partialTranscript)
@@ -806,19 +817,27 @@ struct PasteAwareComposerTextView: UIViewRepresentable {
     /// can be one pane of a split or the narrower outer display, so a
     /// screen-width estimate over-measures the line and under-counts the lines a
     /// message needs - the same trap the 200pt fallback set. The enclosing
-    /// composer reports its pane; until one does, the screen remains the guess.
+    /// composer reports its pane width to the session, so the first pass uses it
+    /// when it is smaller than the screen. Falling back to the screen is still
+    /// correct everywhere that is not a Duo, which is every device today.
     fileprivate static func measurementWidth(_ textView: UITextView) -> CGFloat {
         if textView.bounds.width > 0 { return textView.bounds.width }
+        let pane = PasteAwareComposerTextView.reportedPaneWidth
+        let reference = pane.map { min($0, UIScreen.main.bounds.width) }
+            ?? UIScreen.main.bounds.width
         return DuoMetrics.fallbackTextWidth(
-            paneWidth: paneWidth ?? UIScreen.main.bounds.width,
+            paneWidth: reference,
             horizontalPadding: Design.Spacing.md
         )
     }
 
-    /// Width of the pane this text view lives in, when the enclosing composer
-    /// has measured one. Nil before the first layout pass and at call sites that
-    /// have not been migrated.
-    fileprivate static var paneWidth: CGFloat?
+    /// The pane width the enclosing SwiftUI composer most recently measured.
+    ///
+    /// This is the one piece of cross-instance state in this file, and it is
+    /// deliberately conservative: it is only read before the text view has
+    /// bounds, and only ever used when it is narrower than the screen, so a
+    /// stale value cannot make the composer taller than the screen would have.
+    fileprivate static var reportedPaneWidth: CGFloat?
 
     private static func maxHeight(_ textView: UITextView) -> CGFloat {
         let lineHeight = textView.font?.lineHeight ?? 18
