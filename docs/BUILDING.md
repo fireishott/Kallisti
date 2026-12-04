@@ -81,7 +81,8 @@ must stay outside version control:
 export KALLISTI_RELEASE_ENV=~/.config/kallisti/release.env   # optional override
 ```
 
-`~/.config/kallisti/release.env` (mode 0600):
+`~/.config/kallisti/release.env` (mode 0600). Values are sourced by the shell,
+so quote anything containing spaces:
 
 ```sh
 DIST_ID="Apple Distribution: Your Name (TEAMID)"
@@ -93,8 +94,8 @@ PROFILE_APP=Kallisti_App_Store
 PROFILE_WIDGETS=Kallisti_Widgets_App_Store
 PROFILE_INTENTS=Kallisti_Intents_App_Store
 PROFILE_NOTIFICATION=Kallisti_NotificationService_App_Store
-PROFILE_WATCH=Kallisti Watch App Store
-PROFILE_WATCH_WIDGETS=Kallisti Watch Widgets App Store
+PROFILE_WATCH="Kallisti Watch App Store"
+PROFILE_WATCH_WIDGETS="Kallisti Watch Widgets App Store"
 ```
 
 Then:
