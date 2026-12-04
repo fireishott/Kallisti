@@ -15,7 +15,7 @@
 #   scripts/release-265.sh --dry-run   everything except the upload
 set -euo pipefail
 
-REPO="${REPO:-$HOME/kallisti-219}"
+REPO="${REPO:-$HOME/kallisti-duo}"
 EXPECTED_VERSION="1.9.4"
 EXPECTED_BUILD="265"
 OUT="$HOME/Kallisti-Builds/265"
