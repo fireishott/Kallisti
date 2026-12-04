@@ -112,3 +112,9 @@ build*/
 !contract/fixtures/*.jsonl
 *.zst
 eris.env
+
+# Release signing config: identity, App Store Connect key id/issuer, profile
+# names. Lives outside the repo (see docs/BUILDING.md) and must never be committed.
+release.env
+Kallisti-Builds/
+*.xcarchive

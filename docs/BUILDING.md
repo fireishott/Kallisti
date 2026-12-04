@@ -1,67 +1,133 @@
-# Building HERALD from Source
+# Building Kallisti
+
+Two products build from this repository: the **iOS app** (SwiftUI) and the
+**Eris daemon** (Rust). They version independently.
 
 ## Prerequisites
 
-- Xcode 26 or later
-- macOS 26 or later
-- Apple Developer account (free account works for device-limited builds)
+- macOS 26.6 or later
+- Xcode 27.2 or later, selected with `sudo xcode-select -s /Applications/Xcode.app`
+- `xcodebuild -downloadComponent MetalToolchain` (Xcode 27 refuses to compile
+  Metal shaders until this is installed; the failure reads
+  `cannot execute tool 'metal' due to missing Metal Toolchain`)
+- Rust stable (pinned by `rust-toolchain.toml`)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
-## Steps
+## The app
 
-1. Clone the repo:
-   ```bash
-   git clone https://github.com/fireishott/Herald.git
-   cd Herald
-   ```
+```sh
+xcodegen generate
+open Kallisti.xcodeproj
+```
 
-2. Generate the Xcode project:
-   ```bash
-   xcodegen generate
-   ```
+`project.yml` is the source of truth. The `.xcodeproj` is generated, so add a
+source file to `project.yml` and regenerate. If you cannot install XcodeGen, the
+pbxproj is checked in and can be edited by hand — it is what the build reads.
 
-3. Open in Xcode:
-   ```bash
-   open Herald.xcodeproj
-   ```
+Set your own team and bundle identifiers in `project.yml` for a local build:
 
-4. Select the `Herald` scheme and your target device.
+```yaml
+DEVELOPMENT_TEAM: YOUR_TEAM_ID
+PRODUCT_BUNDLE_IDENTIFIER: com.example.kallisti
+```
 
-5. In Xcode → Signing & Capabilities, set your development team.
+### Tests
 
-6. Build and run (⌘R).
+```sh
+xcodebuild test -project Kallisti.xcodeproj -scheme Kallisti \
+  -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
+  -only-testing:KallistiTests
+```
 
-## Device Install via CLI
+The iOS 27.2 runtime also provides an **iPhone Duo** simulator. Kallisti's
+foldable support is verified there:
 
-```bash
-# Unlock keychain first
-security unlock-keychain -p '<password>' ~/Library/Keychains/login.keychain-db
+```sh
+xcrun simctl list devices | grep "iPhone Duo"
+xcrun simctl boot <udid>
+xcodebuild test -project Kallisti.xcodeproj -scheme Kallisti \
+  -destination "id=<udid>" -only-testing:KallistiTests
+```
 
-# Build
-xcodebuild \
-  -project Herald.xcodeproj \
-  -scheme Herald \
-  -configuration Debug \
-  -destination 'generic/platform=iOS' \
-  build \
-  -allowProvisioningUpdates \
+`simctl io <udid> screenshot` needs `--display=1` on a Duo; a bare screenshot fails
+with `Cannot choose between 2 displays`.
+
+### Building for a device
+
+```sh
+xcodebuild -project Kallisti.xcodeproj -scheme Kallisti -configuration Debug \
+  -destination 'generic/platform=iOS' build -allowProvisioningUpdates \
   DEVELOPMENT_TEAM=YOUR_TEAM_ID
-
-# Install
-xcrun devicectl device install app \
-  --device <device-udid> \
-  <path-to-Herald.app>
 ```
 
-## Entitlements Note
+### Entitlements
 
-The repo ships with full entitlements (HealthKit, push, app groups). If you're building with a free Apple ID (no paid team), strip the entitlements file before building:
+The repository ships full entitlements (HealthKit, push, app groups, Siri). A free
+Apple ID cannot use them. Strip them for a local build:
 
-```bash
-echo '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict></dict></plist>' > Herald/Herald.entitlements
+```sh
+plutil -replace . -json '{}' Kallisti/Kallisti.entitlements
+# restore when done
+git checkout Kallisti/Kallisti.entitlements
 ```
 
-Restore it after building:
-```bash
-git checkout Herald/Herald.entitlements
+## TestFlight
+
+`scripts/release.sh` archives, signs innermost-first, and uploads. It reads **no**
+team-specific values from the repository; everything comes from a config file that
+must stay outside version control:
+
+```sh
+export KALLISTI_RELEASE_ENV=~/.config/kallisti/release.env   # optional override
 ```
+
+`~/.config/kallisti/release.env` (mode 0600):
+
+```sh
+DIST_ID="Apple Distribution: Your Name (TEAMID)"
+ASC_KEY_ID=XXXXXXXXXX
+ASC_ISSUER=00000000-0000-0000-0000-000000000000
+ASC_KEY="$HOME/.appstoreconnect/private_keys/AuthKey_XXXXXXXXXX.p8"
+PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+PROFILE_APP=Kallisti_App_Store
+PROFILE_WIDGETS=Kallisti_Widgets_App_Store
+PROFILE_INTENTS=Kallisti_Intents_App_Store
+PROFILE_NOTIFICATION=Kallisti_NotificationService_App_Store
+PROFILE_WATCH=Kallisti Watch App Store
+PROFILE_WATCH_WIDGETS=Kallisti Watch Widgets App Store
+```
+
+Then:
+
+```sh
+scripts/release.sh --check        # resolve and validate the config, build nothing
+scripts/release.sh --dry-run      # archive and sign, do not upload
+scripts/release.sh                # the real thing
+scripts/release.sh --build 268    # override CURRENT_PROJECT_VERSION
+```
+
+A signing identity signs only within the security session that unlocked its
+keychain. If the release runs over SSH, do the unlock, the archive, and the upload
+in **one** session, or `codesign` fails partway through with
+`errSecInternalComponent`.
+
+## The daemon
+
+```sh
+cargo build --release
+cargo test --workspace
+scripts/deploy.sh                 # waits for idle turns, then installs and restarts
+```
+
+See `DAEMON.md` for configuration and `docs/adr/` for the design decisions.
+
+## Releasing
+
+1. Bump `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `project.yml` and the
+   pbxproj (both, if you are not running XcodeGen).
+2. Add a `CHANGELOG.md` entry. Describe the user-visible change and why it
+   mattered; leave out machine names, credentials, and paths from your own
+   environment.
+3. `scripts/release.sh`.
+4. Tag the daemon release if the daemon changed; `.github/workflows/release.yml`
+   builds the installer assets from a `v*` tag.
