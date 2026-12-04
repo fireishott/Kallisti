@@ -8716,8 +8716,8 @@ mod tests {
         let mut fx = fixture();
         let sender = crate::apns::ApnsSender::new(
             &test_pem(),
-            "LH5GM8356P",
-            "58U7UPFS53",
+            "TESTKEY123",
+            "TESTTEAM99",
             Some("net.fihonline.kallisti".to_owned()),
             "development",
         )
@@ -8734,8 +8734,8 @@ mod tests {
         let mut fx = fixture();
         let sender = crate::apns::ApnsSender::new(
             &test_pem(),
-            "LH5GM8356P",
-            "58U7UPFS53",
+            "TESTKEY123",
+            "TESTTEAM99",
             Some("net.fihonline.kallisti".to_owned()),
             "development",
         )

@@ -375,8 +375,8 @@ mod tests {
         Arc::new(
             ApnsSender::new(
                 &crate::apns::generated_test_key_pem(),
-                "M375486F3F",
-                "58U7UPFS53",
+                "TESTKEY456",
+                "TESTTEAM99",
                 Some("net.fihonline.kallisti".to_owned()),
                 "production",
             )
