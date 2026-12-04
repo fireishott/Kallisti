@@ -17,17 +17,29 @@
 //
 // TO ENABLE:
 //   1. Install Xcode 27 (or a 27.x SDK) on the build Mac and select it.
-//   2. Confirm the symbols are present:
-//        f=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/SwiftUI.framework/Modules/SwiftUI.swiftmodule/arm64e-apple-ios.swiftinterface
-//        grep -c "ArrangementView\|reservedRegions\|toolbarVerticalEdge" "$f"
-//      All three must be non-zero.
-//   3. Rename this file to Kallisti/Core/DuoSupport-iOS27.swift and add it to
-//      the Kallisti target (project.yml is authoritative; the pbxproj is
-//      hand-maintained because xcodegen is not installed on the build Mac).
-//   4. `if #available(iOS 27.1, *)` then selects it at runtime. Nothing else in
+//   2. Run scripts/enable-duo-ios27.sh --apply. It proves the symbols exist in
+//      the SELECTED SDK, renames this file to
+//      Kallisti/Core/DuoSupport-iOS27.swift, hand-registers it in the pbxproj
+//      (xcodegen is not installed on the build Mac), and builds.
+//   3. `if #available(iOS 27.1, *)` then selects it at runtime. Nothing else in
 //      the app changes - the pane-measurement work in DuoSupport.swift is what
 //      the rest of the app already uses.
+//
+// VERIFIED ENABLED 2026-12-04 on Xcode 27.2 / iPhoneOS27.2.sdk:
+//   ArrangementView          SwiftUICore
+//   reservedRegions          SwiftUICore
+//   toolbarVerticalEdge      SwiftUICore
+//   ToolbarItemAxisBehavior  SwiftUI
+// All four are @available(anyAppleOS 27.1, *). Note the split: grepping only
+// SwiftUI.swiftinterface makes three of them look absent.
 // ============================================================================
+//
+// This is a standalone source file, so it must import SwiftUI itself. The
+// symbols it uses are split across two modules: ArrangementView,
+// ReservedRegion/reservedRegions and toolbarVerticalEdge are SwiftUICore;
+// ToolbarItemAxisBehavior is SwiftUI. `import SwiftUI` re-exports both.
+
+import SwiftUI
 
 // MARK: - Reading reserved regions
 
