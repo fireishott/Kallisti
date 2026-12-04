@@ -12,6 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 271
+
+- **Fixed: a blank window and then a crash when the device moved the app to its
+  other display.** The bundle declared `UIApplicationSupportsMultipleScenes: true`
+  but offered only a CarPlay scene configuration and no application scene role at
+  all. The app has a single window and a single shared container behind it, so a
+  second scene built over that shared state is a blank window followed by a crash.
+  Multiple scenes is now declared false and the application scene role is declared
+  explicitly.
+- **Fixed: the bundle carried no iPhone orientation set.** Only the iPad variant
+  was present. The `INFOPLIST_KEY_*` settings in `project.yml` looked like they
+  covered it, but this target uses an explicit `Info.plist`, so those settings were
+  silently ignored. The keys are now in the plist itself.
+
 ### Build 269
 
 - **Fixed: a stack overflow when the app came back to the foreground.** The
