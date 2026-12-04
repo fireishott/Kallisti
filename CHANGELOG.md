@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 266
+
+- **Build 265's composer fix was incomplete and 266 corrects it.** 265 declared a
+  pane-width channel for the composer's wrap estimate but never assigned it, so the
+  estimate still read `UIScreen` and the comment describing the Duo case was not
+  true of the code. 266 measures the composer with `onGeometryChange`, clears the
+  value on disappear, and only uses it when it is narrower than the screen - so a
+  stale value can never make the composer taller than before. Everything else is
+  unchanged from 265.
+
+
 ### Added
 
 - **iPhone Duo support, first layer: the app measures its pane, not the screen.**
