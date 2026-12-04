@@ -5,6 +5,7 @@ struct MainTabView: View {
     @Environment(TalkStore.self) private var talkStore
     @Environment(ChatStore.self) private var chatStore
     @Environment(SettingsStore.self) private var settingsStore
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSessionDrawerOpen = false
 
     var body: some View {
@@ -43,7 +44,13 @@ struct MainTabView: View {
                 // Build 128.88: iPad only. Notes is a full handwriting /
                 // sketch workspace that makes no sense on the phone's tab
                 // bar; it was crowding the iPhone tabs down to 5.
-                if !DeviceClass.isPhone {
+                //
+                // Build 265: gated on room, not on the idiom. An opened iPhone
+                // Duo is iPad-wide while its idiom stays `.phone`, so `isPhone`
+                // hid a workspace the inner display has plenty of room for. On
+                // the outer display the size class is compact and the tab stays
+                // hidden, exactly as before.
+                if DeviceClass.hasWideRoom(horizontalSizeClass) {
                     NavigationStack {
                         NotesWorkspaceView()
                     }

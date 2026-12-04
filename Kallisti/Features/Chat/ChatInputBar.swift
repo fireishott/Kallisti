@@ -799,13 +799,26 @@ struct PasteAwareComposerTextView: UIViewRepresentable {
     /// representable's bounds are still zero, so the old hardcoded 200pt
     /// fallback measured a short message as 5+ lines and trapped the composer
     /// at max height. Use the real bounds once layout settles; before that,
-    /// estimate the composer's text width (screen minus outer horizontal md
+    /// estimate the composer's text width (pane minus outer horizontal md
     /// padding minus the text field's own horizontal md padding).
+    ///
+    /// Build 265: the estimate used the screen width. On iPhone Duo the composer
+    /// can be one pane of a split or the narrower outer display, so a
+    /// screen-width estimate over-measures the line and under-counts the lines a
+    /// message needs - the same trap the 200pt fallback set. The enclosing
+    /// composer reports its pane; until one does, the screen remains the guess.
     fileprivate static func measurementWidth(_ textView: UITextView) -> CGFloat {
         if textView.bounds.width > 0 { return textView.bounds.width }
-        let screen = UIScreen.main.bounds.width
-        return max(screen - Design.Spacing.md * 4, 200)
+        return DuoMetrics.fallbackTextWidth(
+            paneWidth: paneWidth ?? UIScreen.main.bounds.width,
+            horizontalPadding: Design.Spacing.md
+        )
     }
+
+    /// Width of the pane this text view lives in, when the enclosing composer
+    /// has measured one. Nil before the first layout pass and at call sites that
+    /// have not been migrated.
+    fileprivate static var paneWidth: CGFloat?
 
     private static func maxHeight(_ textView: UITextView) -> CGFloat {
         let lineHeight = textView.font?.lineHeight ?? 18

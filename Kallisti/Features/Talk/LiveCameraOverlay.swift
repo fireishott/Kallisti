@@ -181,6 +181,20 @@ final class CameraCaptureManager: NSObject {
         session.sessionPreset = .high // 720p — good preview quality
 
         // Add video input (no audio — mic stays on WebRTC)
+        //
+        // Build 265: this is already the Duo-correct request, and it stays that
+        // way deliberately. Per "Choosing a camera by the direction it faces",
+        // discovering `.builtInWideAngleCamera` (or ultra-wide) at `.front`
+        // returns iPhone Duo's *virtual front camera*: it streams from whichever
+        // display the app is on and follows the app as the phone is opened and
+        // closed, so the camera keeps facing the user without this code watching
+        // for pose changes. `AVCaptureDeviceDirectionCoordinator` is only needed
+        // if we start capturing the physical inner/outer cameras for their
+        // individual capabilities, which this overlay does not do.
+        //
+        // `.position` still reports where a camera sits, not which way it faces,
+        // on a device with two displays - do not reason from it beyond the
+        // discovery filter above.
         let position: AVCaptureDevice.Position = front ? .front : .back
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
               let input = try? AVCaptureDeviceInput(device: device),

@@ -567,11 +567,23 @@ struct NoteOCRThinkingBubble: View {
     @State private var sizeOption: SizeOption = .standard
     @State private var startedAt: Date = .now
 
+    /// Height this transcript may occupy. `nil` falls back to the screen, which
+    /// is what every pre-Duo call site did.
+    ///
+    /// Build 265: the `.large` option used to read `UIScreen.main.bounds.height`.
+    /// On iPhone Duo the Notes workspace runs on the inner display, and this
+    /// panel can sit above or below a fold, so a screen-relative height is not
+    /// the height it has.
+    var availableHeight: CGFloat?
+
     private var viewportHeight: CGFloat {
         switch sizeOption {
         case .compact: return 64
         case .standard: return 132
-        case .large: return max(240, UIScreen.main.bounds.height * 0.52)
+        case .large:
+            return DuoMetrics.clampedViewportHeight(
+                available: availableHeight ?? UIScreen.main.bounds.height
+            )
         }
     }
 
