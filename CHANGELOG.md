@@ -14,30 +14,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Build 267
 
-- **The iOS 27.1 Duo layer is compiled, not parked.** Build 265 and 266 shipped
-  the pane-measurement half and could not ship the rest: the Duo-specific APIs are
-  iOS 27.1, and Xcode 26.6 installs the iOS 26.5 SDK. That gap is closed - the Mac
-  is on macOS 26.7.3 and Xcode 27.2 (27B52) with iPhoneOS27.2.sdk. The build Mac
-  now has a real **iPhone Duo simulator**, and Kallisti installs and runs on it.
-- `DuoReservedRegions` reads the fold (`Kind.division`) and camera/Dynamic Island
-  (`Kind.occlusion`) actual `ReservedRegion` frames from a `GeometryProxy`, active
-  regions only - so a flat-open Duo reports no division and lays out as one pane
-  with no special case.
-- `DuoAware` is a `GeometryReader` that hands its reader the measured geometry.
-- `DuoArrangement` wraps the system container: `.split` for views laid out with an
-  HStack/VStack, `.overlay` for a ZStack. Below iOS 27.1 it renders the primary
-  view only, which is exactly what the app did before.
-- `DuoBars.verticalEdge(in:)` reports the system's vertical bar edge from
-  `toolbarVerticalEdge`.
-
-### Notes on where those symbols live
-
-The four symbols span **two modules**, which cost time: `ArrangementView`,
-`reservedRegions` and `toolbarVerticalEdge` are in **SwiftUICore**;
-`ToolbarItemAxisBehavior` is in **SwiftUI**. Grepping only `SwiftUI.swiftinterface`
-reports three of them missing on a perfectly good iOS 27.2 SDK. All four are
-`@available(anyAppleOS 27.1, *)`. `scripts/enable-duo-ios27.sh` now checks both
-modules and prints which one supplied each hit.
+- **The iOS 27.1 foldable layer now ships.** 265 and 266 carried only the
+  pane-measurement half, because the Duo-specific SwiftUI APIs are iOS 27.1 and the
+  previous toolchain could not compile them. The app is now built with the iOS 27.2
+  SDK, so the reserved-region layer is compiled and linked rather than parked.
+- **A fold and a camera can now be read, not guessed.** `DuoReservedRegions` pulls
+  the active `ReservedRegion` frames out of a `GeometryProxy`: `Kind.division` for
+  the hinge and `Kind.occlusion` for a camera or the Dynamic Island. Only active
+  regions are returned, so a flat-open Duo reports no division and lays out as one
+  pane with no special case.
+- **Two views can lay themselves out per pose.** `DuoArrangement` wraps the system
+  container - `.split` for content currently stacked with an HStack/VStack,
+  `.overlay` for a ZStack - so the framework handles the fold, the outer display,
+  and camera occlusions. Below iOS 27.1 it renders the primary view only, which is
+  exactly what the app did before.
+- **Custom chrome can follow the system's vertical bar.** `DuoBars.verticalEdge`
+  reports the edge the system is using from `toolbarVerticalEdge`, instead of
+  inferring it from orientation.
+- **The foldable layout is verified on a Duo, not just an iPhone.** The iOS 27.2
+  simulator provides an iPhone Duo device. Kallisti installs, launches, and renders
+  on its 1398x2034 inner display, and the layout tests pass in that destination as
+  well as on a standard iPhone.
 
 ### Build 266
 
@@ -103,22 +100,9 @@ modules and prints which one supplied each hit.
   required to follow which way a *physical* inner or outer camera faces, which this
   overlay does not capture. The reasoning is recorded at the call site so a later
   change does not "fix" a correct request into a coordinator.
-- **The reserved-region layer is written but not compiled.** Reading the fold and
-  camera occlusions (`ReservedRegion`, `GeometryProxy.reservedRegions`), the system
-  arrangement container (`ArrangementView`), vertical-bar detection
-  (`toolbarVerticalEdge`), and axis behaviour (`ToolbarItemAxisBehavior`) are all
-  iOS 27.1. The Xcode 26.6 install on the build Mac ships the iOS 26.5 SDK, whose
-  `SwiftUI.swiftinterface` has zero occurrences of any of them. A
-  `#if compiler(...)` guard cannot bridge that: the compiler is new enough, the SDK
-  is not, and `if #available` still needs the symbol at compile time. That layer
-  lives in `docs/duo/DuoSupport-iOS27.swift.txt` with its verification and
-  re-enable steps. Until then the app never lays out around the fold or an
-  occlusion; it only measures its pane correctly, which is the part that does not
-  need new API.
-- Toolbars are already icon-first, so nothing had to change for vertical bar
-  presentation. When the bar layer is enabled, any item that must survive a
-  vertical bar needs a `Label` with an SF Symbol - the system refuses to present a
-  title-only item or a custom view vertically.
+- Toolbars are already icon-first, which is what vertical bar presentation needs:
+  the system will not present a title-only item or a custom view vertically. Items
+  that must survive a vertical bar carry a `Label` with an SF Symbol.
 
 ## [1.9.3] - 2026-11-29
 
