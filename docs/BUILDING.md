@@ -101,6 +101,10 @@ PROFILE_WATCH_WIDGETS="Kallisti Watch Widgets App Store"
 LOGIN_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 SIGNING_KEYCHAIN="$HOME/Library/Keychains/signing.keychain-db"
 KEYCHAIN_PW_FILE="$HOME/.config/kallisti/keychain-pw"   # mode 0600, one line
+# The signing keychain's own password, stored as a generic-password item in the
+# login keychain. Find the item's name with:
+#   security find-generic-password -s <name> -w
+SIGNING_KEYCHAIN_ITEM=kallisti-signing
 ```
 
 If you set `SIGNING_KEYCHAIN` you must also give a password source, or the script
