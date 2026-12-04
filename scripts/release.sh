@@ -27,6 +27,19 @@
 #   PROFILE_WATCH=
 #   PROFILE_WATCH_WIDGETS=
 #
+# Optional, but required in practice when the signing identity lives in a
+# separate keychain (it usually does):
+#
+#   LOGIN_KEYCHAIN=           e.g. ~/Library/Keychains/login.keychain-db
+#   SIGNING_KEYCHAIN=         e.g. ~/Library/Keychains/signing.keychain-db
+#   KEYCHAIN_PW_FILE=         file holding the login keychain password, mode 0600
+#
+# A signing identity only signs inside the security session that unlocked its
+# keychain. An SSH login is that session, so the unlock, the archive and the
+# upload must happen in one process - which is what this script does. Skipping it
+# fails partway through signing with errSecInternalComponent, after the archive
+# has already cost several minutes.
+#
 # See docs/BUILDING.md for a full example. A missing key is a hard exit, not a
 # guess: this script must never ship a partially signed bundle.
 set -euo pipefail
@@ -85,6 +98,43 @@ for p in "$PROFILE_APP" "$PROFILE_WIDGETS" "$PROFILE_INTENTS" "$PROFILE_NOTIFICA
   [ -f "$PROFILE_DIR/$p.mobileprovision" ] || die "profile missing: $p"
 done
 say "preflight ok"
+
+# Unlock the signing keychain in THIS session, before any minutes are spent on an
+# archive. The identity is usually in its own keychain, and codesign needs both
+# that one and the login keychain available to this process.
+unlock_keychains() {
+  local pw=""
+  if [ -n "${KEYCHAIN_PW_FILE:-}" ]; then
+    [ -f "$KEYCHAIN_PW_FILE" ] || die "KEYCHAIN_PW_FILE not found: $KEYCHAIN_PW_FILE"
+    pw=$(head -n1 "$KEYCHAIN_PW_FILE")
+  elif [ -n "${KALLISTI_KEYCHAIN_PW:-}" ]; then
+    pw="$KALLISTI_KEYCHAIN_PW"
+  fi
+  [ -n "$pw" ] || {
+    if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+      die "SIGNING_KEYCHAIN is set but no password source: set KEYCHAIN_PW_FILE or KALLISTI_KEYCHAIN_PW"
+    fi
+    say "no keychain config; assuming the identity is already unlocked"
+    return 0
+  }
+  if [ -n "${LOGIN_KEYCHAIN:-}" ] && [ -f "$LOGIN_KEYCHAIN" ]; then
+    printf '%s\n' "$pw" | security unlock-keychain "$LOGIN_KEYCHAIN" \
+      && say "login keychain unlocked" || die "could not unlock $LOGIN_KEYCHAIN"
+  fi
+  if [ -n "${SIGNING_KEYCHAIN:-}" ] && [ -f "$SIGNING_KEYCHAIN" ]; then
+    printf '%s\n' "$pw" | security unlock-keychain "$SIGNING_KEYCHAIN" \
+      && say "signing keychain unlocked" || die "could not unlock $SIGNING_KEYCHAIN"
+    # The signing keychain's own password may differ; if it does, try it, and
+    # always allow the codesign tools to use the item without another prompt.
+    for kc in ${LOGIN_KEYCHAIN:+"$LOGIN_KEYCHAIN"} "$SIGNING_KEYCHAIN"; do
+      security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" \
+        >/dev/null 2>&1 && say "partition ok: $(basename "$kc")" \
+        || say "partition skipped: $(basename "$kc")"
+    done
+  fi
+}
+
+unlock_keychains
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
   say "config is complete; not building"
