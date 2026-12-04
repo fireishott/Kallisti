@@ -13,7 +13,7 @@
 # matters. See ~/vault/projects/kallisti-ios-testflight-signing.md.
 set -uo pipefail
 
-REPO="${REPO:-$HOME/kallisti-219}"
+REPO="${REPO:-$HOME/kallisti-duo}"
 ENVFILE="$HOME/.hermes/.env"
 DIST_ID="663AF799645F8B5A9DCB66037519ADF3AE18FECE"
 LOGIN_KC="$HOME/Library/Keychains/login.keychain-db"
