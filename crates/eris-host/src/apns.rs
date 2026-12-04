@@ -9,10 +9,9 @@
 //! ## The key is team-scoped, not app-scoped
 //!
 //! An APNs `.p8` authenticates as a *team*. The app it delivers to is chosen
-//! per request by the `apns-topic` header, which is the bundle id. So the relay's
-//! existing key `LH5GM8356P` for team `58U7UPFS53` can deliver to
-//! `net.fihonline.kallisti`, because that app is signed by the same team. There
-//! is no separate key to mint and no reason to shell out to Python.
+//! per request by the `apns-topic` header, which is the bundle id. Any key
+//! belonging to the team that signs the app can deliver to it, so there is no
+//! per-app key to mint and no reason to shell out to Python.
 //!
 //! ## Environment comes from the registration, never from a guess
 //!
@@ -590,8 +589,8 @@ mod tests {
     fn sender() -> ApnsSender {
         ApnsSender::new(
             &test_key_pem(),
-            "LH5GM8356P",
-            "58U7UPFS53",
+            "TESTKEY123",
+            "TESTTEAM99",
             Some("net.fihonline.herald".to_owned()),
             "development",
         )
@@ -612,7 +611,7 @@ mod tests {
         )
         .expect("header is JSON");
         assert_eq!(header["alg"], "ES256");
-        assert_eq!(header["kid"], "LH5GM8356P");
+        assert_eq!(header["kid"], "TESTKEY123");
 
         let claims: serde_json::Value = serde_json::from_slice(
             &URL_SAFE_NO_PAD
@@ -620,7 +619,7 @@ mod tests {
                 .expect("claims are base64url"),
         )
         .expect("claims are JSON");
-        assert_eq!(claims["iss"], "58U7UPFS53");
+        assert_eq!(claims["iss"], "TESTTEAM99");
         assert!(
             claims["iat"].as_u64().unwrap_or(0) > 1_700_000_000,
             "iat is a real unix time, got {}",
@@ -705,7 +704,7 @@ mod tests {
     #[test]
     fn a_half_configured_host_is_an_error_naming_the_missing_key() {
         let error = ApnsSender::from_lookup(|name| {
-            (name == "APNS_KEY_ID").then(|| "LH5GM8356P".to_owned())
+            (name == "APNS_KEY_ID").then(|| "TESTKEY123".to_owned())
         })
         .expect_err("a key id alone is not a configuration");
         let message = error.to_string();
@@ -718,8 +717,8 @@ mod tests {
     #[test]
     fn ids_with_no_key_at_all_say_so() {
         let error = ApnsSender::from_lookup(|name| match name {
-            "APNS_KEY_ID" => Some("LH5GM8356P".to_owned()),
-            "APNS_TEAM_ID" => Some("58U7UPFS53".to_owned()),
+            "APNS_KEY_ID" => Some("TESTKEY123".to_owned()),
+            "APNS_TEAM_ID" => Some("TESTTEAM99".to_owned()),
             _ => None,
         })
         .expect_err("no key is not a configuration");
@@ -734,8 +733,8 @@ mod tests {
     fn inline_key_contents_are_accepted() {
         let key = test_key_pem();
         let sender = ApnsSender::from_lookup(|name| match name {
-            "APNS_KEY_ID" => Some("LH5GM8356P".to_owned()),
-            "APNS_TEAM_ID" => Some("58U7UPFS53".to_owned()),
+            "APNS_KEY_ID" => Some("TESTKEY123".to_owned()),
+            "APNS_TEAM_ID" => Some("TESTTEAM99".to_owned()),
             "APNS_KEY_CONTENTS" => Some(key.clone()),
             "APNS_ENVIRONMENT" => Some("production".to_owned()),
             _ => None,
@@ -749,8 +748,8 @@ mod tests {
     #[test]
     fn an_unreadable_key_path_names_the_path_and_not_the_key() {
         let error = ApnsSender::from_lookup(|name| match name {
-            "APNS_KEY_ID" => Some("LH5GM8356P".to_owned()),
-            "APNS_TEAM_ID" => Some("58U7UPFS53".to_owned()),
+            "APNS_KEY_ID" => Some("TESTKEY123".to_owned()),
+            "APNS_TEAM_ID" => Some("TESTTEAM99".to_owned()),
             "APNS_KEY_PATH" => Some("/nonexistent/AuthKey_TEST.p8".to_owned()),
             _ => None,
         })
@@ -763,8 +762,8 @@ mod tests {
     #[test]
     fn a_bad_environment_is_refused_by_name() {
         let error = ApnsSender::from_lookup(|name| match name {
-            "APNS_KEY_ID" => Some("LH5GM8356P".to_owned()),
-            "APNS_TEAM_ID" => Some("58U7UPFS53".to_owned()),
+            "APNS_KEY_ID" => Some("TESTKEY123".to_owned()),
+            "APNS_TEAM_ID" => Some("TESTTEAM99".to_owned()),
             "APNS_KEY_CONTENTS" => Some(test_key_pem()),
             "APNS_ENVIRONMENT" => Some("sandbox".to_owned()),
             _ => None,
@@ -777,8 +776,8 @@ mod tests {
     fn a_non_key_document_is_rejected_rather_than_accepted() {
         let error = ApnsSender::new(
             "-----BEGIN PRIVATE KEY-----\nbm90IGEga2V5\n-----END PRIVATE KEY-----",
-            "LH5GM8356P",
-            "58U7UPFS53",
+            "TESTKEY123",
+            "TESTTEAM99",
             None,
             "development",
         )
@@ -810,7 +809,7 @@ mod tests {
     fn the_debug_line_never_contains_the_key() {
         let sender = sender();
         let rendered = format!("{sender:?}");
-        assert!(rendered.contains("LH5GM8356P"));
+        assert!(rendered.contains("TESTKEY123"));
         assert!(!rendered.contains("PRIVATE KEY"));
         assert!(!rendered.contains("MIG"));
     }
