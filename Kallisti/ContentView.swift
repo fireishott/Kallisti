@@ -8,6 +8,30 @@ struct MainTabView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSessionDrawerOpen = false
 
+    /// Whether the Notes tab exists right now.
+    ///
+    /// Build 268: the Notes tab is conditional on available width, which changes
+    /// at runtime when an iPhone Duo folds, unfolds, or moves between displays.
+    /// The old code let `router.selectedTab` stay `.notes` after the tab had been
+    /// removed from the hierarchy, and a `TabView` whose selection names a tag it
+    /// no longer contains traps the SwiftUI runtime (SIGTRAP). Every pose change
+    /// while Notes was showing crashed the app.
+    private var notesTabAvailable: Bool {
+        DeviceClass.hasWideRoom(horizontalSizeClass)
+    }
+
+    /// A selection the current tab set can actually honour.
+    ///
+    /// Never derive this by mutating state during `body`; the binding below is
+    /// what guarantees it, and `onChange` is the belt-and-braces for selections
+    /// written elsewhere.
+    private var safeSelectedTab: Binding<AppTab> {
+        Binding(
+            get: { notesTabAvailable || router.selectedTab != .notes ? router.selectedTab : .chat },
+            set: { router.selectedTab = $0 }
+        )
+    }
+
     var body: some View {
         @Bindable var router = router
         ZStack {
@@ -15,7 +39,7 @@ struct MainTabView: View {
             // size was right - it just needed Kallisti theming, not a
             // custom replacement. Notes rides as a tab with the handwriting
             // icon on both platforms.
-            TabView(selection: $router.selectedTab) {
+            TabView(selection: safeSelectedTab) {
                 // ── Chat Tab ──
                 NavigationStack(path: router.binding(for: .chat)) {
                     ChatScreen(isSessionDrawerOpen: $isSessionDrawerOpen)
@@ -50,7 +74,7 @@ struct MainTabView: View {
                 // hid a workspace the inner display has plenty of room for. On
                 // the outer display the size class is compact and the tab stays
                 // hidden, exactly as before.
-                if DeviceClass.hasWideRoom(horizontalSizeClass) {
+                if notesTabAvailable {
                     NavigationStack {
                         NotesWorkspaceView()
                     }
@@ -74,6 +98,15 @@ struct MainTabView: View {
             .toolbarBackground(Design.Colors.background.opacity(0.92), for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
             .toolbarColorScheme(.dark, for: .tabBar)
+            // Build 268: if the pane narrows while Notes is showing, move the
+            // selection off the tab that just disappeared. The guarded binding
+            // above already reports `.chat`, but the stored value would otherwise
+            // stay `.notes` and restore the crash on the next pose change.
+            .onChange(of: notesTabAvailable) { _, available in
+                if !available && router.selectedTab == .notes {
+                    router.selectedTab = .chat
+                }
+            }
             .sheet(item: $router.activeSheet) { destination in
                 sheetDestination(destination)
             }
