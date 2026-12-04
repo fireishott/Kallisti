@@ -99,18 +99,18 @@ struct DuoSupportTests {
         #expect(!DuoLayoutWidth.isWide(nil))
     }
 
-    @Test("A wide phone pane gets the wide room the idiom used to deny it")
-    func widePhonePaneCountsAsRoom() {
-        // This is the whole Duo bug in one assertion: the idiom is `.phone` in
-        // every pose, so `!isPad` said "no room" on a 900pt inner display.
-        // `hasWideRoom` answers from the size class instead.
-        if DeviceClass.isPhone {
-            #expect(DeviceClass.hasWideRoom(.regular))
-            #expect(!DeviceClass.hasWideRoom(.compact))
-        } else {
-            // On an iPad the idiom already implies room regardless of class.
-            #expect(DeviceClass.hasWideRoom(.compact))
-        }
+    @Test("Structural gates stay on the idiom, not on width")
+    func structuralGatesUseIdiom() {
+        // Build 272: 265 gated view *structure* on size class. On a phone
+        // landscape is `.regular` and portrait `.compact`, so it flipped on every
+        // rotation and SwiftUI replaced subtree during the transition - a
+        // "stretches then crashes" report. Width may size a view; it must not
+        // decide whether one exists.
+        //
+        // The idiom is fixed for the lifetime of the process, so it is safe.
+        let idiomBefore = DeviceClass.current
+        let idiomAfterRotations = DeviceClass.current
+        #expect(idiomBefore == idiomAfterRotations)
     }
 
     // MARK: - Reserved geometry

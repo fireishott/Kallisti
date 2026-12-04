@@ -33,16 +33,16 @@ enum DeviceClass {
     /// pose - the idiom does not change when a Duo is opened).
     @MainActor static var isPhone: Bool { current == .phone }
 
-    /// Whether the phone-class hardware can present a wide pane at all.
-    ///
-    /// A Duo's inner display is iPad-wide, and the iPad-only surfaces are gated
-    /// on "is this a phone" today. Gating on width instead means Notes and the
-    /// iPad defaults appear on a Duo exactly when there is room for them, and
-    /// stay hidden on the outer display. This is the replacement for
-    /// `!isPhone` at those call sites.
-    @MainActor
-    static func hasWideRoom(_ horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
-        if isPad { return true }
-        return DuoLayoutWidth.isWide(horizontalSizeClass)
-    }
+// Deliberately NOT provided: a `hasWideRoom(sizeClass)` helper.
+//
+// Build 265 added one and used it to gate the Notes tab, a Settings section and
+// the chat toolbar on available width. Every one of those caused a reported
+// crash, because on a phone landscape is `.regular` and portrait is `.compact`,
+// so the gate flipped on *every rotation* and the fold gate flipped on every
+// pose. A conditional like that replaces view structure during an orientation
+// transition instead of resizing it, and SwiftUI does not survive that.
+//
+// Width belongs in layout decisions (a fraction of the pane, `ViewThatFits`),
+// never in a decision about which views exist. Structural gates stay on the
+// device idiom, which cannot change while the process is running.
 }

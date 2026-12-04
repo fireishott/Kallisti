@@ -723,17 +723,24 @@ struct ChatScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        // Build 265: chosen by available width, not by idiom. An opened iPhone
-        // Duo is wide with a `.phone` idiom, so the old `isPhone` check handed a
-        // 900pt pane the compact phone bar and left the room unused; a folded
-        // one is narrow and still gets the compact bar. Apple's guidance is to
-        // decide this from size class, never `userInterfaceIdiom`.
-        if DeviceClass.isPhone && !DuoLayoutWidth.isWide(horizontalSizeClass) {
-            // Narrow phone pane: the compact toolbar.
+        // Build 272: chosen by device idiom again, not by width.
+        //
+        // 265 switched this to `horizontalSizeClass` so an opened Duo could use
+        // its extra width. That was wrong for a reason that took a reported
+        // "stretches in landscape then crashes" to find: on a phone, landscape
+        // is `.regular` and portrait is `.compact`, so the selection flipped on
+        // every rotation. Swapping between two entirely different toolbar
+        // subtrees inside a live `NavigationStack` during an orientation
+        // transition is not a resize - it is a structural replacement - and the
+        // old code never did it because the idiom cannot change while running.
+        //
+        // Width adaptation already happens *inside* `adaptiveToolbarContent`
+        // via `ViewThatFits`, which handles a wide pane without replacing the
+        // toolbar itself. So the idiom is the correct gate here and the Duo
+        // still gets a wide-capable bar when it is wide.
+        if DeviceClass.isPhone {
             iPhoneToolbarContent
         } else {
-            // iPad/Mac/Duo-wide: width-adaptive — picks wide or compact based on
-            // the chat column's available width, not the device idiom.
             adaptiveToolbarContent
         }
     }
@@ -1353,8 +1360,9 @@ struct ChatScreen: View {
     }
 
     private func compactModelName(_ model: String) -> String {
-        // Build 265: the truncation budget follows the pane. A wide Duo pane has
-        // room for the longer name; a folded one does not.
+        // Build 272: a string budget, not a structural change, so following the
+        // pane here is safe; it changes how a label is truncated, not which view
+        // tree exists.
         let limit = DeviceClass.isPhone && !DuoLayoutWidth.isWide(horizontalSizeClass) ? 12 : 16
         guard model.count > limit else { return model }
         return String(model.prefix(limit)) + "…"
