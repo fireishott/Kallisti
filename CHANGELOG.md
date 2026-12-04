@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 269
+
+- **Fixed: a stack overflow when the app came back to the foreground.** The
+  config editor re-ran its fetch whenever SwiftUI rebuilt the view, and that fetch
+  wrote the state the view renders, so on a foreground the work could re-enter
+  itself without bound. The crash log shows `EXC_BAD_ACCESS` against the stack
+  guard at 7,959 frames, innermost in the editor's own load path. It is now bounded
+  by a latch that only the outermost call releases, and the fetch is keyed so an
+  ordinary body rebuild does not start another.
+
+  This is separate from the 268 selection trap. Both were reachable from the same
+  foreground path, which is why 268 alone did not stop the crash.
+
 ### Build 268
 
 - **Fixed: the app crashed on every fold, rotation, and return from background.**
