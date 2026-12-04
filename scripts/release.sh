@@ -122,12 +122,22 @@ unlock_keychains() {
       && say "login keychain unlocked" || die "could not unlock $LOGIN_KEYCHAIN"
   fi
   if [ -n "${SIGNING_KEYCHAIN:-}" ] && [ -f "$SIGNING_KEYCHAIN" ]; then
-    security unlock-keychain -p "$pw" "$SIGNING_KEYCHAIN" \
-      && say "signing keychain unlocked" || die "could not unlock $SIGNING_KEYCHAIN"
-    # The signing keychain's own password may differ; if it does, try it, and
-    # always allow the codesign tools to use the item without another prompt.
+    # The signing keychain commonly has its OWN password, stored as a
+    # generic-password item in the login keychain - which is only readable now
+    # that the login keychain is unlocked. Try the shared password first, then
+    # that item, rather than assuming either.
+    sign_pw="$pw"
+    if ! security unlock-keychain -p "$sign_pw" "$SIGNING_KEYCHAIN" 2>/dev/null; then
+      stored=$(security find-generic-password -s "${SIGNING_KEYCHAIN_ITEM:-kallisti-signing}" -w 2>/dev/null || true)
+      if [ -n "$stored" ]; then
+        security unlock-keychain -p "$stored" "$SIGNING_KEYCHAIN" 2>/dev/null && sign_pw="$stored"
+      fi
+    fi
+    security unlock-keychain -p "$sign_pw" "$SIGNING_KEYCHAIN" 2>/dev/null \
+      && say "signing keychain unlocked" || die "could not unlock $SIGNING_KEYCHAIN (set SIGNING_KEYCHAIN_ITEM or match its password)"
+    # Let the codesign tools use the item without another prompt.
     for kc in ${LOGIN_KEYCHAIN:+"$LOGIN_KEYCHAIN"} "$SIGNING_KEYCHAIN"; do
-      security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" \
+      security set-key-partition-list -S apple-tool:,apple: -s -k "$sign_pw" "$kc" \
         >/dev/null 2>&1 && say "partition ok: $(basename "$kc")" \
         || say "partition skipped: $(basename "$kc")"
     done
