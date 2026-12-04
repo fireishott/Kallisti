@@ -96,7 +96,15 @@ PROFILE_INTENTS=Kallisti_Intents_App_Store
 PROFILE_NOTIFICATION=Kallisti_NotificationService_App_Store
 PROFILE_WATCH="Kallisti Watch App Store"
 PROFILE_WATCH_WIDGETS="Kallisti Watch Widgets App Store"
+
+# Only if your signing identity is in its own keychain (common).
+LOGIN_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+SIGNING_KEYCHAIN="$HOME/Library/Keychains/signing.keychain-db"
+KEYCHAIN_PW_FILE="$HOME/.config/kallisti/keychain-pw"   # mode 0600, one line
 ```
+
+If you set `SIGNING_KEYCHAIN` you must also give a password source, or the script
+stops rather than signing with a locked keychain.
 
 Then:
 
