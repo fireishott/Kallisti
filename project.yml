@@ -108,7 +108,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti
         PRODUCT_NAME: Kallisti
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         DEVELOPMENT_TEAM: 58U7UPFS53
         CODE_SIGN_STYLE: Automatic
         ENABLE_TESTABILITY: true
@@ -142,6 +142,14 @@ targets:
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         ITSAppUsesNonExemptEncryption: false
+        # This target uses an explicit Info.plist, so `INFOPLIST_KEY_*` build
+        # settings are ignored - the keys below are the ones that actually reach
+        # the bundle. The iPhone orientation set was missing entirely, which left
+        # rotation on a foldable leaning on a default the app never declared.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -159,9 +167,20 @@ targets:
           - arm64
         NSUserActivityTypes:
           - net.fihonline.kallisti.viewNote
+        # Build 271: multiple scenes is OFF and the application scene role is
+        # declared explicitly.
+        #
+        # The app has exactly one `WindowGroup` and one shared `AppContainer`
+        # singleton behind it. Declaring multiple-scene support while offering no
+        # `UIWindowSceneSessionRoleApplication` configuration let the system build
+        # a second scene over that shared state - a blank window and then a crash,
+        # which is what a foldable moving the app to its inner display can
+        # trigger. A single-window app must say so.
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: true
+          UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
             CPTemplateApplicationSceneSessionRoleApplication:
               - UISceneClassName: CPTemplateApplicationScene
                 UISceneConfigurationName: CarPlay
@@ -192,7 +211,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti.Widgets
         PRODUCT_NAME: KallistiWidgets
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         SWIFT_VERSION: "6.2"
         SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
         CODE_SIGN_STYLE: Automatic
@@ -231,7 +250,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti.NotificationService
         PRODUCT_NAME: KallistiNotificationService
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         SWIFT_VERSION: "6.2"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 58U7UPFS53
@@ -272,7 +291,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti.Intents
         PRODUCT_NAME: KallistiIntents
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         SWIFT_VERSION: "6.2"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 58U7UPFS53
@@ -300,7 +319,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti.controlsWidget
         PRODUCT_NAME: KallistiControls
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         SWIFT_VERSION: "6.2"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 58U7UPFS53
@@ -373,7 +392,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti.watchkitapp
         PRODUCT_NAME: KallistiWatch
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         SWIFT_VERSION: "6.2"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 58U7UPFS53
@@ -406,7 +425,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: net.fihonline.kallisti.watchkitapp.widgets
         PRODUCT_NAME: KallistiWatchWidgets
         MARKETING_VERSION: "1.9.4"
-        CURRENT_PROJECT_VERSION: "270"
+        CURRENT_PROJECT_VERSION: "271"
         SWIFT_VERSION: "6.2"
         TARGETED_DEVICE_FAMILY: "4"
         SDKROOT: watchos
