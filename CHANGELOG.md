@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 268
+
+- **Fixed: the app crashed on every fold, rotation, and return from background.**
+  Build 265 made the Notes tab conditional on available width so an opened Duo
+  could show it. Width changes at runtime - folding the phone, unfolding it,
+  rotating it while open, or moving between displays - so the tab could disappear
+  while it was still the selected one. A `TabView` whose selection names a tag it
+  no longer contains traps the SwiftUI runtime, and all three reported scenarios
+  went through that one path.
+
+  The selection is now a guarded binding that can only report a tab that exists,
+  and a size-class change moves a Notes selection to Chat so the next pose does not
+  restore it. Six tests pin the rule, including that it is idempotent across the
+  repeated body evaluations a pose animation produces.
+
+  This was a regression introduced in 265, not a pre-existing defect: the tab gate
+  used to key off the device idiom, which cannot change while the app is running.
+
 ### Build 267
 
 - **The iOS 27.1 foldable layer now ships.** 265 and 266 carried only the
