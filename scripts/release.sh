@@ -118,11 +118,11 @@ unlock_keychains() {
     return 0
   }
   if [ -n "${LOGIN_KEYCHAIN:-}" ] && [ -f "$LOGIN_KEYCHAIN" ]; then
-    printf '%s\n' "$pw" | security unlock-keychain "$LOGIN_KEYCHAIN" \
+    security unlock-keychain -p "$pw" "$LOGIN_KEYCHAIN" \
       && say "login keychain unlocked" || die "could not unlock $LOGIN_KEYCHAIN"
   fi
   if [ -n "${SIGNING_KEYCHAIN:-}" ] && [ -f "$SIGNING_KEYCHAIN" ]; then
-    printf '%s\n' "$pw" | security unlock-keychain "$SIGNING_KEYCHAIN" \
+    security unlock-keychain -p "$pw" "$SIGNING_KEYCHAIN" \
       && say "signing keychain unlocked" || die "could not unlock $SIGNING_KEYCHAIN"
     # The signing keychain's own password may differ; if it does, try it, and
     # always allow the codesign tools to use the item without another prompt.
