@@ -7,6 +7,10 @@ struct MessageBubble: View, Equatable {
     /// `.equatable()` optimization can detect a color change (the message
     /// itself is unchanged when the picker writes a new color).
     let textColorHex: String?
+    /// Build 265: height of the transcript pane this bubble sits in, so the
+    /// reasoning viewport sizes against the pane rather than `UIScreen`. Nil
+    /// keeps the pre-Duo screen-relative behaviour.
+    var availableHeight: CGFloat? = nil
     var onRetry: ((Message) -> Void)? = nil
     var onStartNewSession: (() -> Void)? = nil
     @Environment(TalkStore.self) private var talkStore
@@ -28,6 +32,10 @@ struct MessageBubble: View, Equatable {
         // The chat text color lives in Settings, not the message, so a color
         // change must re-render even when the message itself is unchanged.
         guard lhs.textColorHex == rhs.textColorHex else { return false }
+        // Build 265: the pane can change without the message changing - a Duo
+        // folding, rotating, or moving between displays. Without this the large
+        // reasoning viewport would keep a height measured for the other pose.
+        guard lhs.availableHeight == rhs.availableHeight else { return false }
         return lhs.message == rhs.message
     }
 
@@ -374,7 +382,9 @@ struct MessageBubble: View, Equatable {
                         duration: message.reasoningDuration,
                         // The turn's own start, so the counter cannot be reset by a
                         // re-mount while deltas stream.
-                        startedAt: message.timestamp
+                        startedAt: message.timestamp,
+                        // Build 265: size the large viewport against the pane.
+                        availableHeight: availableHeight
                     )
                     .transition(.opacity)
                 }

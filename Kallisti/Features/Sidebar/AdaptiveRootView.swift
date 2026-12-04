@@ -6,6 +6,9 @@ import SwiftUI
 struct AdaptiveRootView: View {
     @Environment(TabRouter.self) private var router
     @Environment(SettingsStore.self) private var settingsStore
+    /// Kept in sync with the content column so the inspector's width maths can
+    /// see the real pane.
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selectedSection: SidebarSection = .chat
     @State private var isRightPanelOpen = false
     @State private var rightPanelTab: RightPanelTab = .logs
@@ -18,6 +21,14 @@ struct AdaptiveRootView: View {
     private let minInspectorWidth: CGFloat = 280
     private let maxInspectorWidth: CGFloat = 480
     private let minChatWidth: CGFloat = 420
+
+    /// Build 265: the inspector only has room to exist when the content column
+    /// is wide. Inside a Duo's split pane that is a property of the pane, which
+    /// never exceeds what `minChatWidth + minInspectorWidth` needs; clamping
+    /// here stops the inspector from shoving the transcript under the fold.
+    private var inspectorFitsThePane: Bool {
+        DeviceClass.hasWideRoom(horizontalSizeClass)
+    }
 
     private var useIPadLayout: Bool {
         DeviceClass.isPad
@@ -77,7 +88,14 @@ struct AdaptiveRootView: View {
                 )
 
                 // Inspector: genuinely inserted/removed from layout
-                if isRightPanelOpen {
+                //
+                // Build 265: also gated on the pane. On a Duo in a split or on
+                // the outer display, `clampedInspectorWidth` bottoms out at the
+                // 280pt minimum and would squeeze the transcript past
+                // `minChatWidth` into the fold. Closing it rather than
+                // over-shrinking the chat matches what the width clamp is
+                // trying to protect.
+                if isRightPanelOpen && inspectorFitsThePane {
                     inspectorDivider(clampedWidth: clampedInspectorWidth)
 
                     iPadRightPanelView(
@@ -166,6 +184,11 @@ struct AdaptiveRootView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isRightPanelOpen ? "Close inspector" : "Open inspector")
+        // Build 265: hide rather than offer a panel the pane cannot hold. A
+        // disabled-but-visible control would be a tap that does nothing.
+        .opacity(inspectorFitsThePane ? 1 : 0)
+        .disabled(!inspectorFitsThePane)
+        .accessibilityHidden(!inspectorFitsThePane)
     }
 
     // MARK: - Navigation

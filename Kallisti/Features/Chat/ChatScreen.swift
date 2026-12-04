@@ -194,6 +194,7 @@ struct ChatScreen: View {
     @Environment(HeraldCanvasStore.self) private var canvasStore
     @Environment(SessionListStore.self) private var sessionListStore
     @Environment(AppContainer.self) private var container
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var isSessionDrawerOpen: Bool
 
     @State private var pendingAttachments: [PendingAttachment] = []
@@ -243,6 +244,12 @@ struct ChatScreen: View {
     // away from the bottom, not on every drag gesture. Uses onScrollGeometryChange
     // (iOS 18+) to detect proximity to the content bottom.
     @State private var isNearBottom = true
+
+    /// Build 265: the transcript pane's height, measured rather than assumed
+    /// from the screen. On iPhone Duo the chat column can be one half of a fold,
+    /// and the large reasoning viewport sizes itself against this so it cannot
+    /// grow past the space it actually has.
+    @State private var transcriptPaneHeight: CGFloat = 0
     // Build 31: show Jump to Latest whenever the user is scrolled away from
     // the bottom, independently of the old 3s drag timer window.  The previous
     // condition (isUserScrolling && !isNearBottom) hid the arrow after the
@@ -716,11 +723,16 @@ struct ChatScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if DeviceClass.isPhone {
-            // iPhone: always uses the compact phone toolbar
+        // Build 265: chosen by available width, not by idiom. An opened iPhone
+        // Duo is wide with a `.phone` idiom, so the old `isPhone` check handed a
+        // 900pt pane the compact phone bar and left the room unused; a folded
+        // one is narrow and still gets the compact bar. Apple's guidance is to
+        // decide this from size class, never `userInterfaceIdiom`.
+        if DeviceClass.isPhone && !DuoLayoutWidth.isWide(horizontalSizeClass) {
+            // Narrow phone pane: the compact toolbar.
             iPhoneToolbarContent
         } else {
-            // iPad/Mac: width-adaptive — picks wide or compact based on
+            // iPad/Mac/Duo-wide: width-adaptive — picks wide or compact based on
             // the chat column's available width, not the device idiom.
             adaptiveToolbarContent
         }
@@ -1341,7 +1353,9 @@ struct ChatScreen: View {
     }
 
     private func compactModelName(_ model: String) -> String {
-        let limit = DeviceClass.isPhone ? 12 : 16
+        // Build 265: the truncation budget follows the pane. A wide Duo pane has
+        // room for the longer name; a folded one does not.
+        let limit = DeviceClass.isPhone && !DuoLayoutWidth.isWide(horizontalSizeClass) ? 12 : 16
         guard model.count > limit else { return model }
         return String(model.prefix(limit)) + "…"
     }
@@ -1480,6 +1494,8 @@ struct ChatScreen: View {
                             MessageBubble(
                                 message: message,
                                 textColorHex: settingsStore.settings.chatTextColorHex,
+                                // Build 265: the pane, not the screen.
+                                availableHeight: transcriptPaneHeight > 0 ? transcriptPaneHeight : nil,
                                 onRetry: { failedMessage in
                                     Task { await chatStore.retryMessage(failedMessage) }
                                 },
@@ -1547,6 +1563,14 @@ struct ChatScreen: View {
                     }
             )
             .onAppear { scrollProxy = proxy }
+            // Build 265: measure the transcript pane itself. This is what the
+            // large reasoning viewport sizes against instead of `UIScreen`, so on
+            // a Duo it follows the fold and the outer display.
+            .onGeometryChange(for: CGFloat.self) { geometry in
+                geometry.size.height
+            } action: { newHeight in
+                transcriptPaneHeight = newHeight
+            }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 // Consider "near bottom" when the visible rect's bottom edge
                 // is within 44pt of the content's bottom edge.

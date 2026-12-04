@@ -14,6 +14,7 @@ struct SettingsScreen: View {
     @Environment(PermissionsStore.self) private var permissionsStore
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(TabRouter.self) private var router
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var speechModel = ""
     /// The model the daemon reported as current when the list was loaded. Kept
@@ -89,10 +90,16 @@ struct SettingsScreen: View {
                         turnFooterSection
                         agentToolsSection
                         voiceSection
-                        // Notes is an iPad feature: the tab, the sync and the
-                        // editing defaults all point at a workspace the phone
-                        // does not have.
-                        if DeviceClass.isPad {
+                        // Notes is an iPad-width feature: the tab, the sync and
+                        // the editing defaults all point at a workspace a
+                        // narrow phone pane does not have.
+                        //
+                        // Build 265: gated on room rather than the idiom, so an
+                        // opened iPhone Duo shows the same defaults it actually
+                        // has a workspace for. Must match the `MainTabView` tab
+                        // gate or Settings offers defaults for a tab that is not
+                        // there.
+                        if DeviceClass.hasWideRoom(horizontalSizeClass) {
                             notesDefaultsSection
                             notesSection
                         }

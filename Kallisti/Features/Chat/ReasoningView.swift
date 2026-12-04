@@ -39,11 +39,23 @@ struct ReasoningView: View {
     private var tickFrom: Date { startedAt ?? mountedAt }
 
     private let streamingViewportHeight: CGFloat = 132
-    /// Build 128.56: large monitor viewport - ~52% of the screen height so a
-    /// long reasoning tail can be watched without fighting the chat layout.
+    /// Build 128.56: large monitor viewport - ~52% of the height it can spare so
+    /// a long reasoning tail can be watched without fighting the chat layout.
+    ///
+    /// Build 265: measured against this view's pane, not `UIScreen`. On iPhone
+    /// Duo the screen is the whole panel while this view can be one half of a
+    /// fold, so a screen-relative 52% could exceed its own container and clip
+    /// the tail against the fold. Callers pass the pane height; a call site that
+    /// passes nothing keeps the pre-Duo screen figure.
     private var largeViewportHeight: CGFloat {
-        max(240, UIScreen.main.bounds.height * 0.52)
+        DuoMetrics.clampedViewportHeight(
+            available: availableHeight ?? UIScreen.main.bounds.height
+        )
     }
+
+    /// Height this view may occupy. `nil` means "not supplied" and falls back to
+    /// the screen so unmigrated call sites behave exactly as before.
+    var availableHeight: CGFloat?
 
     private var viewportHeight: CGFloat {
         isLarge ? largeViewportHeight : streamingViewportHeight
