@@ -322,6 +322,7 @@
 		A03EA2788A3922CA559B9155 /* HangulInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9EB89747785AC86C47CCA6 /* HangulInput.swift */; };
 		A07A2588F13972B0FAF310D3 /* DeviceClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = B579911468CF288801C5FF9C /* DeviceClass.swift */; };
 		BDFA12C45D8F502E38797FD9 /* DuoSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0962B2DC9272256FC1A26A /* DuoSupport.swift */; };
+		171D15E08C121218040534AC /* DuoSupport-iOS27.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */; };
 		A07DF66D4D20675A465F796E /* YamlEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917B3170097A234E21C48856 /* YamlEditorView.swift */; };
 		A084351B4DCEDBFD7559B713 /* AppSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815D20A835F6D15F305FB9C0 /* AppSessionState.swift */; };
 		A09F3AE8A646CB409A7D0B07 /* stream_v2_commentary.json in Resources */ = {isa = PBXBuildFile; fileRef = 0179C0187D575BA7151D89A6 /* stream_v2_commentary.json */; };
@@ -1022,6 +1023,7 @@
 		B5507ED843B89E4F9B0768EA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B579911468CF288801C5FF9C /* DeviceClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceClass.swift; sourceTree = "<group>"; };
 		4D0962B2DC9272256FC1A26A /* DuoSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoSupport.swift; sourceTree = "<group>"; };
+		BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DuoSupport-iOS27.swift"; sourceTree = "<group>"; };
 		B74999932B2B06E7C82A7E54 /* MacAccessibilityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccessibilityService.swift; sourceTree = "<group>"; };
 		B7589D300C3C70868B6FA98D /* MetalError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalError.swift; sourceTree = "<group>"; };
 		B7D0E85C578FA0B36D6C830E /* PairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingStore.swift; sourceTree = "<group>"; };
@@ -2083,6 +2085,7 @@
 				FD05ACE8CD4AFDB6D3EAB94D /* Design.swift */,
 				B579911468CF288801C5FF9C /* DeviceClass.swift */,
 				4D0962B2DC9272256FC1A26A /* DuoSupport.swift */,
+				BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */,
 				D25F71E180AEB9A0E0DE970E /* HapticEngine.swift */,
 				89982A57300A04F4B4C45E56 /* KallistiBrandSurfaces.swift */,
 				3CC633114DFABDD9EAE188CA /* KallistiTheme.swift */,
@@ -2862,6 +2865,7 @@
 				3A820176B8DB74E9A66C1D55 /* DeviceCapability.swift in Sources */,
 				A07A2588F13972B0FAF310D3 /* DeviceClass.swift in Sources */,
 				BDFA12C45D8F502E38797FD9 /* DuoSupport.swift in Sources */,
+				171D15E08C121218040534AC /* DuoSupport-iOS27.swift in Sources */,
 				0A4F106F8BF72173C6C8808C /* DeviceRegistrationRequest.swift in Sources */,
 				E42D81700983CAD21EE976DD /* DirectiveProgressView.swift in Sources */,
 				0F43B07C6A7A4BF574254CC5 /* Documentation.docc in Sources */,
