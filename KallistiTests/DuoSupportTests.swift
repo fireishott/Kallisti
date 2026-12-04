@@ -1,0 +1,170 @@
+import Foundation
+import SwiftUI
+import Testing
+import UIKit
+@testable import Kallisti
+
+/// Build 265 - the pane-measurement half of iPhone Duo support.
+///
+/// These do not need a Duo. They pin the rule Apple's guidance actually turns
+/// on: a view sizes itself against the container it is in, and layout decisions
+/// come from size class rather than the device idiom. Each case below is a pose
+/// the old `UIScreen`-relative maths got wrong.
+@MainActor
+@Suite("Build 265 iPhone Duo layout")
+struct DuoSupportTests {
+
+    // MARK: - Viewport sizing
+
+    @Test("A flat phone pane keeps the 52 percent large viewport")
+    func flatPaneUsesFraction() {
+        // iPhone 17 Pro is 874pt tall. The pre-Duo code returned
+        // max(240, 874 * 0.52) = 454.5 for this.
+        let height = DuoMetrics.clampedViewportHeight(available: 874)
+        #expect(height == 874 * 0.52)
+    }
+
+    @Test("A folded Duo pane cannot exceed its own height")
+    func foldedPaneNeverExceedsContainer() {
+        // Half of a 1366pt inner display after a fold. The old code returned
+        // max(240, UIScreen.height * 0.52) = ~710, which is taller than this
+        // pane, so the viewport was clipped against the fold.
+        let pane: CGFloat = 683
+        let height = DuoMetrics.clampedViewportHeight(available: pane)
+        #expect(height <= pane)
+        #expect(height == pane)
+    }
+
+    @Test("A short pane still wins over the old 240pt floor")
+    func shortPaneClampsBelowFloor() {
+        // A 300pt pane: the floor alone would overflow it.
+        let height = DuoMetrics.clampedViewportHeight(available: 300)
+        #expect(height == 300)
+        #expect(height <= 300)
+    }
+
+    @Test("The floor survives when there is plenty of room")
+    func floorAppliesWhenThereIsRoom() {
+        // A wide horizontal split can leave a very short pane; the fraction is
+        // below the floor but the pane still has room for it.
+        let height = DuoMetrics.clampedViewportHeight(available: 400)
+        #expect(height == 240)
+    }
+
+    @Test("An unmeasured pane falls back to the floor, not to zero")
+    func unmeasuredPaneFallsBack() {
+        // First layout pass: the representable has no size yet. Collapsing to 0
+        // here is the bug that trapped the composer at max height in b107.
+        #expect(DuoMetrics.clampedViewportHeight(available: 0) == DuoMetrics.largeViewportFloor)
+        #expect(DuoMetrics.clampedViewportHeight(available: .nan) == DuoMetrics.largeViewportFloor)
+        #expect(DuoMetrics.clampedViewportHeight(available: -.infinity) == DuoMetrics.largeViewportFloor)
+    }
+
+    // MARK: - Composer width
+
+    @Test("Composer wrap width uses the pane, not the screen")
+    func composerWidthUsesPane() {
+        // Outer display of a Duo is much narrower than the phone screen the old
+        // fallback assumed, so a screen-width estimate over-measured the line.
+        let outer = DuoMetrics.fallbackTextWidth(paneWidth: 340, horizontalPadding: Design.Spacing.md)
+        #expect(outer == max(340 - Design.Spacing.md * 4, 200))
+        #expect(outer < 340)
+    }
+
+    @Test("Composer width never goes below the 200pt floor")
+    func composerWidthFloor() {
+        #expect(DuoMetrics.fallbackTextWidth(paneWidth: 100, horizontalPadding: 8) == 200)
+        #expect(DuoMetrics.fallbackTextWidth(paneWidth: 0, horizontalPadding: 8) == 200)
+        #expect(DuoMetrics.fallbackTextWidth(paneWidth: .nan, horizontalPadding: 8) == 200)
+    }
+
+    // MARK: - Size class, not idiom
+
+    @Test("A regular width class is treated as wide")
+    func regularIsWide() {
+        #expect(DuoLayoutWidth.isWide(.regular))
+        #expect(!DuoLayoutWidth.isWide(.compact))
+        #expect(!DuoLayoutWidth.isWide(nil))
+    }
+
+    @Test("A wide phone pane gets the wide room the idiom used to deny it")
+    func widePhonePaneCountsAsRoom() {
+        // This is the whole Duo bug in one assertion: the idiom is `.phone` in
+        // every pose, so `!isPad` said "no room" on a 900pt inner display.
+        // `hasWideRoom` answers from the size class instead.
+        if DeviceClass.isPhone {
+            #expect(DeviceClass.hasWideRoom(.regular))
+            #expect(!DeviceClass.hasWideRoom(.compact))
+        } else {
+            // On an iPad the idiom already implies room regardless of class.
+            #expect(DeviceClass.hasWideRoom(.compact))
+        }
+    }
+
+    // MARK: - Reserved geometry
+
+    @Test("No regions means nothing to lay out around")
+    func emptyGeometry() {
+        let geometry = DuoReservedGeometry(bounds: CGSize(width: 400, height: 800))
+        #expect(geometry.isEmpty)
+        #expect(!geometry.hasDivision)
+        #expect(!geometry.hasOcclusion)
+        #expect(!geometry.splitIsMaterial)
+    }
+
+    @Test("A hairline fold is not worth restructuring the layout for")
+    func hairlineFoldIsNotMaterial() {
+        let geometry = DuoReservedGeometry(
+            division: CGRect(x: 0, y: 400, width: 4, height: 800),
+            bounds: CGSize(width: 400, height: 800)
+        )
+        #expect(geometry.hasDivision)
+        #expect(!geometry.splitIsMaterial)
+    }
+
+    @Test("A real gap between panes is material")
+    func realFoldIsMaterial() {
+        let geometry = DuoReservedGeometry(
+            division: CGRect(x: 0, y: 400, width: 20, height: 800),
+            bounds: CGSize(width: 400, height: 800)
+        )
+        #expect(geometry.splitIsMaterial)
+    }
+
+    // MARK: - Viewport modifier
+
+    @Test("A camera occlusion shrinks the viewport by its own height")
+    func occlusionShrinksViewport() {
+        let pane: CGFloat = 900
+        let occlusion = CGRect(x: 0, y: 0, width: 900, height: 100)
+        let clear = DuoViewportHeight(
+            maxAvailable: pane,
+            geometry: DuoReservedGeometry(bounds: CGSize(width: 900, height: pane))
+        )
+        let occluded = DuoViewportHeight(
+            maxAvailable: pane,
+            geometry: DuoReservedGeometry(
+                occlusion: occlusion,
+                bounds: CGSize(width: 900, height: pane)
+            )
+        )
+        // Both stay inside the pane, and the occluded one gives up the camera's
+        // height rather than growing past it.
+        #expect(clear.resolvedHeight <= pane)
+        #expect(occluded.resolvedHeight <= clear.resolvedHeight)
+        #expect(occluded.resolvedHeight == DuoMetrics.clampedViewportHeight(available: pane - 100))
+    }
+
+    @Test("The viewport modifier never reports a negative height")
+    func occlusionLargerThanPaneIsClamped() {
+        let modifier = DuoViewportHeight(
+            maxAvailable: 200,
+            geometry: DuoReservedGeometry(
+                occlusion: CGRect(x: 0, y: 0, width: 400, height: 500),
+                bounds: CGSize(width: 400, height: 200)
+            )
+        )
+        #expect(modifier.resolvedHeight >= 0)
+        #expect(modifier.resolvedHeight == DuoMetrics.largeViewportFloor)
+    }
+}
