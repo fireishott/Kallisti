@@ -235,8 +235,12 @@ open Kallisti.xcodeproj
 
 `project.yml` is the source of truth; the `.xcodeproj` is generated, so add a source
 file and regenerate. Set your own team and bundle identifiers in `project.yml` for a
-local build. A TestFlight build needs an App Store Connect key, which is what
-`scripts/release-<build>.sh` and `scripts/tf-<build>-oneshot.sh` drive.
+local build.
+
+A TestFlight build needs an App Store Connect key and a signing identity. Both live
+in a config file outside this repository (`~/.config/kallisti/release.env`), and
+`scripts/release.sh` reads them from there — nothing team-specific is committed.
+See [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Verify it
 

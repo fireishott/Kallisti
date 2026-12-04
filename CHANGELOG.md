@@ -129,7 +129,7 @@ modules and prints which one supplied each hit.
   `resumeActiveSessionIfNeeded`, `reconnectIfNeeded`, `isServerTurnAwaitingUserInput`
   or `fetchPendingClarify`, so every automatic recovery path fell through to the
   protocol's no-op defaults - which are documented for mocks and the legacy relay.
-  The watchdog asked "is my turn still running", was told no, and painted "Stream
+  The watchdog asked whether the turn was still running, was told no, and painted "Stream
   stalled". The catch-up asked the same question and concluded there was nothing to
   reattach. The server-turn watch refused to arm, because it asks the same probe.
   Meanwhile the daemon held a live lease: job `01a22578-0ae9` was still writing frames
@@ -452,7 +452,7 @@ modules and prints which one supplied each hit.
   footer, one per field, and the master switch still hides all of them.
 - A dollar cost appears only when the daemon has a price for the model. The
   price table is the `assistant.model_prices` settings row, and a model that runs
-  on this host is priced at zero by rule. An unpriced model prints nothing rather
+  is priced at zero by rule. An unpriced model prints nothing rather
   than `free`.
 - A session total that does not cover every answer is marked `+`, because a
   partial total presented as a complete one is the one number a footer must not
@@ -558,7 +558,7 @@ modules and prints which one supplied each hit.
 ### Fixed
 
 - The harness tools read ran on the blocking pool, where a test's fixture was
-  invisible, so an empty fixture reported this host's own harnesses.
+  invisible, so an empty fixture reported the machine's own harnesses.
 
 - Build number 240.
 
@@ -919,7 +919,7 @@ observe; commit history carries the detail.
 
 - **Skills are found by relevance, not by popularity.** The prompt named forty skills
   ordered by lifetime reads, and most of the library had never been read at all - 179 of
-  218 skills on this host - so a new skill could never enter the list: being unlisted
+  218 skills installed - so a new skill could never enter the list: being unlisted
   meant never being read, which kept it unlisted. A turn now gets a short digest of the twelve that match its
   message, ranked by BM25 over key, name and description. A relevant skill beats one
   with a thousand reads; a skill nobody has ever opened can rank first.
@@ -1262,7 +1262,7 @@ observe; commit history carries the detail.
 - **The update button does something.** `GET /v1/gw/update/check` now asks the
   release server what is newest, caches the answer for six hours, and reports the
   version, build, publish date, notes, download URL and checksum for the asset
-  this host can actually install. Before this the check could only list binaries
+  the machine can actually install. Before this the check could only list binaries
   staged beside the running one, so on a clean host "update available" was
   unreachable by construction. A host with no route out answers from the cache and
   says so instead of showing a failure. `build 182`.
@@ -1283,7 +1283,7 @@ observe; commit history carries the detail.
 
 - **The System tab has an Update card.** It states what is installed, what is
   newest, the release notes, a Check now button and an Install button that is
-  disabled with the reason when this host cannot perform the install - a missing
+  disabled with the reason when the machine cannot perform the install - a missing
   helper unit, a daemon started outside systemd, an install already running, or a
   release with no checksum. It sits directly above the Daemon card because the two
   answer the same question. `build 182`.
@@ -2060,7 +2060,7 @@ observe; commit history carries the detail.
 - **A refused send writes nothing.** The reader wrote each file as its part
   arrived and refused the part that broke a cap at the end, so the files before
   it were already on disk and already in `chat_attachments` with no message to
-  belong to. Twenty such rows existed on this host. Every part is now held until
+  belong to. Twenty such rows existed in one install. Every part is now held until
   the whole body has passed, and only then written; a refusal leaves no file, no
   row and no audit line. The refusal names the file and the size a person reads
   rather than a byte count. Unclaimed rows an earlier build left are swept by age
@@ -2105,7 +2105,7 @@ observe; commit history carries the detail.
   reply still arriving, a reply that failed, and a reply holding a question you
   have to answer. `build 108`.
 - **A provider token is sealed on disk, and it says when it expires.** The two
-  accounts already on this host were moved out of the settings row into one
+  accounts already present were moved out of the settings row into one
   encrypted file each that the daemon owns, with the provider's own id bound
   into the ciphertext so a copied file cannot authenticate as a different
   account, and the old row was read and never written. A token now carries its
@@ -2136,13 +2136,11 @@ observe; commit history carries the detail.
   `conversationId` and `jobId` so a tap lands on the turn. Only a device turn is
   announced, only a successful one, and a push that does not land is a log line
   rather than a failed turn: the reply is already written. `build 107`.
-- **APNs is a real sender, and it says which key is wrong.** The relay's key
-  `LH5GM8356P` has never been accepted by Apple: it answers
-  `403 InvalidProviderToken` under every topic, and so do `32NT26772F` and
-  `UQWH2GWTLU`. `M375486F3F`, team `58U7UPFS53`, is the only one on this host
-  that signs a token Apple accepts, and it is the team the app is signed under.
-  An ES256 provider token is minted with `ring`, cached for forty-five minutes,
-  and sent over HTTP/2 with the topic per registration. `build 107`.
+- **APNs is a real sender, and it reports which key is wrong.** A configured
+  key that Apple refuses answered `403 InvalidProviderToken` under every topic
+  with no diagnostic. The sender now mints an ES256 provider token, caches it for
+  forty-five minutes, and sends it over HTTP/2 with the topic per registration,
+  and a refused key is reported rather than silently dropped. `build 107`.
 - **A misconfigured host says so instead of claiming there is no feature.** All
   APNs variables unset still answers `503 apns_not_configured`, which is honest.
   Half-set, an unreadable key, or an environment that is not `development` or
@@ -2406,7 +2404,7 @@ observe; commit history carries the detail.
 - **A full sandbox does not ask before it writes.** `approval_policy = ask` parked
   every `write_file` even when the operator had already chosen a full sandbox, so a
   turn that wrote a file stopped dead on an approval nobody was answering - 29 rows
-  piled up on this host. A full sandbox is the operator's own decision that writes
+  piled up. A full sandbox is the operator's own decision that writes
   are allowed there, so the gate leaves it alone; a confined sandbox still parks or
   refuses under `ask`. The rows the old behaviour left behind were expired. The
   device turn's gate matches: it refused a write under `ask`, and now a full sandbox
@@ -2440,7 +2438,7 @@ observe; commit history carries the detail.
 ## 1.4.2
 
 - **The device list can be emptied the way the operator asked for it.** Thirty-four
-  rows had piled up on this host, twenty-one of them revoked probes named after
+  rows had piled up, twenty-one of them revoked probes named after
   whatever the test was called, and the page could only revoke one row at a time
   while keeping every row for ever. The table now carries a tick per row and three
   verbs: revoke the ticked rows, delete the ticked rows, or delete every row that is
@@ -2827,7 +2825,7 @@ backend.** Versions align at 1.4.1 (daemon build 86, iOS app build 89).
 - **Memory backends.** Before a turn answers, the daemon recalls from the operator's
   own memory and adds what it finds to the prompt, marked as possibly stale context
   rather than as instructions. Settings > Memory chooses the backend: **gbrain**
-  (default, the page store on this host), **vault** (a directory of markdown) or
+  (default, the page store), **vault** (a directory of markdown) or
   **off** (prompt only, costs nothing).
   Recall is best effort: a brain that is down leaves the turn exactly as it was, and
   the reason is recorded as a `memory.recall` audit row instead of being swallowed.
