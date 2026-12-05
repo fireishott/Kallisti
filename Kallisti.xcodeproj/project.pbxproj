@@ -2873,6 +2873,7 @@
 				E5E911FBEB0C2BF25B9E3151 /* Design.swift in Sources */,
 				3A820176B8DB74E9A66C1D55 /* DeviceCapability.swift in Sources */,
 				A07A2588F13972B0FAF310D3 /* DeviceClass.swift in Sources */,
+				8E01E61BDA14786F6483CFFD /* HeraldWidgetData.swift in Sources */,
 				BDFA12C45D8F502E38797FD9 /* DuoSupport.swift in Sources */,
 				171D15E08C121218040534AC /* DuoSupport-iOS27.swift in Sources */,
 				0A4F106F8BF72173C6C8808C /* DeviceRegistrationRequest.swift in Sources */,
