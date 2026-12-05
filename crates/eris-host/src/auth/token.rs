@@ -423,7 +423,7 @@ impl TokenService {
             &refresh.token_id,
             &now(),
         ) {
-            tracing::warn!(%error, "could not retire a superseded refresh token");
+            tracing::warn!(%error, "could not retire a superseded refresh grant");
         }
         self.store
             .audit(origin.actor(), "auth.rotate", Some(&verified.device_id))?;

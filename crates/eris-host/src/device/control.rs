@@ -329,7 +329,7 @@ async fn harness_tool_login_complete_legacy(
     // goes there. The old row is deleted below so an install that already has one
     // does not keep a plaintext copy alongside the sealed record.
     if let Err(error) = seal_claude_token(&token_value) {
-        tracing::error!(%error, "the Claude Code token could not be sealed");
+        tracing::error!(%error, "the Claude Code credential could not be sealed");
         return DeviceError::db_unavailable(format!(
             "the harness token could not be stored: {error}"
         ))
