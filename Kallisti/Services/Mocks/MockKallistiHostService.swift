@@ -5,7 +5,7 @@ final class MockKallistiHostService: KallistiHostServiceProtocol {
     var currentHost: HeraldHostStatus? = HeraldHostStatus(
         id: UUID(),
         displayName: "Mock Kallisti Host",
-        hostname: "mock-hermes.local",
+        hostname: "mock-host.local",
         platform: "macos",
         connectorVersion: "0.1.0",
         heraldCommand: "herald",

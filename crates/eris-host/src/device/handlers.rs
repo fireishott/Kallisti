@@ -6000,7 +6000,7 @@ pub async fn install_skill(
             // A description that local retrieval cannot match is worth saying out
             // loud at the moment it is written - but never worth refusing, because
             // the library already holds 222 skills and most would earn a warning.
-            let warnings = crate::skills::lint_description(&key, &skill_body);
+            let warnings = crate::skills::lint_description(&key, skill_body);
             axum::Json(serde_json::json!({
                 "ok": true,
                 "key": key,

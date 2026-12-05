@@ -6232,21 +6232,27 @@ fn the_usage_lists_name_what_ran_and_how_often() {
 /// carries the same literal and the same reason.
 #[test]
 fn one_message_carries_ten_files() {
-    assert_eq!(MAX_ATTACHMENTS, 10, "the picker offers ten; honour ten");
-    // Ten full-resolution photos must fit the aggregate budget, or raising the
-    // count would only move the refusal. A 12 MP frame is ~2 MB as HEIC, ~5 MB as a
-    // high-quality JPEG, and ~20 MB as PNG: 200 MB for ten PNGs.
-    assert!(
-        MAX_ATTACHMENT_TOTAL_BYTES >= 10 * 20 * 1024 * 1024,
-        "the total must fit ten full-resolution PNGs: {MAX_ATTACHMENT_TOTAL_BYTES}"
-    );
-    // One full-resolution PNG must reach a vision model rather than be skipped.
-    assert!(
-        MAX_VISION_BYTES >= 20 * 1024 * 1024,
-        "a full-resolution PNG must reach the vision model: {MAX_VISION_BYTES}"
-    );
-    // And a single file may not exceed the aggregate.
-    assert!(MAX_ATTACHMENT_BYTES <= MAX_ATTACHMENT_TOTAL_BYTES);
+    // These are compile-time invariants, not runtime ones: `const` assertions
+    // fail the build rather than a test run, which is stricter. Clippy flagged
+    // the runtime versions as constant; this expresses the same intent in the
+    // form that actually enforces it.
+    const _: () = {
+        assert!(MAX_ATTACHMENTS == 10, "the picker offers ten; honour ten");
+        // Ten full-resolution photos must fit the aggregate budget, or raising the
+        // count would only move the refusal. A 12 MP frame is ~2 MB as HEIC, ~5 MB
+        // as a high-quality JPEG, and ~20 MB as PNG: 200 MB for ten PNGs.
+        assert!(
+            MAX_ATTACHMENT_TOTAL_BYTES >= 10 * 20 * 1024 * 1024,
+            "the total must fit ten full-resolution PNGs"
+        );
+        // One full-resolution PNG must reach a vision model rather than be skipped.
+        assert!(
+            MAX_VISION_BYTES >= 20 * 1024 * 1024,
+            "a full-resolution PNG must reach the vision model"
+        );
+        // And a single file may not exceed the aggregate.
+        assert!(MAX_ATTACHMENT_BYTES <= MAX_ATTACHMENT_TOTAL_BYTES);
+    };
 }
 
 #[test]
@@ -8309,7 +8315,7 @@ mod tests {
             crate::onboarding::permissions::SandboxMode::ReadOnly,
         );
 
-        let call = core_domain::ToolCall::new(
+        let _call = core_domain::ToolCall::new(
             0,
             "call_1",
             "read_file",

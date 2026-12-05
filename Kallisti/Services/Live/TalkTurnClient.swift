@@ -50,7 +50,7 @@ final class TalkTurnClient {
                         continuation.finish()
                         return
                     case .failed(let error, _, _):
-                        continuation.finish(throwing: TalkTurnError.hermesError(error))
+                        continuation.finish(throwing: TalkTurnError.daemonError(error))
                         return
                     case .cancelled:
                         continuation.yield(.cancelled)
@@ -80,11 +80,11 @@ enum TalkTurnUpdate: Sendable {
 }
 
 enum TalkTurnError: Error, LocalizedError {
-    case hermesError(String)
+    case daemonError(String)
 
     var errorDescription: String? {
         switch self {
-        case .hermesError(let msg):
+        case .daemonError(let msg):
             "Daemon error: \(msg)"
         }
     }
