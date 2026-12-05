@@ -12,6 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 274
+
+- **Fixed: the model picker only appeared after rotating.** `ChatScreen` had
+  seven `.sheet(isPresented:)` modifiers stacked on one view chain. SwiftUI
+  installs one presentation host per chain, so they collide and a later one can be
+  silently dropped - until the view is rebuilt, which a rotation does. That is
+  exactly the reported workaround. All seven are now a single `.sheet(item:)`
+  keyed by an enum, so there is no sibling to collide with.
+- **The retired product name is gone from everything a person can see.** The
+  widget, the notification titles, the Siri intent name, the voice overlay (which
+  literally read `HERMES`), two terminal status strings, and every code comment.
+  A repo-wide gate now enforces that.
+- **Renamed while keeping the wire intact.** Internal identifiers that carried the
+  old name were renamed, and every one that crosses a process boundary has its
+  decoded key pinned: the legacy gateway's health fields, the update-check
+  component, and the outbox manifest key this record has always been written
+  under. A queued message written by an older build still decodes.
+- **CI is green for the first time in 60+ runs.** The namespace gate no longer
+  scans the whole tree for a substring - it checks user-visible copy, bundle
+  plists, and a documented allowlist of wire values, because the remaining hits
+  were contracts, not branding. Clippy went from 18 errors to zero; two test
+  functions had been missing `#[test]` and had never run at all.
+
 ### Build 273
 
 - **The widget says Kallisti, and its links work.** Every widget tap was dead: the
