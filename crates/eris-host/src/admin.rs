@@ -86,7 +86,12 @@ const fn parse_build(text: &str) -> u32 {
     let bytes = text.as_bytes();
     let mut index = 0;
     // Leading whitespace, which an editor or a trailing newline is allowed to add.
-    while index < bytes.len() && (bytes[index] == b' ' || bytes[index] == b'\n' || bytes[index] == b'\r' || bytes[index] == b'\t') {
+    while index < bytes.len()
+        && (bytes[index] == b' '
+            || bytes[index] == b'\n'
+            || bytes[index] == b'\r'
+            || bytes[index] == b'\t')
+    {
         index += 1;
     }
     // The digits.

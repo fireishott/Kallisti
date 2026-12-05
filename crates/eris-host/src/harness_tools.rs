@@ -795,8 +795,14 @@ pub fn complete_login(id: &str, code: &str) -> Result<String, String> {
              nothing to hand it to. Close this and tap Sign in with Claude again"
         );
         if !tail.is_empty() {
-            let short: String = tail.chars().rev().take(160).collect::<Vec<_>>()
-                .into_iter().rev().collect();
+            let short: String = tail
+                .chars()
+                .rev()
+                .take(160)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
             sentence.push_str(&format!(". It last printed: {short}"));
         }
         return Err(sentence);
@@ -1472,7 +1478,11 @@ impl HarnessLogin for CodexLogin {
         let (Some(url), Some(code)) = (url, code) else {
             let _ = child.kill();
             let _ = child.wait();
-            let tail: String = strip_terminal_escapes(&seen).chars().rev().take(200).collect();
+            let tail: String = strip_terminal_escapes(&seen)
+                .chars()
+                .rev()
+                .take(200)
+                .collect();
             let tail: String = tail.chars().rev().collect();
             return Err(format!(
                 "Codex did not print a sign-in link and code. It said: {}",
@@ -1526,8 +1536,10 @@ impl HarnessLogin for CodexLogin {
         if status.signed_in {
             Ok(())
         } else {
-            Err("Codex is still not signed in: approve it in the browser, then try again"
-                .to_owned())
+            Err(
+                "Codex is still not signed in: approve it in the browser, then try again"
+                    .to_owned(),
+            )
         }
     }
     fn status(&self, env: &Env) -> LoginStatus {
@@ -1549,7 +1561,8 @@ impl HarnessLogin for CodexLogin {
 }
 
 /// The Codex sign-ins this process is holding open, by id.
-fn codex_logins() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::process::Child>> {
+fn codex_logins()
+-> &'static std::sync::Mutex<std::collections::HashMap<String, std::process::Child>> {
     static CODEX_LOGINS: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, std::process::Child>>,
     > = std::sync::OnceLock::new();
@@ -1584,8 +1597,12 @@ fn device_code_in(seen: &str) -> Option<String> {
         // characters a side. What it will NOT accept is a line with prose on it -
         // "2. Enter this one-time code (expires in 15 minutes)" has a dash in it
         // too, and reading that as a code would send the operator somewhere wrong.
-        let shaped = |part: &str| (4..=8).contains(&part.len())
-            && part.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        let shaped = |part: &str| {
+            (4..=8).contains(&part.len())
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        };
         if shaped(first) && shaped(second) {
             return Some(line.to_owned());
         }
@@ -1625,8 +1642,10 @@ impl HarnessLogin for AntigravityLogin {
         if status.signed_in {
             Ok(())
         } else {
-            Err("Antigravity is not signed in yet: finish the Google consent, then check again"
-                .to_owned())
+            Err(
+                "Antigravity is not signed in yet: finish the Google consent, then check again"
+                    .to_owned(),
+            )
         }
     }
     fn status(&self, env: &Env) -> LoginStatus {
@@ -1636,15 +1655,23 @@ impl HarnessLogin for AntigravityLogin {
         // in" deserves to know the token itself is old.
         if auth.verified {
             if let Some(home) = env.home.as_ref() {
-                if let Ok(text) = std::fs::read_to_string(home.join(".gemini").join("oauth_creds.json")) {
+                if let Ok(text) =
+                    std::fs::read_to_string(home.join(".gemini").join("oauth_creds.json"))
+                {
                     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                        let expiry = value.get("expiry_date").and_then(serde_json::Value::as_i64).unwrap_or(0);
+                        let expiry = value
+                            .get("expiry_date")
+                            .and_then(serde_json::Value::as_i64)
+                            .unwrap_or(0);
                         if expiry > 0 && expiry < now_ms() {
                             auth.verified = true;
                             return LoginStatus {
                                 signed_in: true,
                                 account: auth.account,
-                                detail: Some("the stored token has expired; the next run refreshes it".to_owned()),
+                                detail: Some(
+                                    "the stored token has expired; the next run refreshes it"
+                                        .to_owned(),
+                                ),
                             };
                         }
                     }
@@ -1665,7 +1692,9 @@ impl HarnessLogin for AntigravityLogin {
         match std::fs::remove_file(&creds) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("the Google credential could not be removed: {error}")),
+            Err(error) => Err(format!(
+                "the Google credential could not be removed: {error}"
+            )),
         }
     }
 }
@@ -1719,21 +1748,50 @@ fn clear_sealed_harness_token() -> Result<(), String> {
 /// "signed out" would send the operator through a consent screen they do not need.
 fn antigravity_auth(env: &Env) -> Auth {
     let Some(home) = env.home.as_ref() else {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     };
     let creds = home.join(".gemini").join("oauth_creds.json");
     let Ok(text) = std::fs::read_to_string(&creds) else {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     };
-    let access = value.get("access_token").and_then(serde_json::Value::as_str).unwrap_or("");
-    let refresh = value.get("refresh_token").and_then(serde_json::Value::as_str).unwrap_or("");
+    let access = value
+        .get("access_token")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let refresh = value
+        .get("refresh_token")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
     if access.is_empty() && refresh.is_empty() {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     }
-    let expiry = value.get("expiry_date").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let expiry = value
+        .get("expiry_date")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
     let fresh = expiry > now_ms();
     // A refreshable-but-expired credential is usable, so it is signed in. Without a
     // refresh token an expired one is genuinely dead.
@@ -1750,8 +1808,15 @@ fn antigravity_auth(env: &Env) -> Auth {
 fn google_account(home: &std::path::Path) -> Option<String> {
     let text = std::fs::read_to_string(home.join(".gemini").join("google_accounts.json")).ok()?;
     let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
-    let active = value.get("active").and_then(serde_json::Value::as_str)?.trim();
-    if active.is_empty() { None } else { Some(active.to_owned()) }
+    let active = value
+        .get("active")
+        .and_then(serde_json::Value::as_str)?
+        .trim();
+    if active.is_empty() {
+        None
+    } else {
+        Some(active.to_owned())
+    }
 }
 
 /// Codex's sign-in, asked of the CLI because it owns the answer.
@@ -1762,30 +1827,46 @@ fn google_account(home: &std::path::Path) -> Option<String> {
 /// probe follows after a stale leftover there read as signed in.
 fn codex_auth(env: &Env) -> Auth {
     let Some(codex) = find_on_path(&env.dirs, CODEX_BINARY) else {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     };
     let Some(text) = run_captured_both(&codex, &["login", "status"], KEYCHAIN_TIMEOUT) else {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     };
     // A probe that printed nothing cannot be read as a sign-in. Before this, an
     // empty answer counted as "not signed out" and a signed-out Codex reported
     // itself signed in.
     if text.trim().is_empty() {
-        return Auth { kind: OAUTH, verified: false, account: None, source: "none" };
+        return Auth {
+            kind: OAUTH,
+            verified: false,
+            account: None,
+            source: "none",
+        };
     }
     let said = text.to_lowercase();
     // "Not logged in" is the CLI's own sentence for signed out. Anything else that
     // does not name a failure is a sign-in; the account line is passed through when
     // the CLI prints one.
     let signed_out = said.contains("not logged in") || said.contains("logged out");
-    let account = text
-        .lines()
-        .find_map(|line| {
-            let line = line.trim();
-            line.split_once(|c: char| c == ':' || c == '(')
-                .filter(|(_, rest)| rest.contains('@'))
-                .map(|(_, rest)| rest.trim_matches(|c: char| c == ')' || c == ',' || c.is_whitespace()).to_owned())
-        });
+    let account = text.lines().find_map(|line| {
+        let line = line.trim();
+        line.split_once(|c: char| c == ':' || c == '(')
+            .filter(|(_, rest)| rest.contains('@'))
+            .map(|(_, rest)| {
+                rest.trim_matches(|c: char| c == ')' || c == ',' || c.is_whitespace())
+                    .to_owned()
+            })
+    });
     Auth {
         kind: OAUTH,
         verified: !signed_out && !said.contains("error"),
@@ -2351,11 +2432,12 @@ fn claude_auth_status(env: &Env) -> Option<Look> {
     // This is the same variable the harness spawn exports, so the probe answers the
     // question that matters: will a delegated run authenticate?
     let text = match env.stored_token.as_deref().map(str::trim) {
-        Some(token) if !token.is_empty() => {
-            run_captured_with_env(&claude, &["auth", "status"], KEYCHAIN_TIMEOUT, &[
-                ("CLAUDE_CODE_OAUTH_TOKEN", token),
-            ])?
-        }
+        Some(token) if !token.is_empty() => run_captured_with_env(
+            &claude,
+            &["auth", "status"],
+            KEYCHAIN_TIMEOUT,
+            &[("CLAUDE_CODE_OAUTH_TOKEN", token)],
+        )?,
         _ => run_captured(&claude, &["auth", "status"], KEYCHAIN_TIMEOUT)?,
     };
     let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
@@ -2732,17 +2814,19 @@ mod tests {
     /// all, as silence.
     #[test]
     fn a_rate_limited_exchange_is_not_a_refused_code() {
-        let limited = login_complaint(
-            "OAuth error: Requstfailed withstatus code 429 PressEntertoretry.",
-        )
-        .expect("a complaint");
+        let limited =
+            login_complaint("OAuth error: Requstfailed withstatus code 429 PressEntertoretry.")
+                .expect("a complaint");
         assert!(limited.contains("rate-limiting"), "{limited}");
-        assert!(limited.contains("Nothing about the code is wrong"), "{limited}");
+        assert!(
+            limited.contains("Nothing about the code is wrong"),
+            "{limited}"
+        );
         assert!(!limited.contains("refused that code"), "{limited}");
 
         // The structured form the CLI can also print.
-        let typed = login_complaint(r#"{"error":{"type":"rate_limit_error"}}"#)
-            .expect("a complaint");
+        let typed =
+            login_complaint(r#"{"error":{"type":"rate_limit_error"}}"#).expect("a complaint");
         assert!(typed.contains("rate-limiting"), "{typed}");
     }
 
@@ -2841,10 +2925,8 @@ mod tests {
                 );
                 // Only the three that sign in by OAuth report an auth shape. DSH has
                 // none, and inventing one would offer a button that cannot complete.
-                let expects_auth = matches!(
-                    row.id,
-                    TOOL_CLAUDE_CODE | TOOL_ANTIGRAVITY | TOOL_CODEX
-                );
+                let expects_auth =
+                    matches!(row.id, TOOL_CLAUDE_CODE | TOOL_ANTIGRAVITY | TOOL_CODEX);
                 assert_eq!(
                     row.auth.is_some(),
                     expects_auth,
@@ -3266,7 +3348,11 @@ mod tests {
         )
         .expect("it parses");
         assert!(!credential.token, "an empty access token is no token");
-        assert_eq!(credential.expires_at_ms, Some(0), "zero is read, not invented");
+        assert_eq!(
+            credential.expires_at_ms,
+            Some(0),
+            "zero is read, not invented"
+        );
 
         // And through the source reader it must not verify.
         let dir = tempfile::tempdir().expect("dir");
@@ -3415,9 +3501,13 @@ mod tests {
     fn a_codex_that_prints_nothing_is_not_signed_in() {
         let dir = tempfile::tempdir().expect("temp dir");
         let stub = dir.path().join("codex");
-        std::fs::write(&stub, "#!/bin/sh
+        std::fs::write(
+            &stub,
+            "#!/bin/sh
 exit 0
-").expect("stub");
+",
+        )
+        .expect("stub");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

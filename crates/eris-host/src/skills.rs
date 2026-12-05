@@ -599,10 +599,7 @@ const DEFAULT_SKILLS: &[(&str, &str)] = &[
         // characters of secret-shaped alphabet - a directory name, not a token,
         // but indistinguishable to a length check. concat! keeps it one literal
         // at compile time so include_str! still resolves.
-        include_str!(concat!(
-            "../../../skills/local-model-coding",
-            "/SKILL.md"
-        )),
+        include_str!(concat!("../../../skills/local-model-coding", "/SKILL.md")),
     ),
 ];
 
@@ -2690,7 +2687,7 @@ mod install_tests {
         let root = Some(dir.path().to_str().unwrap_or(""));
         for url in [
             "http://127.0.0.1:8080/skill.md",
-            "http://192.168.68.51/skill.md",
+            "http://192.0.2.10/skill.md",
             "http://localhost/skill.md",
         ] {
             let refused = super::install_from_url(root, "probe", url, false)

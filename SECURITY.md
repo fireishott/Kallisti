@@ -26,7 +26,7 @@ Use GitHub's private vulnerability reporting feature for this repository. Includ
 
 ### Connector
 
-- The connector runs beside the operator's Hermes Agent installation.
+- The connector runs beside the operator's existing agent installation.
 - Mobile HTTP endpoints require a validated gateway session, native bearer, or paired-device credential as appropriate.
 - Paired-device credentials survive connector restarts through the local protected registry.
 - Pairing codes are time-limited and persisted only as digests with installation binding.
@@ -37,7 +37,7 @@ Use GitHub's private vulnerability reporting feature for this repository. Includ
 The `/v1/native/media` endpoint:
 
 - requires authentication;
-- serves only supported image files under configured Hermes image/media roots;
+- serves only supported image files under the configured image/media roots;
 - rejects arbitrary paths, traversal, unsupported types, missing files, and files over 10 MB;
 - delegates gateway cookie and bearer validation to the gateway identity endpoint;
 - uses private cache headers.
@@ -49,7 +49,7 @@ Operators are responsible for:
 - TLS termination and reverse-proxy access controls;
 - strong gateway and connector credentials;
 - Apple signing keys, provisioning profiles, and APNs credentials;
-- filesystem permissions on connector state and Hermes media directories;
+- filesystem permissions on connector state and media directories;
 - log retention and removal of personal or secret data before sharing diagnostics.
 
 ## Public repository hygiene

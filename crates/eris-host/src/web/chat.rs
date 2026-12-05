@@ -4855,7 +4855,7 @@ pub fn learned_for(db: &Db, conversation: &str) -> Learned {
 ///
 /// The two counts are not independent: every skill use is also a tool call, so
 /// `skills <= tools`. A footer that shows both shows a total and a subset, which
-/// is the shape the Hermes footer used (`bash×3 · read_skill×2`).
+/// is the shape the earlier footer used (`bash×3 · read_skill×2`).
 #[must_use]
 pub fn tool_and_skill_counts(tools: &[ToolRecord]) -> (usize, usize) {
     let skills = tools
@@ -4878,7 +4878,7 @@ pub fn is_skill_tool(name: &str) -> bool {
 ///
 /// `name` is the tool name for a tool breakdown and the skill key for a skill
 /// breakdown; `count` is how many times it ran. Ordered by count descending then
-/// name ascending, which is the order the Hermes footer printed: the tool that ran
+/// name ascending, which is the order the earlier footer printed: the tool that ran
 /// most leads, and equal counts read alphabetically so the line is stable between
 /// two turns that used the same tools.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -4891,7 +4891,7 @@ pub struct UsageCount {
 
 impl UsageCount {
     /// `bash×3` when it ran more than once, the bare name otherwise - the
-    /// notation the Hermes footer used.
+    /// notation the earlier footer used.
     #[must_use]
     pub fn label(&self) -> String {
         if self.count > 1 {

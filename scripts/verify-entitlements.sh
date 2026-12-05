@@ -43,7 +43,7 @@ echo "SOURCE ENTITLEMENTS OK"
 
 # ── Build 31: signed artifact verification ───────────────────────────────────
 # Gate 3: if a .xcarchive exists, verify the signed binary retains all keys.
-ARCHIVE_PATH="${ARCHIVE_PATH:-${HOME}/Hermes-iOS-Builds/archives/Kallisti_0.1.0_b4.xcarchive}"
+ARCHIVE_PATH="${ARCHIVE_PATH:-${HOME}/Kallisti-Builds/archives/Kallisti.xcarchive}"
 ARCHIVE_APP="${ARCHIVE_PATH}/Products/Applications/Kallisti.app"
 
 if [ -d "$ARCHIVE_APP" ]; then

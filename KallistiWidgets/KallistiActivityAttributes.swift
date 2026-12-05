@@ -12,7 +12,7 @@ struct KallistiActivityAttributes: ActivityAttributes, Sendable {
     struct ContentState: Codable, Hashable, Sendable {
         // ── Session state ──────────────────────────────────────────────
         var status: String            // "Listening", "Thinking", "Working on that…"
-        var toolName: String?         // e.g., "hermes_delegate", "vision_analyze"
+        var toolName: String?         // e.g., "delegate", "vision_analyze"
         var elapsedSeconds: Int       // seconds since activity started
         var startDate: Date?          // used by Text(timerInterval:) for a live-ticking clock
         var sessionType: String       // "voice", "chat", "tool"

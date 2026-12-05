@@ -368,11 +368,11 @@ private class MockBasicLoginURLProtocol: URLProtocol {
                 body = nil
             }
             Self.loginBody = body.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Set-Cookie": "hermes_session_at=test-session; Path=/; HttpOnly"])!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Set-Cookie": "kallisti_session_at=test-session; Path=/; HttpOnly"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
         } else {
-            Self.ticketUsedCookie = request.value(forHTTPHeaderField: "Cookie")?.contains("hermes_session_at=test-session") == true
+            Self.ticketUsedCookie = request.value(forHTTPHeaderField: "Cookie")?.contains("kallisti_session_at=test-session") == true
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data("{\"ticket\":\"basic-ticket\"}".utf8))

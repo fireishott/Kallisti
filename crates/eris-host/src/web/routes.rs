@@ -37,15 +37,15 @@ use crate::admin::{
     ROUTE_ROSTER, ROUTE_ROSTER_DELETE, ROUTE_ROSTER_SAVE, ROUTE_ROSTER_TOGGLE, ROUTE_SEARCH,
     ROUTE_SECURITY, ROUTE_SESSION, ROUTE_SESSIONS, ROUTE_SETTINGS, ROUTE_SETTINGS_AUX,
     ROUTE_SETTINGS_DELIVERY, ROUTE_SETTINGS_DEVICE, ROUTE_SETTINGS_FULL_ACCESS,
-    ROUTE_SETTINGS_GOAL, ROUTE_SETTINGS_GREETING, ROUTE_SETTINGS_JOBS, ROUTE_SETTINGS_LEARNING,
-    ROUTE_SETTINGS_MCP, ROUTE_SETTINGS_MEMORY, ROUTE_SETTINGS_PERMISSIONS, ROUTE_SETTINGS_PERSONA,
-    ROUTE_SETTINGS_PROVIDER, ROUTE_SETTINGS_PROVIDERS, ROUTE_SETTINGS_PROVIDERS_ADD,
-    ROUTE_SETTINGS_PROVIDERS_DELETE, ROUTE_SETTINGS_PROVIDERS_EDIT, ROUTE_SETTINGS_PROVIDERS_PROBE,
-    ROUTE_SETTINGS_PUSH, ROUTE_SETTINGS_QUOTA, ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART,
-    ROUTE_SETTINGS_SCHEDULES, ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS,
-    ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD, ROUTE_SETTINGS_STREAMING,
-    ROUTE_SETTINGS_HARNESS_COMPLETE, ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START,
-    ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
+    ROUTE_SETTINGS_GOAL, ROUTE_SETTINGS_GREETING, ROUTE_SETTINGS_HARNESS_COMPLETE,
+    ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START, ROUTE_SETTINGS_JOBS,
+    ROUTE_SETTINGS_LEARNING, ROUTE_SETTINGS_MCP, ROUTE_SETTINGS_MEMORY, ROUTE_SETTINGS_PERMISSIONS,
+    ROUTE_SETTINGS_PERSONA, ROUTE_SETTINGS_PROVIDER, ROUTE_SETTINGS_PROVIDERS,
+    ROUTE_SETTINGS_PROVIDERS_ADD, ROUTE_SETTINGS_PROVIDERS_DELETE, ROUTE_SETTINGS_PROVIDERS_EDIT,
+    ROUTE_SETTINGS_PROVIDERS_PROBE, ROUTE_SETTINGS_PUSH, ROUTE_SETTINGS_QUOTA,
+    ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART, ROUTE_SETTINGS_SCHEDULES,
+    ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS, ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD,
+    ROUTE_SETTINGS_STREAMING, ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
     ROUTE_SETTINGS_UPDATE_APPLY, ROUTE_SETTINGS_UPDATE_CHECK, ROUTE_SETTINGS_UPDATE_PROGRESS,
     ROUTE_SETTINGS_WORKSPACE, ROUTE_SIDEBAR, ROUTE_SKILLS, ROUTE_SKILLS_DELETE,
     ROUTE_SKILLS_RESTORE, ROUTE_SKILLS_SAVE, ROUTE_TRIGGERS, ROUTE_TRIGGERS_DELETE,
@@ -156,7 +156,10 @@ pub fn dashboard_routes() -> axum::Router<AppState> {
         .route(ROUTE_SIDEBAR, post(toggle_sidebar))
         .route(ROUTE_SETTINGS_TOOLS, post(save_tools))
         .route(ROUTE_SETTINGS_HARNESS_START, post(harness_signin_start))
-        .route(ROUTE_SETTINGS_HARNESS_COMPLETE, post(harness_signin_complete))
+        .route(
+            ROUTE_SETTINGS_HARNESS_COMPLETE,
+            post(harness_signin_complete),
+        )
         .route(ROUTE_SETTINGS_HARNESS_LOGOUT, post(harness_signin_logout))
         .route(ROUTE_SETTINGS_PROVIDERS, post(save_providers))
         .route(ROUTE_SETTINGS_PROVIDERS_PROBE, post(probe_providers))
@@ -6700,7 +6703,9 @@ async fn harness_signin_start(
             FormError::new(
                 Some("harness"),
                 "harness_login_unsupported",
-                format!("`{harness}` does not sign in with OAuth, so there is no browser flow to open"),
+                format!(
+                    "`{harness}` does not sign in with OAuth, so there is no browser flow to open"
+                ),
             ),
         );
     };
@@ -6721,10 +6726,7 @@ async fn harness_signin_start(
                 percent_encode(started.flow),
             );
             if let Some(code) = &started.browser_code {
-                target.push_str(&format!(
-                    "&harness_browser_code={}",
-                    percent_encode(code)
-                ));
+                target.push_str(&format!("&harness_browser_code={}", percent_encode(code)));
             }
             if !started.prompt.is_empty() {
                 target.push_str(&format!(
@@ -6827,7 +6829,6 @@ async fn harness_signin_logout(
         ),
     }
 }
-
 
 /// path kept, which is what a form post's referer always is.
 fn local_path_from(headers: &HeaderMap) -> Option<String> {

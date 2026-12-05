@@ -12515,7 +12515,7 @@ mod tests {
     /// cannot happen. The three that sign in by OAuth each get one.
     #[test]
     fn the_harness_card_offers_a_sign_in_only_where_there_is_one() {
-        use super::{harness_card, HarnessView, SettingsView};
+        use super::{HarnessView, SettingsView, harness_card};
         let view = SettingsView {
             harnesses: vec![
                 HarnessView {

@@ -26,7 +26,7 @@ Inference runs on `fih-mac-studio` (Apple M5 Max, 36 GB) behind a llama.cpp
 router. This host is 2 cores, no GPU, 31 GB RAM: a client, never an inference
 box. Never try to run a GGUF here.
 
-- Base URL `http://192.168.68.88:8080/v1`, OpenAI-compatible.
+- Base URL `http://192.0.2.10:8080/v1`, OpenAI-compatible.
 - Auth `Authorization: Bearer $STUDIO_LOCAL_API_KEY` from `~/.config/kallisti/eris.env`.
 - `GET /props` reports `max_instances: 1`, `models_autoload: true`: one model
   resident, swap on request, so back-to-back calls to different models pay a reload.

@@ -154,12 +154,10 @@ pub async fn harness_tool_login_status(
     let env = crate::harness_tools::detect_env();
     let status = tokio::task::spawn_blocking(move || provider.status(&env))
         .await
-        .unwrap_or_else(|error| {
-            crate::harness_tools::LoginStatus {
-                signed_in: false,
-                account: None,
-                detail: Some(format!("the status probe failed: {error}")),
-            }
+        .unwrap_or_else(|error| crate::harness_tools::LoginStatus {
+            signed_in: false,
+            account: None,
+            detail: Some(format!("the status probe failed: {error}")),
         });
     axum::Json(serde_json::json!({
         "ok": true,
@@ -3269,11 +3267,21 @@ mod tests {
         // there is no OAuth to describe. Antigravity used to sit in this list as a
         // null too - it does sign in with OAuth, through the Google client, so it
         // reports a shape now.
-        assert_eq!(tools[0]["auth"], serde_json::Value::Null, "dsh has no OAuth");
+        assert_eq!(
+            tools[0]["auth"],
+            serde_json::Value::Null,
+            "dsh has no OAuth"
+        );
         for index in 1..tools.len() {
             let id = tools[index]["id"].as_str().expect("a tool id");
-            assert_eq!(tools[index]["auth"]["kind"], "oauth", "{id} signs in with OAuth");
-            assert_eq!(tools[index]["auth"]["verified"], false, "{id} has no credential here");
+            assert_eq!(
+                tools[index]["auth"]["kind"], "oauth",
+                "{id} signs in with OAuth"
+            );
+            assert_eq!(
+                tools[index]["auth"]["verified"], false,
+                "{id} has no credential here"
+            );
             assert_eq!(tools[index]["auth"]["account"], serde_json::Value::Null);
             assert_eq!(tools[index]["auth"]["source"], "none");
         }

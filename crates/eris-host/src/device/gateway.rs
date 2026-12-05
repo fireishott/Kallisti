@@ -1364,7 +1364,10 @@ mod tests {
         // A daemon that is not ready is refused for the setup reason, not the
         // turn one: they are different problems with different fixes.
         let not_ready = restart_blocker(false, 0).expect("setup blocks it");
-        assert!(not_ready.contains("onboarding is not finished"), "{not_ready}");
+        assert!(
+            not_ready.contains("onboarding is not finished"),
+            "{not_ready}"
+        );
 
         // Readiness is checked first: an unready daemon with a running turn
         // reports the setup problem, which is the one that has to be fixed
