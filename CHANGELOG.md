@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 277
+
+- **Fixed: the model pill disappeared and came back on its own.** Reported with two
+  screenshots thirteen seconds apart in one session: the top bar read
+  `round 4/50 · 2:54` with no model, then `DeepSeek V4.1 Fl… · 2:54` with it. Same
+  moment, so the name was available both times - the pill was being laid out at
+  zero width.
+
+  The cause is `ViewThatFits`, which renders **nothing** when no alternative fits.
+  It was used twice where that outcome is wrong: inside the chip (full name, then
+  compact name, no fallback) and around the whole principal toolbar item. A narrow
+  slot produced an empty pill while the connection dot and context ring either side
+  still laid out.
+
+  The chip now uses a single `Text`, which shrinks to its minimum scale and then
+  truncates, so it always has width. The outer fit ends in an unconditional
+  fallback. Four tests pin the rule, including that a fallback-less fit is exactly
+  the shape that produces nothing.
+
 ### Build 276
 
 - **Video uploads work, and the limit that was refusing them was not the one in
