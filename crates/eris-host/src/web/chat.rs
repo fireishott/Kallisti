@@ -69,7 +69,18 @@ pub struct Attachment {
 }
 
 /// The largest single attachment a message may carry.
-pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+///
+/// Build 276: 25 MB was sized for photographs and refused every real video. The
+/// phone's picker accepts a screen recording up to 150 MB
+/// (`PendingAttachment.maxVideoFileSize`), so a 90-second clip passed the picker,
+/// uploaded, and was then refused by the daemon with a byte count the operator
+/// could do nothing about. A limit the client shows must be a limit the server
+/// honours - the same contradiction this file already records for the file count.
+///
+/// 200 MB covers a 150 MB video plus the multipart framing, and comfortably
+/// covers a long 4K HEVC clip. The per-message total below is what actually
+/// bounds a turn; this number only stops one absurd file.
+pub const MAX_ATTACHMENT_BYTES: usize = 200 * 1024 * 1024;
 
 /// The most files one message may carry.
 ///
@@ -107,7 +118,7 @@ pub const MAX_ATTACHMENTS: usize = 10;
 /// accepts into the workspace, so the practical guard is that the operator chose
 /// them. A drop of a whole folder is still refused, now with a number that reflects
 /// what a picture is worth.
-pub const MAX_ATTACHMENT_TOTAL_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_ATTACHMENT_TOTAL_BYTES: usize = 512 * 1024 * 1024;
 
 /// How much of a text file is pasted into the prompt.
 pub const INLINE_TEXT_BYTES: usize = 8 * 1024;
@@ -162,6 +173,21 @@ pub fn sniff_media_type(bytes: &[u8]) -> &'static str {
     }
     if bytes.starts_with(b"%PDF-") {
         return "application/pdf";
+    }
+    // ISO-BMFF again, but these brands are video. Checked after the HEIC brands
+    // above, which share the same box, so a still stays a still.
+    if bytes.len() > 12 && &bytes[4..8] == b"ftyp" {
+        match &bytes[8..12] {
+            b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"dash" | b"M4V " => {
+                return "video/mp4";
+            }
+            b"qt  " => return "video/quicktime",
+            b"m4v " => return "video/x-m4v",
+            _ => {}
+        }
+    }
+    if bytes.len() > 4 && &bytes[0..4] == b"\x1a\x45\xdf\xa3" {
+        return "video/webm";
     }
     if is_probably_text(bytes) {
         return "text/plain";
@@ -6252,6 +6278,18 @@ fn one_message_carries_ten_files() {
         );
         // And a single file may not exceed the aggregate.
         assert!(MAX_ATTACHMENT_BYTES <= MAX_ATTACHMENT_TOTAL_BYTES);
+        // Build 276: the per-file ceiling now accommodates video, so it must cover
+        // the largest clip the phone's picker accepts (150 MB) with framing room.
+        assert!(
+            MAX_ATTACHMENT_BYTES >= 150 * 1024 * 1024,
+            "a video the picker accepts must not be refused here"
+        );
+        // And two such files plus framing still fit one message's budget, so a
+        // video plus a screenshot is not a refusal.
+        assert!(
+            MAX_ATTACHMENT_TOTAL_BYTES >= 2 * MAX_ATTACHMENT_BYTES,
+            "the total must hold more than one video-sized file"
+        );
     };
 }
 

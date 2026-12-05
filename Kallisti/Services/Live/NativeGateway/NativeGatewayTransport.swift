@@ -54,7 +54,13 @@ final class URLSessionWebSocketTransport: NativeGatewayTransport, @unchecked Sen
         // the largest plausible tool result (gateway emits one-shot base64
         // file.attach frames up to ~16MiB per the uvicorn comment, so 64MB
         // is a safe ceiling).
-        task.maximumMessageSize = 64 * 1024 * 1024
+        // Build 276: raised for video. A video rides `file.attach` as base64 in
+        // one WS frame, and base64 costs a third, so the ceiling that matters is
+        // not the daemon's file limit but this message cap. At 64 MB the largest
+        // video that could physically arrive was ~48 MB, which is why raising the
+        // daemon limit alone would have changed nothing. 256 MB lets a 150 MB clip
+        // (200 MB encoded) fit with room for the envelope.
+        task.maximumMessageSize = 256 * 1024 * 1024
         task.resume()
         self.task = task
         startKeepalive()

@@ -28,7 +28,7 @@ struct PendingAttachment: Identifiable, Sendable {
     ///
     /// Matched to the daemon's `chat::MAX_ATTACHMENT_BYTES` so the app refuses a
     /// file the daemon would refuse, and nothing smaller.
-    static let maxFileSize = 25 * 1024 * 1024
+    static let maxFileSize = 200 * 1024 * 1024
 
     /// The most files one message may carry.
     ///
@@ -40,7 +40,17 @@ struct PendingAttachment: Identifiable, Sendable {
     ///
     /// These two numbers must move together or not at all.
     static let maxAttachmentsPerMessage = 10
-    /// Build 78.7: video files ride the file.attach data_url path (WS cap 384 MB).
+    /// Build 78.7: video files ride the file.attach data_url path.
+    ///
+    /// Build 276: the figure that actually binds is the transport, not this. A
+    /// video is base64'd into ONE WebSocket frame, and base64 costs a third, so
+    /// the largest clip that can physically arrive is about three quarters of
+    /// `NativeGatewayTransport`'s `maximumMessageSize`. That cap is now 256 MB, so
+    /// this 150 MB ceiling is the binding one for video - which is what it should
+    /// be, because it is the number a person can reason about.
+    ///
+    /// Keep this at or below three quarters of the transport cap or the upload
+    /// will fail inside the socket rather than here, with a far worse message.
     static let maxVideoFileSize = 150 * 1024 * 1024
 
     private static let supportedVideoMimeTypes: Set<String> = [
