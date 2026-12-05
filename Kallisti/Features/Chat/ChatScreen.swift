@@ -480,6 +480,12 @@ struct ChatScreen: View {
         // a dropped presentation only returned when the view was rebuilt, which
         // is exactly the "rotate to make the model picker appear" report. An
         // item-driven sheet has no sibling to contend with.
+        // Build 275: the ONE status popover, anchored at the screen root.
+        // See `contextPopoverAnchor` for why it is not on the chips.
+        .popover(item: $contextPopoverAnchor) { _ in
+            contextPopoverContent
+                .presentationCompactAdaptation(.popover)
+        }
         .sheet(item: $activeChatSheet) { sheet in
             switch sheet {
             case .approvals:
@@ -948,7 +954,7 @@ struct ChatScreen: View {
 
             // Model name + context ring with tap handler for context popover
             Button {
-                showContextPopover.toggle()
+                contextPopoverAnchor = contextPopoverAnchor == .compact ? nil : .compact
             } label: {
                 HStack(spacing: 4) {
                     if let model = displayedModelName {
@@ -992,14 +998,32 @@ struct ChatScreen: View {
         .padding(.vertical, 4)
         .background(Capsule().fill(Design.Colors.surface))
         .overlay(Capsule().stroke(Design.Colors.border, lineWidth: 1))
-        .popover(isPresented: $showContextPopover) {
-            contextPopoverContent
-                .presentationCompactAdaptation(.popover)
-        }
         .accessibilityLabel("Model and connection status")
     }
 
-    @State private var showContextPopover = false
+
+    /// Build 275: the status popover is anchored ONCE, by identity.
+    ///
+    /// `showContextPopover` drove `.popover(isPresented:)` inside BOTH
+    /// `compactStatusControl` and `modelStatusChip`, and `compactStatusControl`
+    /// itself is instantiated by both the phone toolbar and the adaptive one.
+    /// Several views therefore shared one flag, and only the instance SwiftUI
+    /// currently had mounted could satisfy it. In landscape the adaptive toolbar
+    /// swaps between `modelStatusChip` and `compactStatusControl` via
+    /// `ViewThatFits`, so the flag could name an owner that was not mounted and
+    /// the popover never appeared - until a rotation forced a rebuild.
+    ///
+    /// One anchor at the screen root cannot have that problem, because there is
+    /// exactly one of it.
+    @State private var contextPopoverAnchor: ContextPopoverAnchor?
+
+    /// Which chip the popover is being shown from. Identity only; the content is
+    /// the same for both.
+    enum ContextPopoverAnchor: String, Identifiable {
+        case compact
+        case wide
+        var id: String { rawValue }
+    }
     @State private var heraldHubInitialTab: HeraldSelectorSheet.Tab = .models
 
     /// `ModelStore.activeModel` is the authoritative source once populated —
@@ -1139,7 +1163,7 @@ struct ChatScreen: View {
 
             // Model name + context ring with tap handler for context popover
             Button {
-                showContextPopover.toggle()
+                contextPopoverAnchor = contextPopoverAnchor == .wide ? nil : .wide
             } label: {
                 HStack(spacing: Design.Spacing.xs) {
                     if let model = displayedModelName {
@@ -1199,10 +1223,6 @@ struct ChatScreen: View {
             Capsule().stroke(Design.Colors.border, lineWidth: 1)
         )
         .fixedSize(horizontal: true, vertical: false)
-        .popover(isPresented: $showContextPopover) {
-            contextPopoverContent
-                .presentationCompactAdaptation(.popover)
-        }
     }
 
     private func chipModelText(_ model: String) -> some View {
@@ -1330,10 +1350,20 @@ struct ChatScreen: View {
             Divider()
 
             Button {
-                showContextPopover = false
-                // Let the popover finish dismissing before presenting the sheet
-                Task {
-                    try? await Task.sleep(for: .milliseconds(350))
+                // Build 275: close BOTH popovers (only one can be open, but the
+                // flag is not the presenter's identity) and present the sheet on
+                // the next runloop turn.
+                //
+                // There used to be a 350 ms sleep here to "let the popover finish
+                // dismissing". That is a race, not a fix: presenting while a
+                // presentation is still in flight is silently dropped by UIKit,
+                // and the sleep only made it unlikely. Rotation rebuilt the view
+                // and re-attempted, which is why rotating appeared to work. A
+                // runloop hop after the state change lets SwiftUI commit the
+                // dismissal first, with no arbitrary delay.
+                contextPopoverAnchor = nil
+                Task { @MainActor in
+                    await Task.yield()
                     heraldHubInitialTab = .models
                     activeChatSheet = .modelPicker
                 }
