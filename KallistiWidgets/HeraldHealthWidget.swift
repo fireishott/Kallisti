@@ -3,7 +3,7 @@ import WidgetKit
 
 /// Health metrics grid — steps, calories, sleep, heart rate.
 struct KallistiHealthWidget: Widget {
-    let kind = "HeraldHealth"
+    let kind = "KallistiHealth"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: KallistiTimelineProvider()) { entry in
@@ -61,7 +61,7 @@ private struct KallistiHealthView: View {
                 )
             }
         }
-        .widgetURL(URL(string: "herald://health"))
+        .widgetURL(URL(string: "kallisti://health"))
     }
 
     private func metricCard(icon: String, label: String, value: String) -> some View {

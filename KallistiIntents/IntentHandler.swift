@@ -16,7 +16,7 @@ class IntentHandler: INExtension, INSendMessageIntentHandling, INSearchForMessag
             let recipient = INPerson(
                 personHandle: INPersonHandle(value: "herald", type: .unknown),
                 nameComponents: nil,
-                displayName: "Herald",
+                displayName: "Kallisti",
                 image: nil,
                 contactIdentifier: nil,
                 customIdentifier: conversationId
@@ -26,7 +26,7 @@ class IntentHandler: INExtension, INSendMessageIntentHandling, INSearchForMessag
             let herald = INPerson(
                 personHandle: INPersonHandle(value: "herald", type: .unknown),
                 nameComponents: nil,
-                displayName: "Herald",
+                displayName: "Kallisti",
                 image: nil,
                 contactIdentifier: nil,
                 customIdentifier: nil
@@ -79,7 +79,7 @@ class IntentHandler: INExtension, INSendMessageIntentHandling, INSearchForMessag
                         sender: INPerson(
                             personHandle: INPersonHandle(value: "herald", type: .unknown),
                             nameComponents: nil,
-                            displayName: "Herald",
+                            displayName: "Kallisti",
                             image: nil,
                             contactIdentifier: nil,
                             customIdentifier: nil

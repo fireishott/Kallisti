@@ -2083,6 +2083,29 @@ final class AppContainer {
             data.lastMessageSender = msg.sender.rawValue
             data.lastMessageAt = msg.timestamp
         }
+
+        // Build 273: the fields that make the widget proactive rather than a
+        // decoration. Everything here is already in memory, so publishing it
+        // costs nothing and the widget can answer "is anything waiting?" without
+        // launching the app.
+        data.turnInFlight = chatStore.isStreaming
+        data.pendingClarifyCount = chatStore.pendingClarify == nil ? 0 : 1
+        data.unreadCount = max(0, chatStore.pendingNewMessageCount)
+        data.inboxActionableCount = inboxStore.items.filter { $0.status == .pending }.count
+        data.voiceSessionActive = talkStore.isSessionActive
+
+        // The next automation that will actually fire. Cron jobs are not sorted,
+        // so take the earliest enabled one still in the future.
+        let upcoming = cronStore.jobs
+            .filter { $0.enabled }
+            .compactMap { job -> (String, Date)? in
+                guard let at = job.nextRun, at > .now else { return nil }
+                return (job.name, at)
+            }
+            .min { $0.1 < $1.1 }
+        data.nextScheduledTitle = upcoming?.0
+        data.nextScheduledAt = upcoming?.1
+
         SharedWidgetDataStore.write(data)
     }
 

@@ -167,6 +167,14 @@ targets:
           - arm64
         NSUserActivityTypes:
           - net.fihonline.kallisti.viewNote
+        # Build 273: the widgets deep-linked to `herald://` while the app's own
+        # handler only accepted `kallisti://`, and no scheme was registered at
+        # all - so tapping any widget did nothing. Declared here and in Info.plist.
+        CFBundleURLTypes:
+          - CFBundleURLName: net.fihonline.kallisti
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - kallisti
         # Build 271: multiple scenes is OFF and the application scene role is
         # declared explicitly.
         #
