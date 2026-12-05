@@ -11,7 +11,7 @@ enum StreamingPhase: Sendable {
     case streaming          // Receiving text/reasoning/tool deltas
     case reconnecting       // Transport dropped — cursor-based resume in progress
     case stalled            // Watchdog is about to fire — showing "Waiting…"
-    case restarting         // Build 33: a Hermes gateway restart is in flight
+    case restarting         // Build 33: a daemon restart is in flight
 }
 
 /// Build 128.76: a clarify question the agent parked the turn on, waiting
@@ -480,7 +480,7 @@ final class ChatStore {
         let wall = Date.now.timeIntervalSince(streamingProgressAt)
         guard let bg = streamBackgroundedAt else { return wall }
         // Don't pause watchdog when no tokens received yet (waitingForKallisti).
-        if sendPhase == .waitingForHermes { return wall }
+        if sendPhase == .waitingForDaemon { return wall }
         let suspended = Date.now.timeIntervalSince(bg)
         return max(0, wall - suspended)
     }
@@ -2335,7 +2335,7 @@ final class ChatStore {
             }
 
             let elapsed = Duration.seconds(self.foregroundElapsedSinceLastProgress)
-            let stallTimeout = self.sendPhase == .waitingForHermes ? Self.thinkingOnlyTimeout : Self.watchdogTimeout
+            let stallTimeout = self.sendPhase == .waitingForDaemon ? Self.thinkingOnlyTimeout : Self.watchdogTimeout
 
             // Build 55: while a tool is in flight, the no-progress stall
             // watchdog is DISABLED. Long tool calls (image gen via Nano
@@ -2491,7 +2491,7 @@ final class ChatStore {
             self.appendLog(level: .info, "Message accepted — job \(jobID.uuidString.prefix(8))")
             acceptedJobID = jobID
             self.streamingPhase = .waitingForJob
-            self.sendPhase = .waitingForHermes
+            self.sendPhase = .waitingForDaemon
             // Build 64: surface a human lastActivity label for
             // the banner. "model loading" is the natural value
             // here because the relay has just accepted the job
@@ -3355,7 +3355,7 @@ final class ChatStore {
             // sent its first token sat in waitingForKallisti for the full
             // 300s no-progress window instead of the 60s thinking-only
             // budget.
-            let stallTimeout: Duration = self.sendPhase == .waitingForHermes
+            let stallTimeout: Duration = self.sendPhase == .waitingForDaemon
                 ? Self.thinkingOnlyTimeout
                 : Self.watchdogTimeout
             // Build 55: same tool-in-flight exemption as the continuous

@@ -7,7 +7,7 @@ enum ConnectionStatus: String, Codable, Hashable, Sendable {
     case reconnecting      // Was connected, now re-establishing
     case degraded          // Connected but some services unavailable
     case error             // Legacy: connection error (maps to disconnected)
-    case restarting        // Build 33: Hermes gateway restart in progress
+    case restarting        // Build 33: daemon restart in progress
 
     var displayLabel: String {
         switch self {

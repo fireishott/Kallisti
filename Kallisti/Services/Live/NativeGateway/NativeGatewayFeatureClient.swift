@@ -697,7 +697,7 @@ struct NativeGatewayFeatureClient {
             let decoded = try JSONDecoder().decode(ConfigGetResponse.self, from: data)
             guard let content = decoded.data?.content else { return nil }
             return ConfigDocument(
-                path: decoded.data?.path ?? "~/.hermes/config.yaml",
+                path: decoded.data?.path ?? "daemon config",
                 content: content,
                 size: decoded.data?.size ?? content.utf8.count
             )

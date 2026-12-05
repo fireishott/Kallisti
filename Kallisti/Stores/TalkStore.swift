@@ -37,7 +37,7 @@ final class TalkStore {
     var microphoneLevel: Float = 0
 
     /// Kallisti-native coordinator. Set via `attachKallistiCoordinator()` when available.
-    @ObservationIgnored var hermesCoordinator: HermesTalkCoordinator?
+    @ObservationIgnored var daemonCoordinator: DaemonTalkCoordinator?
 
     /// Cached API key holder for Keychain access. Set by AppContainer.
     @ObservationIgnored var apiKeyHolder: APIKeyHolder?
@@ -77,10 +77,10 @@ final class TalkStore {
     }
 
     /// Attach a Kallisti-native coordinator for push-to-talk mode.
-    func attachHermesCoordinator(_ coordinator: HermesTalkCoordinator) {
-        hermesCoordinator = coordinator
+    func attachDaemonCoordinator(_ coordinator: DaemonTalkCoordinator) {
+        daemonCoordinator = coordinator
         coordinator.onStateChange = { [weak self] state in
-            self?.applyHermesState(state)
+            self?.applyDaemonState(state)
         }
         coordinator.onTranscript = { [weak self] item in
             guard let self else { return }
@@ -100,14 +100,14 @@ final class TalkStore {
 
     /// Push-to-talk: start recording (user presses mic button).
     func startListening() {
-        guard let coordinator = hermesCoordinator else {
+        guard let coordinator = daemonCoordinator else {
             statusMessage = "Talk coordinator not available"
             return
         }
         // Don't start if the coordinator is in a transitional state;
         // the guard in coordinator.startListening() would silently return,
         // leaving isSessionActive = true with no actual recording.
-        let blockedStates: Set<HermesTalkCoordinator.State> = [
+        let blockedStates: Set<DaemonTalkCoordinator.State> = [
             .preparing, .listening, .endpointing, .transcribing,
             .thinking, .synthesizing, .speaking, .ending
         ]
@@ -130,12 +130,12 @@ final class TalkStore {
 
     /// Push-to-talk: stop recording and process (user releases mic button).
     func stopListeningAndProcess() async {
-        guard let coordinator = hermesCoordinator else { return }
+        guard let coordinator = daemonCoordinator else { return }
         await coordinator.stopListeningAndProcess()
     }
 
     /// Map KallistiTalkCoordinator.State to VoiceState.
-    private func applyHermesState(_ state: HermesTalkCoordinator.State) {
+    private func applyDaemonState(_ state: DaemonTalkCoordinator.State) {
         switch state {
         case .idle:
             voiceState = .idle
@@ -201,11 +201,11 @@ final class TalkStore {
         }
 
         onSessionStateChanged?()
-        autoSpeakLatestHermesResponse()
+        autoSpeakLatestDaemonResponse()
     }
 
     func refreshReadiness() async {
-        guard hermesCoordinator != nil else {
+        guard daemonCoordinator != nil else {
             canStartSession = false
             blockedReason = "Talk coordinator not available"
             return
@@ -248,7 +248,7 @@ final class TalkStore {
     }
 
     func startSession() async {
-        guard let coordinator = hermesCoordinator else {
+        guard let coordinator = daemonCoordinator else {
             blockedReason = "Talk coordinator not available"
             statusMessage = "Not ready"
             canStartSession = false
@@ -295,7 +295,7 @@ final class TalkStore {
     }
 
     func endSession() async {
-        guard let coordinator = hermesCoordinator else { return }
+        guard let coordinator = daemonCoordinator else { return }
         let turnCount = transcriptItems.filter { !$0.isPartial }.count
         liveActivity.endActivity()
         coordinator.endSession()
@@ -316,15 +316,15 @@ final class TalkStore {
         // Build 30: mute must actually stop captured speech from reaching
         // VAD/ASR, not just flip a boolean that the UI reads.
         if isMuted {
-            hermesCoordinator?.stopCapture()
+            daemonCoordinator?.stopCapture()
         } else {
-            hermesCoordinator?.resumeCapture()
+            daemonCoordinator?.resumeCapture()
         }
     }
 
     /// Manually interrupt assistant speech (e.g., from a stop button).
     func interruptAssistant() {
-        hermesCoordinator?.interrupt()
+        daemonCoordinator?.interrupt()
     }
 
     /// Send an image during an active voice session.
@@ -387,7 +387,7 @@ final class TalkStore {
         stopDurationTimer()
     }
 
-    private func autoSpeakLatestHermesResponse() {
+    private func autoSpeakLatestDaemonResponse() {
         guard let settings = ttsSettingsProvider?(), settings.enabled, settings.autoSpeak else { return }
         guard let ttsService else { return }
         guard let latestHerald = transcriptItems.last(where: { $0.speaker == .herald && !$0.isPartial }) else { return }

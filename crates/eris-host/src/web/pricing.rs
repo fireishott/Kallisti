@@ -207,7 +207,10 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn table(entries: &[(&str, Option<f64>, Option<f64>, Option<f64>)]) -> BTreeMap<String, Price> {
+    /// (name, input, output, cache) for one row.
+    type Row<'a> = (&'a str, Option<f64>, Option<f64>, Option<f64>);
+
+    fn table(entries: &[Row<'_>]) -> BTreeMap<String, Price> {
         entries
             .iter()
             .map(|(name, input, output, cache)| {

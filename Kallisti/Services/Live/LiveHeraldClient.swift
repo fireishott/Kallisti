@@ -697,7 +697,6 @@ final class LiveHeraldClient: HeraldClientProtocol {
             let conversationId: String?
             let sessionId: String?
             let created: Bool?
-            let hermesSessionState: String?
         }
         do {
             struct EnsureBody: Encodable {

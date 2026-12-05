@@ -4181,11 +4181,11 @@ mod tests {
         let running: i64 = store
             .db()
             .with_conn(|conn| {
-                Ok(conn.query_row(
+                conn.query_row(
                     "SELECT COUNT(*) FROM jobs WHERE status = 'running' AND id = ?1",
                     params![job],
                     |row| row.get(0),
-                )?)
+                )
             })
             .expect("count");
         assert_eq!(running, 1, "a running row is busy whatever its lease says");

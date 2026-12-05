@@ -889,8 +889,8 @@ final class NativeKallistiClient: HeraldClientProtocol {
         struct Envelope: Decodable {
             struct DataBox: Decodable {
                 struct ComponentsBox: Decodable {
-                    let hermesAgent: DaemonUpdateInfo?
-                    enum CodingKeys: String, CodingKey { case hermesAgent = "hermes-agent" }
+                    let daemonAgent: DaemonUpdateInfo?
+                    enum CodingKeys: String, CodingKey { case daemonAgent = "hermes-agent" }
                 }
                 let components: ComponentsBox?
             }
@@ -903,7 +903,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
         ) else { return nil }
         do {
             let envelope = try JSONDecoder().decode(Envelope.self, from: payload)
-            return envelope.data?.components?.hermesAgent
+            return envelope.data?.components?.daemonAgent
         } catch {
             Self.logger.warning("updateCheck: decode failed: \(error.localizedDescription)")
             return nil
@@ -2394,9 +2394,9 @@ final class NativeKallistiClient: HeraldClientProtocol {
         var relative: String
         if trimmed.hasPrefix("~/") {
             let rest = String(trimmed.dropFirst(2))
-            relative = Self._stripHermesPrefix(rest) ?? rest
+            relative = Self.stripDaemonPrefix(rest) ?? rest
         } else if trimmed.hasPrefix("/") {
-            relative = Self._stripHermesPrefix(trimmed) ?? trimmed
+            relative = Self.stripDaemonPrefix(trimmed) ?? trimmed
         } else {
             relative = trimmed
         }
@@ -2420,7 +2420,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
     }
 
     /// Strip the hermes home directory prefix from an absolute path.
-    private nonisolated static func _stripHermesPrefix(_ path: String) -> String? {
+    private nonisolated static func stripDaemonPrefix(_ path: String) -> String? {
         let patterns = ["/.hermes/", "/hermes/", "/.hermes-mobile/"]
         for prefix in patterns {
             if let range = path.range(of: prefix) {

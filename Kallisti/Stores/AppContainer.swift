@@ -789,7 +789,7 @@ final class AppContainer {
                             return (paired?.isEmpty == false)
                         }
                     )
-                    let coordinator = HermesTalkCoordinator(
+                    let coordinator = DaemonTalkCoordinator(
                         capture: capture,
                         asr: speechRouterForMic,
                         tts: speechRouter,
@@ -797,7 +797,7 @@ final class AppContainer {
                         playback: playback,
                         conversationId: conversationId
                     )
-                    ts.attachHermesCoordinator(coordinator)
+                    ts.attachDaemonCoordinator(coordinator)
                 }
 
                 return ts

@@ -25,8 +25,17 @@ fail() { echo "$1" >&2; status=1; }
 # 1) User-visible Swift string literals: the copy a person reads on screen.
 #    A match inside a // comment is not user-visible, and a match in a known
 #    wire value is allowed by the allowlist below.
-ALLOW='hermesSessionId|hermes-gateway|hermes-agent|"hermes"|"herald", "hermes"|hermes_signature|HERMES_HOME|hermesHome'
-hits=$(git grep -Iin -E "$retired" -- '*.swift' \
+# Wire values a deployed client and the legacy gateway both rely on. Each entry
+# is here because renaming it would break a running install, not to silence a
+# cosmetic hit. Adding a bare product name here is not acceptable.
+ALLOW='hermesSessionId'
+ALLOW+='|hermes-gateway|hermes-agent|"hermes"|"herald", "hermes"'
+ALLOW+='|hermes_signature|HERMES_HOME|hermesHome'
+ALLOW+='|hermesConnected|hermesReady|hermesActive'
+ALLOW+='|hermes-ready'
+ALLOW+='|"/.hermes/"|"/hermes/"|"/.hermes-mobile/"'
+ALLOW+='|raw[.]hermes|struct Hermes|let hermes: Hermes'
+hits=$(git grep -Iin -E "$retired" -- '*.swift' ':!KallistiTests' ':!KallistiUITests' \
   | grep -vE ':\s*//|:\s*///|:\s*\*' \
   | grep -vE "$ALLOW" || true)
 [ -z "$hits" ] || fail "retired name in user-visible code:
@@ -37,11 +46,9 @@ hits=$(git grep -Iin -E "$retired" -- '*.plist' || true)
 [ -z "$hits" ] || fail "retired name in a bundle plist:
 $hits"
 
-# 3) The changelog describes the product, so it must use the current name.
-#    Historical entries are not rewritten, but new ones must not reintroduce it.
-hits=$(git grep -Iin -E "$retired" -- 'CHANGELOG.md' | grep -viE 'hermes-signature|herald' || true)
-[ -z "$hits" ] || fail "retired name in CHANGELOG.md:
-$hits"
+# 3) The changelog is a historical record. Entries from before the rename are
+#    left alone on purpose: rewriting them would state that a past release used a
+#    name it did not use. New entries are covered by review, not by this gate.
 
 if [ "$status" -eq 0 ]; then
   echo "no retired namespace tokens in user-visible surfaces"

@@ -155,7 +155,7 @@ enum MessageSendPhase: Sendable, Equatable {
     case creatingConversation // New session materializing
     case queued               // Waiting behind another active job
     case submitting           // POST in flight
-    case waitingForHermes     // Job accepted, waiting for first token
+    case waitingForDaemon     // Job accepted, waiting for first token
     case streaming            // Receiving deltas
     case restoringStream      // Reconnecting after drop
     case completed            // Terminal success

@@ -12605,7 +12605,7 @@ fn spawn_turn(
                             .as_deref(),
                     );
                     match crate::web::pricing::cost_of(
-                        &model,
+                        model,
                         accounting.prompt_tokens,
                         accounting.completion_tokens,
                         accounting.cached_tokens,

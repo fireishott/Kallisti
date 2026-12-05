@@ -2,7 +2,7 @@ import AVFoundation
 import os
 
 @MainActor
-final class HermesTalkCoordinator {
+final class DaemonTalkCoordinator {
     private let logger = Logger(subsystem: "net.fihonline.kallisti", category: "TalkCoordinator")
 
     enum State: Sendable, Equatable, Hashable {

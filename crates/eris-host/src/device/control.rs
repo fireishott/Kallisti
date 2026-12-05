@@ -3272,18 +3272,15 @@ mod tests {
             serde_json::Value::Null,
             "dsh has no OAuth"
         );
-        for index in 1..tools.len() {
-            let id = tools[index]["id"].as_str().expect("a tool id");
+        for tool in tools.iter().skip(1) {
+            let id = tool["id"].as_str().expect("a tool id");
+            assert_eq!(tool["auth"]["kind"], "oauth", "{id} signs in with OAuth");
             assert_eq!(
-                tools[index]["auth"]["kind"], "oauth",
-                "{id} signs in with OAuth"
-            );
-            assert_eq!(
-                tools[index]["auth"]["verified"], false,
+                tool["auth"]["verified"], false,
                 "{id} has no credential here"
             );
-            assert_eq!(tools[index]["auth"]["account"], serde_json::Value::Null);
-            assert_eq!(tools[index]["auth"]["source"], "none");
+            assert_eq!(tool["auth"]["account"], serde_json::Value::Null);
+            assert_eq!(tool["auth"]["source"], "none");
         }
 
         let (status, body) = send(&fx.service, "GET", "/v1/harness/tools", "", "").await;

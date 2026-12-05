@@ -1459,10 +1459,10 @@ impl HarnessLogin for CodexLogin {
             match rx.recv_timeout(std::time::Duration::from_millis(250)) {
                 Ok(chunk) => {
                     seen.push_str(&chunk);
-                    if url.is_none() {
-                        if let Some(found) = finished_field(&seen, "https://") {
-                            url = Some(found);
-                        }
+                    if url.is_none()
+                        && let Some(found) = finished_field(&seen, "https://")
+                    {
+                        url = Some(found);
                     }
                     if code.is_none() {
                         code = device_code_in(&seen);
@@ -1653,29 +1653,24 @@ impl HarnessLogin for AntigravityLogin {
         // An expired credential with a refresh token reads as signed in above, which
         // is right for whether a RUN would work - but a screen asking "are you signed
         // in" deserves to know the token itself is old.
-        if auth.verified {
-            if let Some(home) = env.home.as_ref() {
-                if let Ok(text) =
-                    std::fs::read_to_string(home.join(".gemini").join("oauth_creds.json"))
-                {
-                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                        let expiry = value
-                            .get("expiry_date")
-                            .and_then(serde_json::Value::as_i64)
-                            .unwrap_or(0);
-                        if expiry > 0 && expiry < now_ms() {
-                            auth.verified = true;
-                            return LoginStatus {
-                                signed_in: true,
-                                account: auth.account,
-                                detail: Some(
-                                    "the stored token has expired; the next run refreshes it"
-                                        .to_owned(),
-                                ),
-                            };
-                        }
-                    }
-                }
+        if auth.verified
+            && let Some(home) = env.home.as_ref()
+            && let Ok(text) = std::fs::read_to_string(home.join(".gemini").join("oauth_creds.json"))
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+        {
+            let expiry = value
+                .get("expiry_date")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            if expiry > 0 && expiry < now_ms() {
+                auth.verified = true;
+                return LoginStatus {
+                    signed_in: true,
+                    account: auth.account,
+                    detail: Some(
+                        "the stored token has expired; the next run refreshes it".to_owned(),
+                    ),
+                };
             }
         }
         LoginStatus {
@@ -1860,7 +1855,7 @@ fn codex_auth(env: &Env) -> Auth {
     let signed_out = said.contains("not logged in") || said.contains("logged out");
     let account = text.lines().find_map(|line| {
         let line = line.trim();
-        line.split_once(|c: char| c == ':' || c == '(')
+        line.split_once([':', '('])
             .filter(|(_, rest)| rest.contains('@'))
             .map(|(_, rest)| {
                 rest.trim_matches(|c: char| c == ')' || c == ',' || c.is_whitespace())
@@ -3816,7 +3811,6 @@ exit 0
         );
     }
     /// The pty stream is full of escapes; what matters has to survive them.
-    #[test]
     /// The code is a pair, not a token. The CLI splits the pasted text on `#`
     /// and exchanges the two halves; cutting the state off here is what made
     /// every sign-in from the phone answer a 400 and read as a refused code.
@@ -3874,6 +3868,7 @@ exit 0
         assert_eq!(query_value("no-params", "state"), None);
     }
 
+    #[test]
     fn a_sign_in_url_is_lifted_out_of_a_terminal_stream() {
         let line = "\u{1b}]8;id=7e4i2;https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a&state=abc\u{7}https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a&state=abc\u{1b}]8;;\u{7}";
         let found = first_field_with(line, "https://").expect("a url");
