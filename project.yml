@@ -89,6 +89,10 @@ targets:
           - "**/.DS_Store"
           # Editor backups that regeneration must never pick up as sources.
           - "**/*.bak*"
+      # Build 273: the shared snapshot has ONE definition, compiled into both
+      # targets. It used to be two hand-maintained copies that had already
+      # drifted, and JSON decoding hid the mismatch.
+      - path: KallistiWidgets/Models/HeraldWidgetData.swift
       - path: KallistiWidgets/KallistiAppState.swift
       - path: KallistiWidgets/GatewayState.swift
       - path: KallistiWidgets/KallistiActivityAttributes.swift

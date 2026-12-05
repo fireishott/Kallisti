@@ -1,22 +1,17 @@
 import Foundation
 
-/// Snapshot of app state shared between the main app and widget extension
-/// via App Group UserDefaults. Updated by the main app whenever state changes;
-/// read by widget timeline providers to render Home Screen and CarPlay widgets.
-struct HeraldWidgetData: Codable, Sendable {
-    var hostName: String?
-    var hostOnline: Bool = false
-    var lastMessagePreview: String?
-    var lastMessageSender: String?   // "assistant", "user", "system"
-    var lastMessageAt: Date?
-    var voiceSessionActive: Bool = false
-    var steps: Int?
-    var activeCalories: Int?
-    var sleepHours: Double?
-    var heartRate: Int?
-    var updatedAt: Date = .now
-    /// Relay base URL for the Intents Extension to communicate with the relay.
-    var relayBaseURL: String?
-
-    static let empty = HeraldWidgetData()
-}
+/// The app and the widget extension must agree on the shape of the shared
+/// snapshot byte for byte, because they decode it from the same App Group key
+/// and ship as separate binaries.
+///
+/// Build 273: they did not. `Kallisti/Models/HeraldWidgetData.swift` and
+/// `KallistiWidgets/Models/HeraldWidgetData.swift` were two hand-maintained
+/// copies of one struct, and they had already drifted - the app's copy was
+/// missing every field the widget needed to be useful. Nothing failed loudly
+/// because JSON decoding drops unknown keys, so the widget silently rendered
+/// stale defaults.
+///
+/// The widget's copy is the single definition, compiled into both targets. This
+/// name is kept as an alias purely so existing call sites keep reading
+/// naturally.
+typealias HeraldWidgetData = KallistiWidgetData

@@ -369,7 +369,6 @@
 		B119C2FF423265FCDD674C74 /* SkillDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C9B6F25AB46F2B276F2783 /* SkillDetailView.swift */; };
 		B129D20A4C9D5C190E997D26 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = F517B532AFF591556E868831 /* README.md */; };
 		B21C91A4C8C0067D18B423D3 /* StreamContractV2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B102DA0DC173E26E57EEE99 /* StreamContractV2Tests.swift */; };
-		B298CEC56D06D9441C70E625 /* HeraldWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFF8B833B8CAEEBD757C3FE /* HeraldWidgetData.swift */; };
 		B2CA0C138D31198C23B0E2E3 /* MockNotesRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D49653381961985DD01172A /* MockNotesRepository.swift */; };
 		B3880CBA4A759D39391C18F2 /* HeraldWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EF6DA4F39A811E2D63E1FDF /* HeraldWidgetBundle.swift */; };
 		B3D10411D8919233F064CDA4 /* PendingAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F65F2ACA11E606A8AFA5CD /* PendingAttachment.swift */; };
@@ -939,7 +938,6 @@
 		8C89140CD4E8ADC320523809 /* B18TerminalStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = B18TerminalStateTests.swift; sourceTree = "<group>"; };
 		8CDFBA66D089D825223C7AC3 /* KallistiNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KallistiNotificationService.entitlements; sourceTree = "<group>"; };
 		8CE3D2D58CA36FFC6545B55A /* LiveMediaService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMediaService.swift; sourceTree = "<group>"; };
-		8CFF8B833B8CAEEBD757C3FE /* HeraldWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeraldWidgetData.swift; sourceTree = "<group>"; };
 		8D99E044165CDC59EF9FE077 /* KallistiWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KallistiWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8DB0576D6A29D36157811583 /* DaemonTTSService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaemonTTSService.swift; sourceTree = "<group>"; };
 		8DBEF47F3EE0138FED89D87B /* InboxItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxItem.swift; sourceTree = "<group>"; };
@@ -1744,7 +1742,6 @@
 				12C94D9D2E9D322C00038CB9 /* HeraldArtifact.swift */,
 				6F671B2C2EC2405FB33580BF /* HeraldHostStatus.swift */,
 				9999B98B4D894DB09BD04989 /* HeraldNote.swift */,
-				8CFF8B833B8CAEEBD757C3FE /* HeraldWidgetData.swift */,
 				514F5EEB1E7AEEBA56F434B5 /* HostEnrollmentCode.swift */,
 				27C30486C6275C3D50B18BAD /* InboxActionDescriptor.swift */,
 				DA8338A2E7AFA6AAA996C855 /* InboxActionResult.swift */,
@@ -2925,7 +2922,6 @@
 				225E59D279665A57D1FE0BC1 /* HeraldHostStore.swift in Sources */,
 				4394CC688B843228E0C33884 /* HeraldNote.swift in Sources */,
 				8A8A4860EB6528B09950E7D9 /* HeraldSelectorSheet.swift in Sources */,
-				B298CEC56D06D9441C70E625 /* HeraldWidgetData.swift in Sources */,
 				C3F2ECF8BBDF8E81B97C4A81 /* HermesTalkCoordinator.swift in Sources */,
 				34B58015DB44B9D2FF401015 /* HostEnrollmentCode.swift in Sources */,
 				28A362BA9E9E49CC366EF670 /* HostStatusStreamService.swift in Sources */,
