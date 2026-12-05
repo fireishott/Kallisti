@@ -153,8 +153,11 @@ struct RestartErrorDetail: Codable, Sendable {
 struct GatewayHealth: Codable, Sendable {
     let relayConnected: Bool?
     let connectorConnected: Bool?
-    let hermesConnected: Bool?
-    let hermesReady: Bool?
+    // Build 274: renamed, with the decoded keys pinned. Plain JSONDecoder()
+    // uses exact keys, so renaming the property without this would silently
+    // stop decoding the legacy gateway's health fields.
+    let daemonConnected: Bool?
+    let daemonReady: Bool?
     let dashboardAvailable: Bool?
     let modelCatalogAvailable: Bool?
     let sessionRoundtripOk: Bool?
@@ -164,6 +167,15 @@ struct GatewayHealth: Codable, Sendable {
     let execMainStartTimestamp: String?
     let connectorVersion: String?
     let uptimeSeconds: Int?
+    enum CodingKeys: String, CodingKey {
+        case relayConnected, connectorConnected, dashboardAvailable
+        case modelCatalogAvailable, sessionRoundtripOk
+        case profile, unit, mainPid, execMainStartTimestamp
+        case connectorVersion, uptimeSeconds
+        // The legacy gateway's own field names, preserved on the wire.
+        case daemonConnected = "hermesConnected"
+        case daemonReady = "hermesReady"
+    }
 }
 
 /// Request body for `POST /gw/restart` in the Build 33 flow. The connector
@@ -434,7 +446,7 @@ final class GatewayControlService {
     private func healthReportsReady() async throws -> Bool {
         do {
             let health = try await fetchHealth()
-            return health.hermesReady == true
+            return health.daemonReady == true
         } catch let RelayAPIClient.ClientError.serverError(_, _, _, status) where status == 404 {
             throw GatewayControlError.verificationUnavailable(
                 message: "The restart was accepted, but the daemon cannot report restart status. Check its logs."

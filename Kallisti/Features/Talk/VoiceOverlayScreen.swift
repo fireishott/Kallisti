@@ -17,7 +17,7 @@ struct VoiceOverlayScreen: View {
             VStack(spacing: 0) {
                 // Top bar
                 HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.xs) {
-                    Text("HERMES")
+                    Text("KALLISTI")
                         .font(Design.Typography.headline)
                         .tracking(1.0)
                         .foregroundStyle(Design.Colors.foreground)

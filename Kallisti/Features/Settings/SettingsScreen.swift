@@ -182,7 +182,7 @@ struct SettingsScreen: View {
         ) { preflight in
             Button("Cancel", role: .cancel) { cancelDaemonRestart() }
             Button("Restart Agent", role: .destructive) {
-                Task { await confirmHermesRestart(preflight: preflight) }
+                Task { await confirmDaemonRestart(preflight: preflight) }
             }
         } message: { preflight in
             VStack(alignment: .leading, spacing: 4) {
@@ -358,7 +358,7 @@ struct SettingsScreen: View {
     @State private var confirmInstall = false
     @State private var isUpdatingAgent = false
     // Build 69 (r7): structured update info + changelog window state.
-    @State private var updateInfo: NativeKallistiClient.HermesUpdateInfo?
+    @State private var updateInfo: NativeKallistiClient.DaemonUpdateInfo?
     @State private var isChangelogPresented = false
     @State private var skippedVersion: String?
     // Build 128.49: live update progress streamed from the connector while
@@ -1248,7 +1248,7 @@ struct SettingsScreen: View {
 
     private var daemonRestartRow: some View {
         Button {
-            Task { await beginHermesRestart() }
+            Task { await beginDaemonRestart() }
         } label: {
             HStack(spacing: Design.Spacing.sm) {
                 restartRowIcon
@@ -1432,7 +1432,7 @@ struct SettingsScreen: View {
 
             if detail?.retryable != false {
                 Button("Try Again") {
-                    Task { await beginHermesRestart() }
+                    Task { await beginDaemonRestart() }
                 }
                 .font(Design.Typography.caption.weight(.semibold))
             }
@@ -1442,7 +1442,7 @@ struct SettingsScreen: View {
     }
 
     /// Step 1: fetch preflight, then present the confirmation dialog.
-    private func beginHermesRestart() async {
+    private func beginDaemonRestart() async {
         stalePreflightNotice = nil
         restartState = .loadingPreflight
 
@@ -1507,7 +1507,7 @@ struct SettingsScreen: View {
 
     /// Step 2 (destructive alert button): submit the idempotent restart, then
     /// suspend the chat and poll until terminal.
-    private func confirmHermesRestart(preflight: RestartPreflight) async {
+    private func confirmDaemonRestart(preflight: RestartPreflight) async {
         // Move off .awaitingConfirmation immediately so the alert's automatic
         // dismiss cannot be misread as a user cancel (the binding reset below
         // only fires while still in the confirmation state).
@@ -1523,7 +1523,7 @@ struct SettingsScreen: View {
             // re-confirmation instead of restarting blind. The notice is set
             // AFTER beginKallistiRestart (which clears it) so the new
             // confirmation dialog carries it.
-            await beginHermesRestart()
+            await beginDaemonRestart()
             stalePreflightNotice = "The gateway state changed since you confirmed. Review and confirm again."
             return
         } catch {
@@ -3852,7 +3852,7 @@ struct SettingsScreen: View {
 /// Modal changelog window shown from the Software Update row. Lists what
 /// changed in the pending Kallisti Agent update and offers Update Now / Skip.
 private struct UpdateChangelogSheet: View {
-    let info: NativeKallistiClient.HermesUpdateInfo
+    let info: NativeKallistiClient.DaemonUpdateInfo
     @Binding var isUpdating: Bool
     // Build 128.49: live update output streamed from the connector.
     let progressLines: [String]

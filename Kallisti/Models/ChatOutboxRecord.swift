@@ -151,7 +151,7 @@ struct ChatOutboxManifest: Codable, Sendable {
 enum MessageSendPhase: Sendable, Equatable {
     case idle
     case preparing            // Validating, staging attachments
-    case checkingHermes       // ensureConversation in flight
+    case checkingDaemon       // ensureConversation in flight
     case creatingConversation // New session materializing
     case queued               // Waiting behind another active job
     case submitting           // POST in flight
