@@ -1,6 +1,6 @@
 import Foundation
 
-/// Maps raw tool invocations from the Hermes event stream to lock-screen-safe labels.
+/// Maps raw tool invocations from the daemon event stream to lock-screen-safe labels.
 /// Raw values can be full shell command lines; nothing path-like or argument-like may render.
 enum ToolNameSanitizer {
     static func displayLabel(for raw: String) -> String {

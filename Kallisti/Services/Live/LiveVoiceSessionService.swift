@@ -7,7 +7,7 @@ import os
 #endif
 
 /// Legacy WebRTC-based voice session using OpenAI Realtime API.
-/// Superseded by Hermes-native Talk via `HermesTalkCoordinator`.
+/// Superseded by Kallisti-native Talk via `KallistiTalkCoordinator`.
 /// Retained for one release behind `USE_LEGACY_REALTIME_TALK` compatibility flag.
 @available(*, deprecated, message: "Use native Talk instead.")
 @MainActor

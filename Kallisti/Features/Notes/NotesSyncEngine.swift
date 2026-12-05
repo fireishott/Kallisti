@@ -242,7 +242,7 @@ final class NotesSyncEngine {
         // Build the session title from the note's current title.
         let sessionTitle = note.title.isEmpty ? "Untitled Note" : note.title
 
-        // The sync turn carries an explicit instruction so Hermes knows this
+        // The sync turn carries an explicit instruction so Kallisti knows this
         // is an automatic background note sync from the Kallisti app, NOT a
         // chat message. The inline handwriting drawing is the AUTHORITATIVE
         // source of truth for the note's content - the agent's vision-capable

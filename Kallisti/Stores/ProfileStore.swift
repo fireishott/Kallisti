@@ -1,6 +1,6 @@
 import Foundation
 
-/// Loads the profile catalog from the connected Hermes host via the relay.
+/// Loads the profile catalog from the connected daemon host via the relay.
 ///
 /// Profile listing comes from `GET /v1/profiles`. Active-profile switching
 /// uses `POST /v1/profile` to set the profile on the host, then reloads the
@@ -192,7 +192,7 @@ final class ProfileStore {
     ///
     /// Primary path: ``POST /v1/profile`` - the relay forwards to the
     /// connector's ``profile.set`` RPC, which writes config.yaml and
-    /// restarts the Hermes gateway so the new profile takes effect.
+    /// restarts the Kallisti daemon so the new profile takes effect.
     ///
     /// Fallback: ``POST /gw/profile/switch`` - gateway control plane,
     /// used when the connector RPC path is unavailable.

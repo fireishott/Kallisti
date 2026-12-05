@@ -10,7 +10,7 @@ import Darwin
 /// Implemented on plain BSD sockets rather than Network.framework: every
 /// `NWListener` variant tried (requiredLocalEndpoint with `.any` or a
 /// concrete port, and the plain `NWListener(using:on:)` initializer) fails
-/// with NWError 22 / EINVAL, which is what produced the "Hermes sign-in
+/// with NWError 22 / EINVAL, which is what produced the "Kallisti sign-in
 /// failed ... Invalid argument" the user hit. Verified empirically against
 /// a POSIX-bind control that succeeded in the same process, so this is an
 /// NWListener problem, not a sandbox or permissions one. Sockets are also

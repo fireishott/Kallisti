@@ -103,7 +103,7 @@ final class AppContainer {
     let dashboardLogService: DashboardLogService
     let themeManager: ThemeManager
     let hostStatusStream: HostStatusStreamService
-    /// Build 33: restart-safe Hermes gateway control (preflight → confirm →
+    /// Build 33: restart-safe Kallisti daemon control (preflight → confirm →
     /// idempotent submit → poll). App-scoped so an in-flight restart survives
     /// the Settings screen being dismissed mid-poll.
     let gatewayControl: GatewayControlService
@@ -1921,7 +1921,7 @@ final class AppContainer {
         return legacyToken
     }
 
-    /// Fetches the dynamic slash command catalog from the connected Hermes host.
+    /// Fetches the dynamic slash command catalog from the connected daemon host.
     /// Merges built-in commands, gateway commands, skills, and personality options.
     func refreshCommandCatalog(force: Bool = false) async {
         if !force,

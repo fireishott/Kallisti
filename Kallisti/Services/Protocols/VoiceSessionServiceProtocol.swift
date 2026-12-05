@@ -25,7 +25,7 @@ final class TalkSessionEventHub {
 }
 
 /// Legacy voice session protocol for OpenAI Realtime WebRTC transport.
-/// Superseded by Hermes-native Talk via `HermesTalkCoordinator`.
+/// Superseded by Kallisti-native Talk via `KallistiTalkCoordinator`.
 @available(*, deprecated, message: "Use native Talk instead.")
 @MainActor
 protocol VoiceSessionServiceProtocol {

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Build 128.41+: view and edit the Hermes config.yaml from Settings.
+/// Build 128.41+: view and edit the daemon config.yaml from Settings.
 /// Fetches via GET /v1/config (connector facade), validates + saves via
 /// PUT /v1/config (connector backs up the live file before writing).
 ///

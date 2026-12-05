@@ -40,7 +40,7 @@ struct MessageBubble: View, Equatable {
     }
 
     private var isUser: Bool { message.sender == .user || message.sender == .voiceUser }
-    private var isHermes: Bool { message.sender == .herald || message.sender == .voiceHerald }
+    private var isAssistantStyle: Bool { message.sender == .herald || message.sender == .voiceHerald }
     private var isCompactionMessage: Bool { message.content.hasPrefix("[CONTEXT COMPACTION]") }
     private var isBudgetWarning: Bool { message.content.contains("[BUDGET WARNING:") }
 
@@ -57,7 +57,7 @@ struct MessageBubble: View, Equatable {
         return Color(hex: value)
     }
 
-    /// Strips all Hermes inline-reference directives the desktop gateway
+    /// Strips all Kallisti inline-reference directives the desktop gateway
     /// persists alongside user-attached files/images/links/etc. The
     /// attachments themselves render from `attachments[]`; the directive
     /// text must never leak into the bubble.
@@ -73,7 +73,7 @@ struct MessageBubble: View, Equatable {
     ///   - canonical bracket form: `@image:[alt]({name=...})` (also stripped).
     ///   - does NOT strip ordinary `@mentions` (e.g. `@user`).
     private func stripImageDirectives(_ content: String) -> String {
-        // One regex covering every recognised Hermes inline-directive shape,
+        // One regex covering every recognised Kallisti inline-directive shape,
         // matched anywhere in the string. The lookbehind prevents stripping
         // ordinary mentions like @user / @team-lead. Raw string (#"...") so
         // regex backslashes and quotes need no escaping.
@@ -154,7 +154,7 @@ struct MessageBubble: View, Equatable {
             Divider()
 
             // Retry - show for EVERY message so the action is always
-            // discoverable. Build 127: was gated on `isHermes`, which hid it
+            // discoverable. Build 127: was gated on `isKallisti`, which hid it
             // on messages whose sender was not flagged herald/voiceHerald
             // (e.g. streamed rows, tool-boundary rows, errored replies) —
             // Curtis: "also the retry button", the menu was inconsistent
@@ -211,7 +211,7 @@ struct MessageBubble: View, Equatable {
             .padding(.horizontal, Design.Spacing.md)
         } else {
             HStack(alignment: .top, spacing: Design.Spacing.xs) {
-                hermesMessage
+                assistantMessage
                 Spacer(minLength: Design.Spacing.xxl)
             }
             .padding(.horizontal, Design.Spacing.md)
@@ -359,7 +359,7 @@ struct MessageBubble: View, Equatable {
 
     // MARK: - Herald Message
 
-    private var hermesMessage: some View {
+    private var assistantMessage: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.xxs) {
             if message.isVoiceTranscript {
                 voiceTranscriptText(message.content)
@@ -507,7 +507,7 @@ struct MessageBubble: View, Equatable {
     /// the same tiered pill as `StreamingPlaceholderText` (defined in
     /// `MarkdownContentView.swift`) so the bubble and the markdown fallback
     /// render identically. The reasoning behind a single source of truth is
-    /// that the user should never see two different shapes for "Hermes is
+    /// that the user should never see two different shapes for "Kallisti is
     /// working" depending on which view happened to render first.
     private var streamingPlaceholder: some View {
         StreamingPlaceholderText(startedAt: message.timestamp)

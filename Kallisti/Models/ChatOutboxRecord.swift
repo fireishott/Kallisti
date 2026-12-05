@@ -13,6 +13,33 @@ import Foundation
 /// `.terminal` (canonical IDs recorded). Failures land in
 /// `.retryableFailure` (with exponential backoff) or `.permanentFailure`.
 struct ChatOutboxRecord: Codable, Identifiable, Sendable {
+    enum CodingKeys: String, CodingKey {
+        // Build 274: the property was renamed; the persisted JSON key is not.
+        case daemonSessionId = "hermesSessionId"
+        case cleanText
+        case attachmentRefs
+        case state
+        case jobID
+        case daemonJobID
+        case canonicalUserMessageID
+        case terminalMessageID
+        case attemptCount
+        case nextAttemptAt
+        case lastError
+        case installationId
+        case deviceId
+        case requestId
+        case attemptID
+        case updatedAt
+        case id
+        case isInFlight
+        case isTerminal
+        case schemaVersion
+        case items
+        case nextSequence
+        case isRecoverable
+    }
+
     let schemaVersion: Int
     let clientMessageID: UUID
     let conversationID: UUID
@@ -46,7 +73,7 @@ struct ChatOutboxRecord: Codable, Identifiable, Sendable {
     // Every logical send carries one stable envelope visible in diagnostics,
     // persisted across restart, and echoed by the connector. Required by
     // marching orders §8 so a single optimistic row, outbox record, request,
-    // job, terminal assistant response, and real Hermes session can be
+    // job, terminal assistant response, and real Kallisti session can be
     // correlated from any single one of those handles.
 
     /// Stable per-install identifier (Pair-Setup token hash). Set at enqueue
@@ -55,10 +82,10 @@ struct ChatOutboxRecord: Codable, Identifiable, Sendable {
     /// Physical device id (e.g. APNs device token or local UUID). Distinct
     /// from installationId so multi-device accounts can be reconciled.
     var deviceId: String?
-    /// Real Hermes session id once the binding has been resolved by
+    /// Real Kallisti session id once the binding has been resolved by
     /// /v1/conversations/ensure or _bind_conversation_early. NEVER fabricated
     /// — this is the canonical session, validated against the agent.
-    var hermesSessionId: String?
+    var daemonSessionId: String?
     /// Server-assigned request id (delivery_store.message_requests row PK).
     /// Echoed by the connector so we can join a local outbox record to the
     /// authoritative server-side request row.
@@ -318,7 +345,7 @@ struct SubmitLease: Equatable, Codable, Sendable {
 //
 // `.stalled(jobID)` carries the relay-assigned job so the polling fallback
 // can reattach to the same job. Without that ID, recovery would mint a second
-// Hermes run for the same clientMessageID — which is exactly the "no reply"
+// Kallisti run for the same clientMessageID — which is exactly the "no reply"
 // bug Build 101 left on the floor.
 enum StreamTerminal: Sendable, Equatable {
     case completed

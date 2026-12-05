@@ -53,7 +53,7 @@ struct FileDiff: Codable, Hashable, Sendable, Identifiable {
 
 // MARK: - Inline diff parser (native gateway path)
 
-/// Parses the ANSI-colored inline unified diff text shipped by the Hermes
+/// Parses the ANSI-colored inline unified diff text shipped by the daemon
 /// gateway (`tool.complete` → `inline_diff`, rendered by
 /// `agent/display.py` `render_edit_diff_with_delta`/`_summarize_rendered_diff_sections`)
 /// into the app's `CodeDiff` model.

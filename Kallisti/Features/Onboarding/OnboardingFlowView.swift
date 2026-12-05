@@ -114,7 +114,7 @@ struct OnboardingFlowView: View {
         switch step {
         case .welcome:
             WelcomeStepView(onAdvance: {
-                // Native gateway talks directly to Hermes and doesn't use
+                // Native gateway talks directly to Kallisti and doesn't use
                 // the connector's relay URL or pairing-code handshake at
                 // all -- skip straight to permissions, then Nous login gates
                 // .ready. Legacy mode is unchanged.
@@ -168,7 +168,7 @@ struct OnboardingFlowView: View {
 
     /// Gates "Open app" on a successful Nous OAuth login when native gateway
     /// is active. Pairing alone is not enough in that mode — it establishes
-    /// device/push trust with the connector, not chat trust with Hermes.
+    /// device/push trust with the connector, not chat trust with Kallisti.
     private func completeOnboarding() async {
         // Legacy relay mode completes after permissions. Native mode completed
         // its cookie-backed gateway authentication during the one-time pairing

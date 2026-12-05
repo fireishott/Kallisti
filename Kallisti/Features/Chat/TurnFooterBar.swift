@@ -40,7 +40,7 @@ struct FooterUsage: Equatable, Hashable, Sendable, Codable {
     }
 
     /// `bash×3` when it ran more than once, the bare name otherwise, which is the
-    /// notation the Hermes footer used.
+    /// notation the daemon footer used.
     var label: String {
         count > 1 ? "\(name)×\(count)" : name
     }
@@ -103,7 +103,7 @@ struct TurnAccounting: Equatable, Hashable, Sendable {
     /// A skill is invoked with the `read_skill` tool, so it is already inside
     /// `toolCalls`. This is the subset that came from the skill library, shown
     /// separately because "this answer consulted two skills" is a different fact
-    /// from "this answer ran twelve tools" and the Hermes footer drew both.
+    /// from "this answer ran twelve tools" and the daemon footer drew both.
     var skillCalls: Int?
     /// Every tool the turn ran, by name and count, for the optional extra row.
     var toolList: [FooterUsage]?
@@ -286,7 +286,7 @@ struct TurnAccounting: Equatable, Hashable, Sendable {
     /// Wall time as "1.4s" under a minute and "1m 04s" past it. Sub-second
     /// turns keep a decimal, because "0s" for a real answer reads like a bug.
     ///
-    /// Labelled `est.` the way the Hermes footer labelled it: the daemon times
+    /// Labelled `est.` the way the daemon footer labelled it: the daemon times
     /// from request to last byte, which includes time the provider spent
     /// queueing, so the figure is an estimate of the turn rather than a
     /// measurement of the model.
@@ -314,7 +314,7 @@ struct TurnAccounting: Equatable, Hashable, Sendable {
         }
     }
 
-    /// The combined count, which is the number the Hermes footer showed beside
+    /// The combined count, which is the number the daemon footer showed beside
     /// the split.
     var totalTokensText: String? {
         let input = promptTokens ?? 0
@@ -362,7 +362,7 @@ struct TurnAccounting: Equatable, Hashable, Sendable {
     /// The skill reads, shown beside the tool count rather than inside it.
     ///
     /// A skill read IS a tool call, so this number is a subset of `toolsText`
-    /// and never larger. Drawing both is what the Hermes footer did
+    /// and never larger. Drawing both is what the daemon footer did
     /// (`bash×3 · read_skill×2`): the total says how much work happened, the
     /// subset says the answer stood on the skill library. Omitting it folds a
     /// library read into an anonymous tool count and loses the fact entirely.
@@ -381,7 +381,7 @@ struct TurnAccounting: Equatable, Hashable, Sendable {
         return "ctx \(Self.compact(contextTokens))/\(Self.compact(window)) (\(percent)%)"
     }
 
-    /// Dollars, on the same rule the Hermes footer used.
+    /// Dollars, on the same rule the daemon footer used.
     ///
     /// Four decimals below a cent because a turn costs a fraction of one, and
     /// `$0.00` under every answer reads like a broken meter. A real but
@@ -713,7 +713,7 @@ struct TurnFooterBar: View {
     var line: String? {
         guard isEnabled, let accounting else { return nil }
         var fields: [String] = []
-        // The model leads, as it does in the Hermes footer: it is the single
+        // The model leads, as it does in the daemon footer: it is the single
         // most useful fact under an answer when an operator is comparing turns.
         if showsModel, let text = accounting.modelText { fields.append(text) }
         if showsProvider, let text = accounting.providerText { fields.append(text) }

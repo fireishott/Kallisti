@@ -135,7 +135,7 @@ final class AuxModelService {
         // Normalize every dashboard task label to its canonical config key
         // (auxiliary.<key>.<field>). The dashboard menu exposes the eleven
         // canonical aux slots via the connector AUX_TASKS list (mirroring
-        // the Hermes gateway _AUX_TASK_SLOTS); any new task the server
+        // the Kallisti daemon _AUX_TASK_SLOTS); any new task the server
         // adds will fail normalization here and we surface a real error
         // instead of silently writing to a typo'd key.
         let normalizedTask: String

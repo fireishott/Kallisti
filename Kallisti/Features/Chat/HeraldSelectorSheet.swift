@@ -4,8 +4,8 @@ import SwiftUI
 ///
 /// Combines what was previously two separate sheets (ModelSelectorSheet and
 /// ProfileSelectorSheet) into one tabbed experience. The Models tab shows the
-/// full model catalog grouped by provider; the Profiles tab shows the Hermes
-/// profile tree with rich metadata inspired by the Hermes CLI `profiles.py`.
+/// full model catalog grouped by provider; the Profiles tab shows the daemon
+/// profile tree with rich metadata inspired by the daemon CLI `profiles.py`.
 ///
 /// Tapping a model switches it via `ModelStore.switchModel(to:provider:)`.
 /// Tapping a profile switches it by sending `/profile <name>` through chat.

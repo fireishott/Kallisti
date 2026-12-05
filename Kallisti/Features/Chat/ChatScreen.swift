@@ -1790,7 +1790,7 @@ struct ChatScreen: View {
         }
     }
 
-    /// Build 33: shown while a Hermes gateway restart is in flight. Sends are
+    /// Build 33: shown while a Kallisti daemon restart is in flight. Sends are
     /// queued visibly (the composer still accepts input; ChatStore enqueues it
     /// with an explanatory system message) and the status dot reads
     /// "Restarting…".

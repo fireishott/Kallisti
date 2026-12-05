@@ -224,7 +224,7 @@ enum GatewayControlError: LocalizedError, Sendable {
 
 // MARK: - Service
 
-/// Orchestrates the restart-safe, confirmed, observable, recoverable Hermes
+/// Orchestrates the restart-safe, confirmed, observable, recoverable Kallisti
 /// gateway restart flow:
 ///
 /// 1. `fetchPreflight(target:)` — snapshot the gateway state (unit, profile,
