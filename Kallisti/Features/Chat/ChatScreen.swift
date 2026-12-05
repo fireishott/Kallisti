@@ -199,7 +199,27 @@ struct ChatScreen: View {
 
     @State private var pendingAttachments: [PendingAttachment] = []
     /// Build 170: approvals the daemon is holding.
-    @State private var showingApprovals = false
+
+    /// Build 274: every sheet this screen can present, as one identity.
+    ///
+    /// There used to be SEVEN stacked `.sheet(isPresented:)` modifiers on this
+    /// view's chain. SwiftUI installs one presentation host per chain, so stacked
+    /// sheets collide: a later one can be silently dropped, and it only comes
+    /// back when the view is rebuilt - which is why rotating the screen made the
+    /// model picker appear. One `.sheet(item:)` cannot collide with itself.
+    enum ChatSheet: String, Identifiable {
+        case approvals
+        case attachments
+        case modelPicker
+        case queue
+        case subagents
+        case harnessMonitor
+        case canvas
+        var id: String { rawValue }
+    }
+
+    /// The sheet currently presented, if any.
+    @State private var activeChatSheet: ChatSheet?
 
     /// Backed by ChatStore so the draft survives view recreation during reconnects.
     private var messageTextBinding: Binding<String> {
@@ -228,15 +248,10 @@ struct ChatScreen: View {
     @State private var lastKnownContentLength: Int = 0
     private static let scrollDebounceInterval: Duration = .milliseconds(100)
 
-    @State private var showAttachmentPicker = false
-    @State private var showCanvas = false
-    @State private var showSubagents = false
     /// The daemon's harness runs. The banner above the composer and the sheet
     /// it opens read the same model, so one two-second poll feeds both.
-    @State private var showHarnessMonitor = false
     @State private var harnessMonitor = HarnessMonitorModel()
     /// Build 128.52: queue manager sheet - view/edit/delete queued messages.
-    @State private var showQueueManager = false
     /// Build 118: breathing animation state for the chat-switch overlay coin.
     @State private var switchCoinBreathes = false
 
@@ -383,7 +398,7 @@ struct ChatScreen: View {
                             await chatStore.submitNextEligible(for: conversationID)
                         }
                     },
-                    onAttach: { showAttachmentPicker = true },
+                    onAttach: { activeChatSheet = .attachments },
                     onSlashCommand: handleSlashCommand,
                     onPasteImage: { image in
                         handleAttachmentResult(.image(image))
@@ -442,9 +457,6 @@ struct ChatScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $showingApprovals) {
-            ErisApprovalsSheet()
-        }
         .toolbarBackground(.hidden, for: .navigationBar)
         }
 
@@ -461,68 +473,72 @@ struct ChatScreen: View {
         } message: {
             Text("This will archive the current conversation and start a new session. This cannot be undone.")
         }
-        // Build 31: adaptive attachment picker — the sheet owns its detents
-        // (.medium, .large) and drag indicator internally via the NavigationStack.
-        .sheet(isPresented: $showAttachmentPicker) {
-            AttachmentPickerSheet { result in
-                handleAttachmentResult(result)
-            }
-        }
-        .sheet(isPresented: $showHeraldHub) {
-            HeraldSelectorSheet(initialTab: heraldHubInitialTab)
-                .environment(modelStore)
-                .environment(chatStore)
-                .environment(profileStore)
-                .environment(hostStore)
-                .presentationDetents([.large, .medium])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showQueueManager) {
-            QueueManagerSheet(
-                queued: chatStore.queuedMessagesForCurrentConversation,
-                onEdit: { id, newText in chatStore.editQueuedMessage(id, newText: newText) },
-                onDelete: { id in chatStore.removeQueuedItem(id) }
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showSubagents) {
-            SubagentPreviewSheet(onDismiss: { showSubagents = false })
-                .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: $showHarnessMonitor) {
-            HarnessMonitorSheet(onDismiss: { showHarnessMonitor = false })
-                .environment(harnessMonitor)
+        // Build 274: ONE sheet, chosen by identity.
+        //
+        // Seven stacked `.sheet(isPresented:)` modifiers used to live here. They
+        // collide - SwiftUI keeps one presentation host per modifier chain - and
+        // a dropped presentation only returned when the view was rebuilt, which
+        // is exactly the "rotate to make the model picker appear" report. An
+        // item-driven sheet has no sibling to contend with.
+        .sheet(item: $activeChatSheet) { sheet in
+            switch sheet {
+            case .approvals:
+                ErisApprovalsSheet()
+            case .attachments:
+                // Build 31: adaptive picker; the sheet owns its own detents.
+                AttachmentPickerSheet { result in
+                    handleAttachmentResult(result)
+                }
+            case .modelPicker:
+                HeraldSelectorSheet(initialTab: heraldHubInitialTab)
+                    .environment(modelStore)
+                    .environment(chatStore)
+                    .environment(profileStore)
+                    .environment(hostStore)
+                    .presentationDetents([.large, .medium])
+                    .presentationDragIndicator(.visible)
+            case .queue:
+                QueueManagerSheet(
+                    queued: chatStore.queuedMessagesForCurrentConversation,
+                    onEdit: { id, newText in chatStore.editQueuedMessage(id, newText: newText) },
+                    onDelete: { id in chatStore.removeQueuedItem(id) }
+                )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showCanvas) {
-            CanvasView(store: canvasStore, onDismiss: { showCanvas = false })
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                // Build 78: pipe live tool activities from the current
-                // streaming message into the canvas store so the Live tab
-                // updates in real time. Clear them when the canvas dismisses.
-                .onAppear {
-                    let streamingID = chatStore.streamingMessageID
-                    if let sID = streamingID,
-                       let msg = chatStore.conversation?.messages.first(where: { $0.id == sID }) {
-                        canvasStore.liveToolActivities = msg.toolActivities
-                    } else {
-                        canvasStore.liveToolActivities = []
+            case .subagents:
+                SubagentPreviewSheet(onDismiss: { activeChatSheet = nil })
+                    .presentationDetents([.medium, .large])
+            case .harnessMonitor:
+                HarnessMonitorSheet(onDismiss: { activeChatSheet = nil })
+                    .environment(harnessMonitor)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            case .canvas:
+                CanvasView(store: canvasStore, onDismiss: { activeChatSheet = nil })
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    // Build 78: pipe live tool activities from the streaming
+                    // message so the canvas Live tab stays current.
+                    .onAppear {
+                        if let sID = chatStore.streamingMessageID,
+                           let msg = chatStore.conversation?.messages.first(where: { $0.id == sID }) {
+                            canvasStore.liveToolActivities = msg.toolActivities
+                        } else {
+                            canvasStore.liveToolActivities = []
+                        }
                     }
-                }
-                .onDisappear {
-                    canvasStore.liveToolActivities = []
-                    canvasStore.activeTab = .artifact
-                }
+                    .onDisappear {
+                        canvasStore.liveToolActivities = []
+                        canvasStore.activeTab = .artifact
+                    }
+            }
         }
         // Build 78: keep canvasStore.liveToolActivities in sync with the
         // streaming message's tool activity list. When the canvas is
         // presented, changes to tool activities push through here so
         // the Live tab list stays live.
         .onChange(of: chatStore.streamingMessageID) { _, sid in
-            guard showCanvas else { return }
+            guard activeChatSheet == .canvas else { return }
             if let sid = sid,
                let msg = chatStore.conversation?.messages.first(where: { $0.id == sid }) {
                 canvasStore.liveToolActivities = msg.toolActivities
@@ -531,7 +547,7 @@ struct ChatScreen: View {
             }
         }
         .onChange(of: chatStore.conversation?.messages.count) { _, _ in
-            guard showCanvas,
+            guard activeChatSheet == .canvas,
                   let sid = chatStore.streamingMessageID,
                   let msg = chatStore.conversation?.messages.first(where: { $0.id == sid }) else { return }
             // Cheap re-pull on message updates; onChange(of: toolActivities)
@@ -710,7 +726,7 @@ struct ChatScreen: View {
     /// The daemon holds commands until a person decides. This is the way in.
     private var approvalsButton: some View {
         Button {
-            showingApprovals = true
+            activeChatSheet = .approvals
         } label: {
             Image(systemName: "checkmark.shield")
                 .font(.system(size: 15, weight: .medium))
@@ -858,9 +874,9 @@ struct ChatScreen: View {
     private var canvasButton: some View {
         Button {
             if chatStore.activeSubagentCount > 0 {
-                showSubagents = true
+                activeChatSheet = .subagents
             } else {
-                showCanvas = true
+                activeChatSheet = .canvas
             }
         } label: {
             Image(systemName: "rectangle.on.rectangle")
@@ -984,7 +1000,6 @@ struct ChatScreen: View {
     }
 
     @State private var showContextPopover = false
-    @State private var showHeraldHub = false
     @State private var heraldHubInitialTab: HeraldSelectorSheet.Tab = .models
 
     /// `ModelStore.activeModel` is the authoritative source once populated —
@@ -1065,7 +1080,7 @@ struct ChatScreen: View {
             if !profileStore.profiles.isEmpty {
                 Button {
                     heraldHubInitialTab = .profiles
-                    showHeraldHub = true
+                    activeChatSheet = .modelPicker
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "brain.head.profile")
@@ -1320,7 +1335,7 @@ struct ChatScreen: View {
                 Task {
                     try? await Task.sleep(for: .milliseconds(350))
                     heraldHubInitialTab = .models
-                    showHeraldHub = true
+                    activeChatSheet = .modelPicker
                 }
             } label: {
                 HStack {
@@ -1516,7 +1531,7 @@ struct ChatScreen: View {
                                 onOpenCanvas: { msg in
                                     let sessionID = chatStore.conversation?.id.uuidString ?? "unknown"
                                     canvasStore.open(message: msg, sessionID: sessionID)
-                                    showCanvas = true
+                                    activeChatSheet = .canvas
                                 }
                             )
                             .equatable()
@@ -1821,7 +1836,7 @@ struct ChatScreen: View {
         .padding(.vertical, Design.Spacing.xs)
         .background(Design.Colors.surface)
         .contentShape(Rectangle())
-        .onTapGesture { showSubagents = true }
+        .onTapGesture { activeChatSheet = .subagents }
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Show subagents")
     }
@@ -1833,7 +1848,7 @@ struct ChatScreen: View {
     private var harnessMonitorBar: some View {
         let count = harnessMonitor.runningCount
         return Button {
-            showHarnessMonitor = true
+            activeChatSheet = .harnessMonitor
         } label: {
             HStack(spacing: Design.Spacing.sm) {
                 Image(systemName: "waveform.path.ecg")
@@ -1860,7 +1875,7 @@ struct ChatScreen: View {
     private var queueStatusBar: some View {
         HStack(spacing: Design.Spacing.sm) {
             Button {
-                showQueueManager = true
+                activeChatSheet = .queue
             } label: {
                 HStack(spacing: Design.Spacing.sm) {
                     Image(systemName: chatStore.isQueueHeld ? "pause.circle.fill" : "list.bullet.below.rectangle")
