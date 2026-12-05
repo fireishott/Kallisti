@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 275
+
+- **Fixed, properly this time: the status popover and model picker failed to open,
+  and worse in landscape.** 274 fixed the seven stacked sheets but the popover
+  layer had the identical defect and I missed it. `showContextPopover` drove
+  `.popover(isPresented:)` inside *both* status chips, and the compact chip is
+  itself instantiated by both the phone toolbar and the adaptive one - so several
+  views shared one flag, and only the instance SwiftUI happened to have mounted
+  could satisfy it.
+
+  In landscape the adaptive toolbar swaps between the two chips through
+  `ViewThatFits`, so the flag could name an owner that was not on screen. That is
+  why it stayed hidden until a rotation rebuilt the view.
+
+  There is now one `.popover(item:)` anchored at the screen root, so there is
+  exactly one of it and nothing to race against.
+- Removed a 350 ms sleep between dismissing the popover and presenting the model
+  sheet. That was a race rather than a fix: presenting while another presentation
+  is in flight is dropped, and the delay only made it unlikely.
+
 ### Build 274
 
 - **Fixed: the model picker only appeared after rotating.** `ChatScreen` had
