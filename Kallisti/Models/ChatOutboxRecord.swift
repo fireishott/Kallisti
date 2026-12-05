@@ -16,7 +16,13 @@ struct ChatOutboxRecord: Codable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         // Build 274: the property was renamed; the persisted JSON key is not.
         case daemonSessionId = "hermesSessionId"
+        case schemaVersion
+        case clientMessageID
+        case conversationID
+        case createdAt
+        case sequence
         case cleanText
+        case continuationContext
         case attachmentRefs
         case state
         case jobID
@@ -32,12 +38,6 @@ struct ChatOutboxRecord: Codable, Identifiable, Sendable {
         case attemptID
         case updatedAt
         case id
-        case isInFlight
-        case isTerminal
-        case schemaVersion
-        case items
-        case nextSequence
-        case isRecoverable
     }
 
     let schemaVersion: Int
