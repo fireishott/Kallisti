@@ -37,7 +37,6 @@ struct ChatOutboxRecord: Codable, Identifiable, Sendable {
         case requestId
         case attemptID
         case updatedAt
-        case id
     }
 
     let schemaVersion: Int
