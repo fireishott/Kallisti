@@ -173,7 +173,7 @@ public final class GatewayControlClient: @unchecked Sendable {
     ) throws -> URLRequest {
         guard configurationProvider.isConfigured else {
             throw GatewayControlError.notConfigured(
-                reason: "No paired relay URL — open Herald to pair this device."
+                reason: "No paired relay URL - open Kallisti to pair this device."
             )
         }
         let token = try credentialProvider.accessToken()
@@ -273,7 +273,7 @@ public final class GatewayControlClient: @unchecked Sendable {
         case 426:
             throw GatewayControlError.routeMismatch(
                 status: 426,
-                reason: "This Herald build requires a connector update."
+                reason: "This Kallisti build requires a connector update."
             )
         case 500..<600:
             throw GatewayControlError.retriable(

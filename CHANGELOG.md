@@ -12,6 +12,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 273
+
+- **The widget says Kallisti, and its links work.** Every widget tap was dead: the
+  views opened `herald://` while the app's handler only accepted `kallisti://`, and
+  no URL scheme was registered in the bundle at all. The scheme is now declared and
+  the links point at it. The notification titles, the Siri intent agent name, and
+  two error messages ("This Herald build requires a connector update") are also
+  Kallisti now, and the connection error no longer names an upstream vendor.
+- **The widget is proactive instead of decorative.** It leads with whatever is
+  actually blocked, in order of how stuck the person is: an approval the daemon is
+  waiting on, then a question, then unread replies, then a running turn, then the
+  next scheduled automation, then a saved draft. Accent colour appears only when
+  something genuinely needs a decision, so a quiet day looks quiet.
+- **It refreshes on its own schedule.** A flat fifteen-minute timer used to show
+  "Ready" while an approval sat unanswered. It now asks for five minutes while
+  something is blocked and thirty when idle, and a scheduled automation gets an
+  entry just after it fires so the widget stops advertising a run that already
+  happened.
+- Adds `systemMedium` and `accessoryInline`; the medium size gets a "next up"
+  column for the coming automation and today's activity.
+- **Fixed a silent data bug.** The app and the widget each declared their own copy
+  of the shared snapshot struct and the two had drifted - the app's copy was missing
+  every field the widget needed. Because JSON decoding drops unknown keys, the
+  widget rendered stale defaults instead of failing. There is now one definition,
+  compiled into both targets.
+
 ### Build 272
 
 - **Fixed: rotating to landscape stretched the UI and then crashed, and returning
