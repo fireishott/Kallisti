@@ -406,7 +406,7 @@
 		C330864EEED3A4EAA1E9E6B7 /* HeadlessTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BEAE29A94B6DC8600C71900 /* HeadlessTerminal.swift */; };
 		C3A3010B9091F2D98D5A15AA /* WatchPairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93712A12AF6EEA611A40DF41 /* WatchPairingStore.swift */; };
 		C3AB1CB52EF2574E4BF9FD94 /* SyncDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70A4AF70BFFCFA91C265B030 /* SyncDebug.swift */; };
-		C3F2ECF8BBDF8E81B97C4A81 /* HermesTalkCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5347BE9E82952245CF4333C1 /* HermesTalkCoordinator.swift */; };
+		C3F2ECF8BBDF8E81B97C4A81 /* DaemonTalkCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5347BE9E82952245CF4333C1 /* DaemonTalkCoordinator.swift */; };
 		C59BC9C2AA26BD798E44DABE /* LiveNotesClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8590C9797736698A0ECC265 /* LiveNotesClient.swift */; };
 		C6320C85B29D74EB19930C8D /* InboxItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DBEF47F3EE0138FED89D87B /* InboxItem.swift */; };
 		C6DFCA01FD5C947BC999C425 /* NativeAuthCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F421CE1730A5CBD5647E48A0 /* NativeAuthCoordinator.swift */; };
@@ -820,7 +820,7 @@
 		514F5EEB1E7AEEBA56F434B5 /* HostEnrollmentCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostEnrollmentCode.swift; sourceTree = "<group>"; };
 		5180CD6F23A875D3CDBACD06 /* MessageReactionPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReactionPicker.swift; sourceTree = "<group>"; };
 		51BF1E6E21BAF1EA5B72C905 /* SyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyntaxHighlighter.swift; sourceTree = "<group>"; };
-		5347BE9E82952245CF4333C1 /* HermesTalkCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesTalkCoordinator.swift; sourceTree = "<group>"; };
+		5347BE9E82952245CF4333C1 /* DaemonTalkCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaemonTalkCoordinator.swift; sourceTree = "<group>"; };
 		5386B87A928E0469534CA2D4 /* ErisApprovalTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErisApprovalTypes.swift; sourceTree = "<group>"; };
 		54228D8CBD8AA1999CBC1202 /* UserDefaultsAppPersistenceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDefaultsAppPersistenceStore.swift; sourceTree = "<group>"; };
 		5534A6B66FCDFF47488EA61C /* MockNativeGatewayTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockNativeGatewayTransport.swift; sourceTree = "<group>"; };
@@ -1288,7 +1288,7 @@
 				8DB0576D6A29D36157811583 /* DaemonTTSService.swift */,
 				78F28CCE23AA157DA816BC49 /* FallbackTTSService.swift */,
 				D764708AF60651BEEEA4C667 /* GatewayControlService.swift */,
-				5347BE9E82952245CF4333C1 /* HermesTalkCoordinator.swift */,
+				5347BE9E82952245CF4333C1 /* DaemonTalkCoordinator.swift */,
 				2C9CBD3B6418F5D129B8FAC2 /* HostStatusStreamService.swift */,
 				5093705F2E7BD450D6A666F1 /* JobEventReducer.swift */,
 				9AC12ECB97291B9545BC94F5 /* JobStreamCoordinator.swift */,
@@ -2923,7 +2923,7 @@
 				225E59D279665A57D1FE0BC1 /* HeraldHostStore.swift in Sources */,
 				4394CC688B843228E0C33884 /* HeraldNote.swift in Sources */,
 				8A8A4860EB6528B09950E7D9 /* HeraldSelectorSheet.swift in Sources */,
-				C3F2ECF8BBDF8E81B97C4A81 /* HermesTalkCoordinator.swift in Sources */,
+				C3F2ECF8BBDF8E81B97C4A81 /* DaemonTalkCoordinator.swift in Sources */,
 				34B58015DB44B9D2FF401015 /* HostEnrollmentCode.swift in Sources */,
 				28A362BA9E9E49CC366EF670 /* HostStatusStreamService.swift in Sources */,
 				FF4D0DEC2453EC245BA58FE6 /* InFlightCheckpointStore.swift in Sources */,
