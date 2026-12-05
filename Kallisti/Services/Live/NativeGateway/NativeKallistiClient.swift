@@ -847,7 +847,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
     ///   { "data": { "components": { "hermes-agent": { currentVersion,
     ///     latestVersion, updateAvailable, behindCount, releaseURL,
     ///     changelog, lastCheckedAt, error } } } }
-    struct HermesUpdateInfo: Decodable {
+    struct DaemonUpdateInfo: Decodable {
         var currentVersion: String?
         var latestVersion: String?
         var updateAvailable: Bool?
@@ -885,11 +885,11 @@ final class NativeKallistiClient: HeraldClientProtocol {
         var isFailed: Bool { state == "failed" }
     }
 
-    func updateCheck() async -> HermesUpdateInfo? {
+    func updateCheck() async -> DaemonUpdateInfo? {
         struct Envelope: Decodable {
             struct DataBox: Decodable {
                 struct ComponentsBox: Decodable {
-                    let hermesAgent: HermesUpdateInfo?
+                    let hermesAgent: DaemonUpdateInfo?
                     enum CodingKeys: String, CodingKey { case hermesAgent = "hermes-agent" }
                 }
                 let components: ComponentsBox?

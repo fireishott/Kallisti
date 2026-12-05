@@ -14,7 +14,7 @@ struct ConfigEditorScreen: View {
     @Environment(AppContainer.self) private var container
 
     @State private var content = ""
-    @State private var path = "~/.hermes/config.yaml"
+    @State private var path = "daemon config"
     @State private var isLoading = true
     /// True when the text on screen is the daemon's settings record, which this
     /// screen shows but does not write.
