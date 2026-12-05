@@ -1476,7 +1476,10 @@ mod tests {
         assert_eq!(captured.kept, b"abcdefgh");
         assert_eq!(captured.omitted, 0);
         captured.absorb(b"ij", cap);
-        assert_eq!(captured.kept, b"cdefghij", "the two oldest bytes rolled off");
+        assert_eq!(
+            captured.kept, b"cdefghij",
+            "the two oldest bytes rolled off"
+        );
         assert_eq!(captured.omitted, 2);
     }
 
@@ -1485,7 +1488,9 @@ mod tests {
     #[test]
     fn the_live_stored_token_is_probed_and_refused_when_dead() {
         // Only meaningful where a sealed token exists.
-        let Some(token) = sealed_claude_token() else { return };
+        let Some(token) = sealed_claude_token() else {
+            return;
+        };
         let mut env = crate::harness_tools::detect_env();
         env.stored_token = Some(token.clone());
         let alive = crate::harness_tools::token_authenticates(&env, &token);
@@ -1494,8 +1499,15 @@ mod tests {
         if !alive {
             let dir = tempfile::tempdir().expect("tempdir");
             let sandbox = Sandbox::new(dir.path().to_path_buf(), SandboxMode::Full);
-            let result = run(&serde_json::json!({"task": "say ok"}), &sandbox, &mut |_| {});
-            assert!(result.is_error, "a dead stored token must refuse: {result:?}");
+            let result = run(
+                &serde_json::json!({"task": "say ok"}),
+                &sandbox,
+                &mut |_| {},
+            );
+            assert!(
+                result.is_error,
+                "a dead stored token must refuse: {result:?}"
+            );
             let body = &result.content;
             assert!(
                 body.contains("harness_not_signed_in"),

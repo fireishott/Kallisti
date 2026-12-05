@@ -418,11 +418,10 @@ impl TokenService {
         // runs after the mint, never before: a failure here must not cost the caller
         // the pair it just earned, and the sweep is best effort for the same reason
         // the retired-row prune is.
-        if let Err(error) = self.store.retire_sibling_refresh_tokens(
-            &verified.device_id,
-            &refresh.token_id,
-            &now(),
-        ) {
+        if let Err(error) =
+            self.store
+                .retire_sibling_refresh_tokens(&verified.device_id, &refresh.token_id, &now())
+        {
             tracing::warn!(%error, "could not retire a superseded refresh grant");
         }
         self.store

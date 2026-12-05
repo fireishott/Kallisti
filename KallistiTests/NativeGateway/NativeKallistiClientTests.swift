@@ -286,16 +286,16 @@ struct NativeKallistiClientTests {
 
     @Test("native MEDIA paths become authenticated inline image markdown")
     func nativeMediaPathBecomesInlineImageMarkdown() throws {
-        let path = "/home/operator/.hermes/profiles/default/cache/images/funny cat.png"
+        let path = "/home/operator/.kallisti/profiles/default/cache/images/funny cat.png"
         let text = "Here it is.\n\nMEDIA:\(path)\n\nDone."
         let resolved = NativeKallistiClient.resolveNativeMedia(in: text) { remotePath in
-            var components = URLComponents(string: "https://hermes-relay.fihonline.net/v1/native/media")!
+            var components = URLComponents(string: "https://relay.example.test/v1/native/media")!
             components.queryItems = [URLQueryItem(name: "path", value: remotePath)]
             return components.url
         }
 
         #expect(!resolved.contains("MEDIA:"))
-        #expect(resolved.contains("![image](https://hermes-relay.fihonline.net/v1/native/media?"))
+        #expect(resolved.contains("![image](https://relay.example.test/v1/native/media?"))
         #expect(resolved.contains("path="))
         #expect(resolved.contains("funny%20cat.png"))
         #expect(resolved.hasSuffix("Done."))
@@ -304,13 +304,13 @@ struct NativeKallistiClientTests {
     @Test("Build 50 normalizes current and removed-profile MEDIA paths to stable keys")
     func build50MediaPathNormalization() {
         #expect(NativeKallistiClient.normalizeMediaPath(
-            "/home/operator/.hermes/images/funny cat.png"
+            "/home/operator/.kallisti/images/funny cat.png"
         ) == "images/funny cat.png")
         #expect(NativeKallistiClient.normalizeMediaPath(
-            "/home/operator/.hermes/profiles/ignyte/images/funny cat.png"
+            "/home/operator/.kallisti/profiles/ignyte/images/funny cat.png"
         ) == "images/funny cat.png")
         #expect(NativeKallistiClient.normalizeMediaPath(
-            "/home/operator/.hermes/profiles/default/cache/images/funny cat.png"
+            "/home/operator/.kallisti/profiles/default/cache/images/funny cat.png"
         ) == "cache/images/funny cat.png")
         #expect(NativeKallistiClient.normalizeMediaPath("images/../secret.png").isEmpty)
         #expect(NativeKallistiClient.normalizeMediaPath("/tmp/secret.png").isEmpty)
@@ -318,7 +318,7 @@ struct NativeKallistiClientTests {
 
     @Test("Build 50 historical MEDIA path becomes a stable authenticated URL")
     func build50HistoricalMediaURL() throws {
-        let legacy = "/home/operator/.hermes/profiles/ignyte/images/old photo.jpg"
+        let legacy = "/home/operator/.kallisti/profiles/ignyte/images/old photo.jpg"
         let resolved = NativeKallistiClient.resolveNativeMedia(in: "MEDIA: \(legacy)") { path in
             NativeKallistiClient.nativeMediaURL(
                 for: path,
@@ -334,11 +334,11 @@ struct NativeKallistiClientTests {
     @Test("Build 113 preserves cross-platform MEDIA handoff for every supported attachment class")
     func build113MediaDirectiveContinuity() {
         let cases: [(path: String, kind: String, mime: String)] = [
-            ("/home/fihadmin/.hermes/images/photo.jpeg", "image", "image/jpeg"),
-            ("/home/fihadmin/.hermes/media/clip.mov", "video", "video/quicktime"),
-            ("/home/fihadmin/.hermes/attachments/report.pdf", "pdf", "application/pdf"),
-            ("/home/fihadmin/.hermes/attachments/testflight_feedback-7.zip", "file", "application/zip"),
-            ("/home/fihadmin/.hermes/attachments/voice.m4a", "audio", "audio/mp4"),
+            ("/home/operator/.kallisti/images/photo.jpeg", "image", "image/jpeg"),
+            ("/home/operator/.kallisti/media/clip.mov", "video", "video/quicktime"),
+            ("/home/operator/.kallisti/attachments/report.pdf", "pdf", "application/pdf"),
+            ("/home/operator/.kallisti/attachments/testflight_feedback-7.zip", "file", "application/zip"),
+            ("/home/operator/.kallisti/attachments/voice.m4a", "audio", "audio/mp4"),
         ]
         for item in cases {
             let resolved = NativeKallistiClient.resolveHistoryMedia(in: "Sent from desktop\nMEDIA: \(item.path)\n") { URL(string: "https://relay.example/v1/native/media?path=\($0)") }
@@ -449,8 +449,8 @@ struct NativeKallistiClientTests {
 
     @Test("facadeBaseURL for public HTTPS omits port")
     func facadeBaseURLForPublicHTTPS() {
-        let result = NativeKallistiClient.facadeBaseURL(for: "https://hermes-relay.fihonline.net")
-        #expect(result == "https://hermes-relay.fihonline.net")
+        let result = NativeKallistiClient.facadeBaseURL(for: "https://relay.example.test")
+        #expect(result == "https://relay.example.test")
     }
 
     @Test("facadeBaseURL for public HTTP omits port")
@@ -472,7 +472,7 @@ struct NativeKallistiClientTests {
         #expect(NativeKallistiClient.isLANHost("10.0.0.1"))
         #expect(NativeKallistiClient.isLANHost("172.16.0.1"))
         #expect(NativeKallistiClient.isLANHost("fihadmin.local"))
-        #expect(!NativeKallistiClient.isLANHost("hermes-relay.fihonline.net"))
+        #expect(!NativeKallistiClient.isLANHost("relay.example.test"))
         #expect(!NativeKallistiClient.isLANHost("relay.example.com"))
     }
 

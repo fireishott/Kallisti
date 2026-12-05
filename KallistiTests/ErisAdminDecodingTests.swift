@@ -31,7 +31,7 @@ final class ErisAdminDecodingTests: XCTestCase {
 
     func testSkillWithNoArchiveDecodes() throws {
         let payload = """
-        {"enabled":true,"ok":true,"dir":"/home/fihadmin/.config/kallisti/skills","skills":[
+        {"enabled":true,"ok":true,"dir":"/home/operator/.config/kallisti/skills","skills":[
           {"key":"dsh-image-vision-routing","name":"Image vision routing",
            "description":"Route images to a vision model","path":"/skills/x.md","enabled":true,
            "bytes":1200,"origin":"operator","state":"active","pinned":false,"editable":true,
