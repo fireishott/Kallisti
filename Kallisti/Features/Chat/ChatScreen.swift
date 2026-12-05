@@ -845,6 +845,22 @@ struct ChatScreen: View {
                 }
                 // Compact: same bounded chip as iPhone
                 compactStatusControl
+                // Build 277: a guaranteed fallback.
+                //
+                // `ViewThatFits` renders NOTHING when no alternative fits, and
+                // this one had no last resort - so a narrow principal slot could
+                // empty the whole bar. The pill is the entire point of that slot;
+                // if it cannot fit, it must still say something.
+                HStack(spacing: Design.Spacing.xs) {
+                    Circle()
+                        .fill(connectionIndicatorColor)
+                        .frame(width: 6, height: 6)
+                    Text(compactModelName(displayedModelName.map(ModelNamePretty.prettyName) ?? "Model"))
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
@@ -1167,20 +1183,27 @@ struct ChatScreen: View {
             } label: {
                 HStack(spacing: Design.Spacing.xs) {
                     if let model = displayedModelName {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 4) {
-                                chipModelText(ModelNamePretty.prettyName(model))
-                                if modelStore.isLoading {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                }
-                            }
-                            HStack(spacing: 4) {
-                                chipModelText(compactModelName(ModelNamePretty.prettyName(model)))
-                                if modelStore.isLoading {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                }
+                        // Build 277: one Text, not a ViewThatFits.
+                        //
+                        // This was a `ViewThatFits` with two alternatives and no
+                        // fallback. When neither alternative fit the space the
+                        // toolbar actually offered, it rendered NOTHING - a
+                        // zero-width pill - while the connection dot and context
+                        // ring either side still laid out. Screenshots 13 seconds
+                        // apart in one session show exactly that: the top bar
+                        // reading `round 4/50  2:54` with no model, then
+                        // `DeepSeek V4.1 Fl...  2:54` with it.
+                        //
+                        // A single `Text` with truncation cannot do that. It
+                        // shrinks to `minimumScaleFactor` and then truncates, so
+                        // the pill always has content and always has width. The
+                        // pretty name is used, and truncation already produces the
+                        // compact form when there is less room.
+                        HStack(spacing: 4) {
+                            chipModelText(ModelNamePretty.prettyName(model))
+                            if modelStore.isLoading {
+                                ProgressView()
+                                    .controlSize(.mini)
                             }
                         }
                     } else if modelStore.isLoading {
