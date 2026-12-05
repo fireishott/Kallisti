@@ -12,6 +12,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 276
+
+- **Video uploads work, and the limit that was refusing them was not the one in
+  the error.** Four caps sat in this chain; the binding one was the transport:
+
+  | | before | now |
+  |---|---|---|
+  | phone picker (video) | 150 MB | 150 MB |
+  | **phone WebSocket frame** | **64 MB** | **256 MB** |
+  | daemon per file | 25 MB | 200 MB |
+  | daemon per message | 256 MB | 512 MB |
+
+  A video is base64'd into a single WebSocket frame, and base64 costs a third, so
+  a 64 MB frame topped out at about 48 MB of actual file - raising only the daemon
+  limit would have changed a limit the upload never reached. All four moved
+  together.
+- **The daemon can now tell a video from a blob.** It had no video detection at
+  all, so an MP4 was stored and served as `application/octet-stream`. It now
+  recognises the ISO-BMFF video brands (MP4, M4V, QuickTime) and WebM, alongside
+  the still-image brands it already knew.
+- Two compile-time assertions now pin what the old numbers encoded by accident: a
+  single video-sized file must fit inside one message, and the message total must
+  hold more than one of them.
+
 ### Build 275
 
 - **Fixed, properly this time: the status popover and model picker failed to open,
