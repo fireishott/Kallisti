@@ -11,7 +11,7 @@ import Testing
 ///     herald  "Yep - it's plugged in …"                       12 tools        00:00
 ///     user    "Is it charging now?"                                           23:58   ← last
 ///
-/// The backend was clean: one Hermes session
+/// The backend was clean: one Kallisti session
 /// (`run_d67a4e48f4f342ec8380f9076f004fb8`), four rows, correct order,
 /// and `GET /v1/sessions/{id}/conversation` served them in that order.  The
 /// transcript was scrambled by `mergeConversationMetadata`'s anchor splice.
@@ -170,7 +170,7 @@ struct B21FollowUpOrderTests {
 
     @Test("A prompt the server has not persisted yet keeps its place")
     func unpersistedPromptKeepsItsPlace() {
-        // The other timing: the poll fires before Hermes has written the user
+        // The other timing: the poll fires before Kallisti has written the user
         // turn, so the prompt is genuinely local-only and must splice in after
         // the previous reply — still above its own placeholder.
         let serverU1 = UUID(), localA1 = UUID(), localU2 = UUID(), placeholder = UUID()

@@ -36,7 +36,7 @@ final class TalkStore {
     /// Updated at ~10 Hz during `.listening`.  Drive the orb/meter from this.
     var microphoneLevel: Float = 0
 
-    /// Hermes-native coordinator. Set via `attachHermesCoordinator()` when available.
+    /// Kallisti-native coordinator. Set via `attachKallistiCoordinator()` when available.
     @ObservationIgnored var hermesCoordinator: HermesTalkCoordinator?
 
     /// Cached API key holder for Keychain access. Set by AppContainer.
@@ -76,7 +76,7 @@ final class TalkStore {
         durationTask = nil
     }
 
-    /// Attach a Hermes-native coordinator for push-to-talk mode.
+    /// Attach a Kallisti-native coordinator for push-to-talk mode.
     func attachHermesCoordinator(_ coordinator: HermesTalkCoordinator) {
         hermesCoordinator = coordinator
         coordinator.onStateChange = { [weak self] state in
@@ -134,7 +134,7 @@ final class TalkStore {
         await coordinator.stopListeningAndProcess()
     }
 
-    /// Map HermesTalkCoordinator.State to VoiceState.
+    /// Map KallistiTalkCoordinator.State to VoiceState.
     private func applyHermesState(_ state: HermesTalkCoordinator.State) {
         switch state {
         case .idle:
@@ -281,12 +281,12 @@ final class TalkStore {
         // an activity has been created via startVoiceSession().
         liveActivity.startVoiceSession()
 
-        // P1-3: isSessionActive is now set by applyHermesState when the
+        // P1-3: isSessionActive is now set by applyKallistiState when the
         // coordinator reaches .listening, not here.  This prevents the
         // "LISTENING" lie when the coordinator never starts.
 
         // Do NOT await this — startListeningWithVAD() does not return until the
-        // full VAD → ASR → Hermes → TTS turn completes. Awaiting it here left
+        // full VAD → ASR → Kallisti → TTS turn completes. Awaiting it here left
         // the activation block below unreachable for the whole turn.
         Task { await coordinator.startListeningWithVAD() }
 
@@ -328,7 +328,7 @@ final class TalkStore {
     }
 
     /// Send an image during an active voice session.
-    /// Not supported in Hermes-native Talk (no realtime vision).
+    /// Not supported in Kallisti-native Talk (no realtime vision).
     @discardableResult
     func sendImage(_ imageData: Data, triggerResponse: Bool = true) -> Bool {
         return false

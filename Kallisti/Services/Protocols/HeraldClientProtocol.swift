@@ -122,7 +122,7 @@ protocol HeraldClientProtocol {
     func loadConversation(id: UUID) async throws -> Conversation
 
     /// Build 31: ensure a server conversation exists for the given local UUID.
-    /// Called before the first message so the connector can create a Hermes
+    /// Called before the first message so the connector can create a Kallisti
     /// session and bind the mapping before the job runs.
     /// - Returns: `true` if the server session was created or already existed.
     func ensureConversation(id: UUID) async -> Bool

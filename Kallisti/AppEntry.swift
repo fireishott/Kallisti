@@ -106,7 +106,7 @@ final class HeraldAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     /// Show banner + sound while app is in the foreground.
     ///
-    /// Implements nav-aware suppression (hermes-mobile pattern): when the user
+    /// Implements nav-aware suppression (Kallisti pattern): when the user
     /// is actively viewing the same conversation that the notification is for,
     /// suppress the banner to avoid self-notifications. All other conversations
     /// still deliver banners normally.

@@ -10,7 +10,7 @@ final class TalkTurnClient {
         self.heraldClient = heraldClient
     }
 
-    /// Submit a user utterance to Hermes and stream the response.
+    /// Submit a user utterance to Kallisti and stream the response.
     /// Returns the final canonical text.
     func submitUtterance(
         _ text: String,

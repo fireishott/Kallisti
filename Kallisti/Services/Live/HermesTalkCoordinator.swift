@@ -210,7 +210,7 @@ final class HermesTalkCoordinator {
         let userItem = TranscriptItem(speaker: .user, text: finalText)
         onTranscript?(userItem)
 
-        // Submit to Hermes
+        // Submit to Kallisti
         state = .thinking
         notifyState()
 

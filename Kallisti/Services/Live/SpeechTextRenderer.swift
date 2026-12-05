@@ -84,7 +84,7 @@ struct SpeechTextRenderer {
         return sentences
     }
 
-    /// Convert canonical Hermes message text to speakable text.
+    /// Convert canonical Kallisti message text to speakable text.
     static func render(_ text: String) -> String {
         var result = text
 

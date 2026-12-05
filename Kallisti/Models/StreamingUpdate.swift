@@ -32,7 +32,7 @@ enum StreamingUpdate: Sendable {
     /// succeeds. Without this the bubble being watched had no chip until the
     /// conversation was reloaded.
     case attachment(MessageAttachment)
-    /// Build 104: out-of-band Hermes system notice (self-improvement review
+    /// Build 104: out-of-band Kallisti system notice (self-improvement review
     /// summaries, memory updates). Rendered as a faint in-transcript line.
     case systemNotice(String)
     /// Build 128.76: the agent parked the turn on a clarify question. The

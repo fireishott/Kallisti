@@ -73,7 +73,7 @@ struct NativeGatewayFeatureClient {
 
     // MARK: - Version info (native mode)
 
-    /// Hermes Agent version string from `hermes version` via cli.exec.
+    /// Kallisti Agent version string from `hermes version` via cli.exec.
     func agentVersion() async throws -> String {
         let raw = try await cliExec(argv: ["version"], timeout: 30)
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -166,7 +166,7 @@ struct NativeGatewayFeatureClient {
         var batteryAvailable: Bool = false
         var batteryPercent: Int?
         var batteryPlugged: Bool = false
-        var hermesHome: String?
+        var daemonHome: String?
         var usageAvailable: Bool = false
     }
 
@@ -227,7 +227,7 @@ struct NativeGatewayFeatureClient {
             if let result = profileResp.result,
                let data = try? JSONEncoder().encode(result),
                let decoded = try? JSONDecoder().decode(ProfileResponse.self, from: data) {
-                snapshot.hermesHome = decoded.home
+                snapshot.daemonHome = decoded.home
             }
         } catch {
             Self.logger.error("gatewayStatus config.get profile failed: \(error.localizedDescription)")
@@ -431,11 +431,11 @@ struct NativeGatewayFeatureClient {
         let output: String?
     }
 
-    /// Hermes host identity for the Settings host row.
+    /// daemon host identity for the Settings host row.
     struct HostInfo {
         var model: String?
         var provider: String?
-        var hermesHome: String?
+        var daemonHome: String?
         var hermesHomeDisplay: String?
         var providerCount: Int = 0
     }
@@ -466,7 +466,7 @@ struct NativeGatewayFeatureClient {
             if let result = profileResp.result,
                let data = try? JSONEncoder().encode(result),
                let decoded = try? JSONDecoder().decode(ProfileResponse.self, from: data) {
-                info.hermesHome = decoded.home
+                info.daemonHome = decoded.home
                 info.hermesHomeDisplay = decoded.display
             }
         } catch {
@@ -481,7 +481,7 @@ struct NativeGatewayFeatureClient {
     /// Auxiliary task overrides from config. Mirrors the dashboard menu so
     /// every aux task the gateway can route is editable from the app.
     /// The list MUST stay in sync with the connector's `AUX_TASKS`
-    /// and the Hermes gateway's `_AUX_TASK_SLOTS` source of truth.
+    /// and the Kallisti daemon's `_AUX_TASK_SLOTS` source of truth.
     /// The wire format is decoded as a [String: TaskConfig] dictionary,
     /// so adding a new auxiliary.* key on the server only requires a
     /// corresponding entry in `auxiliaryCatalog` below.
@@ -500,7 +500,7 @@ struct NativeGatewayFeatureClient {
     /// Static catalog of auxiliary tasks. Order here is the order shown in
     /// the Settings menu and matches the connector AUX_TASKS so the app
     /// and the dashboard agree on which tasks exist. The canonical list
-    /// is the Hermes gateway `_AUX_TASK_SLOTS` (web_server.py).
+    /// is the Kallisti daemon `_AUX_TASK_SLOTS` (web_server.py).
     static let auxiliaryCatalog: [(key: String, label: String)] = [
         ("vision",               "Vision"),
         ("web_extract",          "Web extract"),
@@ -631,7 +631,7 @@ struct NativeGatewayFeatureClient {
 
     // MARK: - Config Editor (Build 128.41)
 
-    /// Fetch the Hermes config.yaml from the connector facade.
+    /// Fetch the daemon config.yaml from the connector facade.
     /// GET /v1/config → { path, size, mtime, content }
     struct ConfigDocument {
         var path: String

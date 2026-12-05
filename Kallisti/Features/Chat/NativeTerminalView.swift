@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Connects to the connector's /v1/terminal WebSocket, which spawns
 /// `hermes --tui` in a real PTY on the host. This view renders the actual
-/// Hermes CLI - ANSI colors, cursor movement, panels, prompt - via
+/// daemon CLI - ANSI colors, cursor movement, panels, prompt - via
 /// SwiftTerm, and forwards keyboard input back through the socket.
 ///
 /// Nothing here is hardcoded: the base URL comes from the app's existing

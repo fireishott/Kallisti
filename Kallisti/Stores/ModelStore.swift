@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-/// Loads the model catalog from the connected Hermes host.
+/// Loads the model catalog from the connected daemon host.
 ///
 /// NATIVE path (preferred): `model.options` over the gateway WebSocket -
 /// the authoritative server-side catalog. Switching goes through

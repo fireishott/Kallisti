@@ -213,7 +213,7 @@ struct GatewayStatusScreen: View {
                         value: batteryDescription(s)
                     )
                 }
-                if let home = s.hermesHome, !home.isEmpty {
+                if let home = s.daemonHome, !home.isEmpty {
                     sectionDivider
                     statRow(label: "HERMES_HOME", value: home)
                 }

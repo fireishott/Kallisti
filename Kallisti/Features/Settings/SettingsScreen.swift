@@ -180,7 +180,7 @@ struct SettingsScreen: View {
             isPresented: restartConfirmationBinding,
             presenting: awaitingPreflight
         ) { preflight in
-            Button("Cancel", role: .cancel) { cancelHermesRestart() }
+            Button("Cancel", role: .cancel) { cancelDaemonRestart() }
             Button("Restart Agent", role: .destructive) {
                 Task { await confirmHermesRestart(preflight: preflight) }
             }
@@ -370,8 +370,8 @@ struct SettingsScreen: View {
         UserDefaults.standard.string(forKey: skippedVersionKey)
     }
 
-    // Build 33: restart-safe Hermes agent restart state machine.
-    // Restart Hermes Agent → preflight → confirmation → idempotent submit →
+    // Build 33: restart-safe Kallisti agent restart state machine.
+    // Restart Kallisti Agent → preflight → confirmation → idempotent submit →
     // poll → healthy/failed. The service itself is app-scoped, so an
     // in-flight restart keeps polling even if Settings is dismissed.
     private enum RestartUIState {
@@ -545,11 +545,11 @@ struct SettingsScreen: View {
 
                 sectionDivider
 
-                // Restart Hermes agent — Build 33 flow: preflight →
+                // Restart Kallisti agent — Build 33 flow: preflight →
                 // confirmation → idempotent submit → poll → healthy/failed.
-                hermesRestartRow
+                daemonRestartRow
 
-                if isHermesRestartActive {
+                if isDaemonRestartActive {
                     sectionDivider
                     restartStatusArea
                 }
@@ -580,7 +580,7 @@ struct SettingsScreen: View {
 
                 sectionDivider
 
-                // Build 128.41: config.yaml editor - fetch/save the Hermes
+                // Build 128.41: config.yaml editor - fetch/save the daemon
                 // config from the host (connector backs up before writing).
                 NavigationLink(value: Route.configEditor) {
                     HStack(spacing: Design.Spacing.sm) {
@@ -1021,7 +1021,7 @@ struct SettingsScreen: View {
     /// Legacy restart path — used only for the connector target. The
     /// pre-Build-33-style call (no Idempotency-Key) is still supported by the
     /// connector, and `RestartResponse` remains the backward-compat decoder.
-    /// The Hermes agent restart uses the new preflight/confirm/operation flow
+    /// The Kallisti agent restart uses the new preflight/confirm/operation flow
     /// below instead.
     /// The daemon's own base URL, with any trailing `/v1` removed.
     ///
@@ -1042,7 +1042,7 @@ struct SettingsScreen: View {
     ///
     /// The button used to do one of two things, and both were wrong against a
     /// daemon: in native mode it asked a `cli.exec` WebSocket for
-    /// `gateway restart`, a Hermes command Eris has no transport for; otherwise
+    /// `gateway restart`, a daemon command Eris has no transport for; otherwise
     /// it posted to the relay's legacy `gw/restart`, which is mounted at the host
     /// root and does not exist under `/v1`. Against Eris that produced the
     /// "Relay request failed with status 405" this button showed.
@@ -1160,7 +1160,7 @@ struct SettingsScreen: View {
         gwRestartTarget = target
         gwRestartResult = nil
 
-        // The Eris daemon is the surface this app is paired with; the Hermes
+        // The Eris daemon is the surface this app is paired with; the daemon
         // connector paths below are legacy and only reachable in a relay build.
         if erisBaseURLString != nil {
             gwRestartResult = await restartErisDaemon()
@@ -1170,7 +1170,7 @@ struct SettingsScreen: View {
             return
         }
 
-        // NATIVE mode: restart the gateway via `hermes gateway restart`
+        // NATIVE mode: restart the gateway via `Kallisti daemon restart`
         // through cli.exec. The gateway runs it locally - no relay token.
         if let featureClient = container.nativeGatewayClient?.featureClient {
             do {
@@ -1226,27 +1226,27 @@ struct SettingsScreen: View {
         gwRestartResult = nil
     }
 
-    // MARK: - Hermes Restart Flow (Build 33)
+    // MARK: - Kallisti Restart Flow (Build 33)
 
     /// True while the restart has a visible status card.
-    private var isHermesRestartActive: Bool {
+    private var isDaemonRestartActive: Bool {
         switch restartState {
         case .inProgress, .healthy, .failed: return true
         case .idle, .loadingPreflight, .awaitingConfirmation: return false
         }
     }
 
-    /// True while the Hermes row must be inert (a restart is loading or
+    /// True while the daemon row must be inert (a restart is loading or
     /// running). The confirmation state keeps the row tappable so the user
     /// can re-initiate if they cancelled the alert.
-    private var isHermesRestartBusy: Bool {
+    private var isDaemonRestartBusy: Bool {
         switch restartState {
         case .loadingPreflight, .inProgress: return true
         case .idle, .awaitingConfirmation, .healthy, .failed: return false
         }
     }
 
-    private var hermesRestartRow: some View {
+    private var daemonRestartRow: some View {
         Button {
             Task { await beginHermesRestart() }
         } label: {
@@ -1256,7 +1256,7 @@ struct SettingsScreen: View {
                 Text(restartRowLabel)
                     .font(Design.Typography.callout)
                     .foregroundStyle(
-                        isHermesRestartBusy
+                        isDaemonRestartBusy
                             ? Design.Colors.secondaryForeground
                             : Design.Colors.foreground
                     )
@@ -1267,7 +1267,7 @@ struct SettingsScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isHermesRestartBusy)
+        .disabled(isDaemonRestartBusy)
         .accessibilityIdentifier("settings.restartAgent")
     }
 
@@ -1307,7 +1307,7 @@ struct SettingsScreen: View {
         }
     }
 
-    /// Status card under the Hermes row while a restart is active.
+    /// Status card under the daemon row while a restart is active.
     @ViewBuilder
     private var restartStatusArea: some View {
         switch restartState {
@@ -1521,7 +1521,7 @@ struct SettingsScreen: View {
         } catch GatewayControlError.stalePreflight {
             // The gateway state moved since preflight — re-fetch and require
             // re-confirmation instead of restarting blind. The notice is set
-            // AFTER beginHermesRestart (which clears it) so the new
+            // AFTER beginKallistiRestart (which clears it) so the new
             // confirmation dialog carries it.
             await beginHermesRestart()
             stalePreflightNotice = "The gateway state changed since you confirmed. Review and confirm again."
@@ -1577,7 +1577,7 @@ struct SettingsScreen: View {
     }
 
     /// Cancel from the confirmation dialog — zero network calls.
-    private func cancelHermesRestart() {
+    private func cancelDaemonRestart() {
         restartState = .idle
         stalePreflightNotice = nil
     }
@@ -1614,7 +1614,7 @@ struct SettingsScreen: View {
                 // user cancel. If the destructive button already moved the
                 // state machine (submit in flight), let it run.
                 if case .awaitingConfirmation = restartState {
-                    cancelHermesRestart()
+                    cancelDaemonRestart()
                 }
             }
         )
@@ -1625,7 +1625,7 @@ struct SettingsScreen: View {
     private var infrastructureSection: some View {
         SettingsSectionView(title: "Infrastructure") {
             VStack(spacing: 0) {
-                // Hermes Host
+                // Kallisti Host
                 HStack(spacing: Design.Spacing.sm) {
                     Image(systemName: hostStatusRowIcon)
                         .font(.system(size: 14))
@@ -3850,7 +3850,7 @@ struct SettingsScreen: View {
 // MARK: - Build 69 (r7) · Update Changelog Window
 
 /// Modal changelog window shown from the Software Update row. Lists what
-/// changed in the pending Hermes Agent update and offers Update Now / Skip.
+/// changed in the pending Kallisti Agent update and offers Update Now / Skip.
 private struct UpdateChangelogSheet: View {
     let info: NativeKallistiClient.HermesUpdateInfo
     @Binding var isUpdating: Bool

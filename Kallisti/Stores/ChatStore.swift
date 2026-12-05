@@ -336,7 +336,7 @@ final class ChatStore {
     /// Relay-assigned job ID for the active streaming attempt. Updated by the
     /// consumer when `.messageSent` arrives; read by the watchdog when it
     /// returns `.stalled(jobID)` so the polling fallback reattaches to the
-    /// same Hermes run instead of minting a second one. Reset at the start
+    /// same Kallisti run instead of minting a second one. Reset at the start
     /// of every attempt; nil between attempts.
     private var acceptedJobID: UUID?
     private var activeStreams: [UUID: UUID] = [:]  // jobId → placeholderId
@@ -389,7 +389,7 @@ final class ChatStore {
     /// resubmitted the generation — wasting real money per loop.
     // Build 128.52: bumped 600s -> 1200s so deep (100+ turn) sessions with
     // long tool chains (terminal pipelines, image lanes, multi-stage
-    // research) are not killed mid-thought. The Hermes gateway allows 1800s
+    // research) are not killed mid-thought. The Kallisti daemon allows 1800s
     // per turn; 1200 leaves a 10-minute cushion on top of the 300s
     // no-progress window and still guarantees a terminal state.
     static var absoluteJobDeadline: Duration = .seconds(1200)
@@ -479,7 +479,7 @@ final class ChatStore {
     private var foregroundElapsedSinceLastProgress: TimeInterval {
         let wall = Date.now.timeIntervalSince(streamingProgressAt)
         guard let bg = streamBackgroundedAt else { return wall }
-        // Don't pause watchdog when no tokens received yet (waitingForHermes).
+        // Don't pause watchdog when no tokens received yet (waitingForKallisti).
         if sendPhase == .waitingForHermes { return wall }
         let suspended = Date.now.timeIntervalSince(bg)
         return max(0, wall - suspended)
@@ -637,7 +637,7 @@ final class ChatStore {
     /// the local-stream machinery (watchdog, scroll-to-bottom, Live Activity).
     var isServerTurnActive: Bool { serverTurnPlaceholderID != nil }
 
-    /// Build 33: set while a Hermes gateway restart is in flight. Sends are
+    /// Build 33: set while a Kallisti daemon restart is in flight. Sends are
     /// queued visibly instead of being submitted to a dying gateway, streams
     /// are suspended, and the status indicator reports the restart.
     private(set) var restartInProgress = false
@@ -671,7 +671,7 @@ final class ChatStore {
         heraldClient.connectionStatus = status
     }
 
-    /// Dynamic slash command catalog fetched from the connected Hermes host.
+    /// Dynamic slash command catalog fetched from the connected daemon host.
     /// Includes gateway commands, installed skills, custom personalities,
     /// and hidden quick-command metadata for manual slash dispatch.
     private(set) var commandCatalog: [SlashCommand] = SlashCommand.allBuiltIn
@@ -926,7 +926,7 @@ final class ChatStore {
     /// outbox now owns the text, so a force-quit at any later point cannot
     /// lose the message.
     ///
-    /// During a Hermes gateway restart this still enqueues durably (state
+    /// During a Kallisti daemon restart this still enqueues durably (state
     /// `.queued`) and appends the optimistic row plus the explanatory system
     /// message — `submitNextEligible` no-ops until `resumeAfterRestart()`.
     @discardableResult
@@ -1009,7 +1009,7 @@ final class ChatStore {
                     lastError: nil,
                     installationId: nil,
                     deviceId: nil,
-                    hermesSessionId: nil,
+                    daemonSessionId: nil,
                     requestId: nil,
                     attemptID: nil,
                     updatedAt: .now
@@ -1050,7 +1050,7 @@ final class ChatStore {
             lastError: nil,
             installationId: nil,
             deviceId: nil,
-            hermesSessionId: nil,
+            daemonSessionId: nil,
             requestId: nil,
             attemptID: nil,
             updatedAt: .now
@@ -1297,16 +1297,16 @@ final class ChatStore {
             return
         }
 
-        // Build 103 WS-A: ALWAYS ensure a server-backed Hermes session exists
+        // Build 103 WS-A: ALWAYS ensure a server-backed Kallisti session exists
         // before the first POST.  Build 102 conditionally called
         // ensureConversation only when `currentConversation?.id != targetID`,
         // but POST /v1/sessions echoes back the local UUID without creating
-        // a real Hermes session — so equality was meaningless, the check
+        // a real Kallisti session — so equality was meaningless, the check
         // was always skipped, and the first message landed on an unbound
         // conversation (HTTP 409 `conversation_not_ensured`).
         //
         // Identity equality is not proof of server provisioning. The server
-        // decides when a conversation is bound to a real Hermes session;
+        // decides when a conversation is bound to a real Kallisti session;
         // iOS must always request provisioning and await a typed ready
         // signal before submitting. ensureConversation is fail-closed.
         // Build 32 (latency): ensureConversation now uses a cheap metadata
@@ -2199,7 +2199,7 @@ final class ChatStore {
                 // Build 128.52: before re-arming the stall snapshot, ask
                 // the server whether the job is actually still running.
                 // A long tool chain (terminal pipelines, image lanes) can
-                // keep Hermes busy for minutes with zero deltas reaching
+                // keep Kallisti busy for minutes with zero deltas reaching
                 // the client; re-marking stalled every 5 polls is exactly
                 // the "Stream stalled - 24s elapsed - attempt 1" banner
                 // Curtis saw while `tool: terminal (263s)` was legitimately
@@ -2495,7 +2495,7 @@ final class ChatStore {
             // Build 64: surface a human lastActivity label for
             // the banner. "model loading" is the natural value
             // here because the relay has just accepted the job
-            // and Hermes is still working server-side.
+            // and Kallisti is still working server-side.
             self.recordStreamingActivity(label: "model loading")
             // Durable outbox: job accepted — record the jobID so
             // relaunch recovery can settle the job via the relay.
@@ -3351,8 +3351,8 @@ final class ChatStore {
             // Build 64: honor the same thinkingOnlyTimeout / sendPhase
             // split the legacy watchdog already uses. The structured
             // watchdog previously used Self.watchdogTimeout (300s)
-            // unconditionally, so a Hermes prefill that had not yet
-            // sent its first token sat in waitingForHermes for the full
+            // unconditionally, so a Kallisti prefill that had not yet
+            // sent its first token sat in waitingForKallisti for the full
             // 300s no-progress window instead of the 60s thinking-only
             // budget.
             let stallTimeout: Duration = self.sendPhase == .waitingForHermes
@@ -3821,7 +3821,7 @@ final class ChatStore {
 
     // MARK: - Gateway restart suspension (Build 33)
 
-    /// Called when a Hermes gateway restart is confirmed and in progress.
+    /// Called when a Kallisti daemon restart is confirmed and in progress.
     /// The gateway is about to go down, so no stream or poll can complete:
     /// invalidate every in-flight stream/poll, settle placeholders as
     /// interrupted, and flip the UI into the restarting state. New sends are
@@ -4374,7 +4374,7 @@ final class ChatStore {
             }
 
             // Build 31 (fix): continuation context is transport metadata.
-            // The tail snippet helps Hermes resume, but must never appear as
+            // The tail snippet helps Kallisti resume, but must never appear as
             // canonical user content in the transcript, copy/share, TTS, or
             // notifications.  Prior code prepended it directly to the user
             // text, which was persisted and displayed as a visible bubble.
@@ -5999,7 +5999,7 @@ final class ChatStore {
             refreshedConversation.messages[index].timestamp = local.timestamp
         }
 
-        // Turn projection dedup.  Hermes persists one assistant row per tool
+        // Turn projection dedup.  Kallisti persists one assistant row per tool
         // boundary; the matching loop above copies the placeholder's reasoning and
         // tool timeline onto EVERY row sharing that jobId.  Keep those artifacts
         // only on the last row of each jobId so the UI shows one "Thought process"

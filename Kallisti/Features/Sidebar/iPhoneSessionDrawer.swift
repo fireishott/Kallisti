@@ -394,7 +394,7 @@ struct iPhoneSessionDrawer: View {
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
-            // Build 128.41: copy the REAL Hermes session id (state.db id,
+            // Build 128.41: copy the REAL Kallisti session id (state.db id,
             // e.g. 20260815_194256_f67d9a) for paste into hermes -r or an
             // @session link. Falls back to the app-facing UUID when the
             // connector hasn't populated sessionKey yet.

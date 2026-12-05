@@ -10,7 +10,7 @@ struct SessionSummary: Codable, Identifiable, Hashable, Sendable {
     var source: String?
     var isPinned: Bool
     var isArchived: Bool
-    /// The real Hermes session id (e.g. 20260815_194256_f67d9a) as stored
+    /// The real Kallisti session id (e.g. 20260815_194256_f67d9a) as stored
     /// in state.db. The app-facing id is a deterministic UUID alias;
     /// this is what you'd paste into hermes -r or an @session link.
     var sessionKey: String?

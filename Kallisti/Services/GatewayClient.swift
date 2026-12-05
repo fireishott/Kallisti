@@ -3,7 +3,7 @@ import os
 
 // MARK: - JSON-RPC 2.0 Gateway Client
 
-/// Native Swift gateway client for the Hermes JSON-RPC 2.0 WebSocket protocol.
+/// Native Swift gateway client for the daemon JSON-RPC 2.0 WebSocket protocol.
 ///
 /// This client connects to the relay's WebSocket endpoint and implements the
 /// same protocol as the Desktop's `JsonRpcGatewayClient`. It is transport-only:

@@ -243,7 +243,7 @@ final class LiveHeraldClient: HeraldClientProtocol {
         let attachments: [AttachmentPayload]?
         let reasoningEffort: String?
         /// Build 31 (fix): retry continuation context.  When present, the connector
-        /// prepends this to the Hermes input so the model resumes from the cut-off
+        /// prepends this to the daemon input so the model resumes from the cut-off
         /// point, but stores only `cleanText` (the original user prompt) in the
         /// canonical user message.  Never displayed in transcripts or notifications.
         let continuationContext: String?
@@ -684,7 +684,7 @@ final class LiveHeraldClient: HeraldClientProtocol {
 
     /// Build 31: ensure a server conversation exists for the given local UUID.
     /// Called before the first message in a new conversation so the connector
-    /// can create a Hermes session and bind the mapping before the job runs.
+    /// can create a Kallisti session and bind the mapping before the job runs.
     /// Without this, the first message's conversationId is a random UUID with
     /// no server session behind it, and the connector falls through to its
     /// process-wide singleton.
@@ -808,7 +808,7 @@ final class LiveHeraldClient: HeraldClientProtocol {
         // Build 31: never send with a nil conversationId — that path
         // forced the connector to fall through to the process-wide
         // singleton, collapsing all device conversations onto one
-        // Hermes session.  If currentConversation isn't set yet, use
+        // Kallisti session.  If currentConversation isn't set yet, use
         // a fresh UUID that the connector will bind on its side.
         let resolvedConversationId: UUID
         if let id = currentConversation?.id {

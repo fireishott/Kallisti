@@ -511,7 +511,7 @@ struct iPadSidebarView: View {
             Label("Archive", systemImage: "archivebox")
         }
 
-        // Build 128.41: copy the REAL Hermes session id for paste into
+        // Build 128.41: copy the REAL Kallisti session id for paste into
         // hermes -r or an @session link.
         Button {
             UIPasteboard.general.string = session.sessionKey ?? session.id.uuidString

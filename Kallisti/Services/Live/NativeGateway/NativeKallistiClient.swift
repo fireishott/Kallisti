@@ -809,7 +809,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
         return ISO8601DateFormatter().date(from: s)
     }
 
-    /// Stable identity for a Hermes history row. The native gateway does not
+    /// Stable identity for a Kallisti history row. The native gateway does not
     /// expose a UUID, but it does expose the immutable state.db row id. Using a
     /// deterministic UUID prevents each refresh from turning every historical
     /// message into a brand-new row in ChatStore's reconciliation pass.
@@ -870,7 +870,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
         var at: Int?
     }
 
-    /// Live state of an in-flight Hermes update (Build 128.49).
+    /// Live state of an in-flight Kallisti update (Build 128.49).
     struct UpdateProgress: Decodable {
         var state: String?        // idle | running | done | failed
         var exitCode: Int?
@@ -947,7 +947,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
         }
     }
 
-    /// Build 128.49: poll the in-flight Hermes update for live output lines
+    /// Build 128.49: poll the in-flight Kallisti update for live output lines
     /// and terminal state (done/failed + exit code).
     func updateProgress() async -> UpdateProgress? {
         struct Envelope: Decodable {
@@ -1769,7 +1769,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
         // The raw MEDIA: directives are converted to authenticated inline
         // image Markdown using the same normalized path logic as streaming.
         let mediaBaseURL = gatewayBaseURL
-        // Fetch real per-row timestamps from the connector facade. Hermes'
+        // Fetch real per-row timestamps from the connector facade. Kallisti'
         // session.history omits `timestamp`, so without this every history row
         // is re-stamped with the phone clock on each reload (drifting
         // timestamps + apparent reordering). The facade serves state.db
