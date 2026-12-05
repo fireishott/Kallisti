@@ -366,6 +366,18 @@ struct HeraldApp: App {
             container.router.popToRoot()
             container.router.switchToTab(.chat)
             container.router.navigate(to: .permissions)
+        case "approvals":
+            // Build 273: the widget's most urgent state links to the chat, where
+            // the approval banner lives. Approvals are view state inside
+            // ChatScreen rather than a route, so this is as close as a URL can
+            // get without inventing a sheet destination the screen would ignore.
+            container.router.activeSheet = nil
+            container.router.popToRoot()
+            container.router.switchToTab(.chat)
+        case "cron":
+            container.router.activeSheet = nil
+            container.router.popToRoot()
+            container.router.switchToTab(.settings)
         case "share":
             if let params = ShareURLParser.parse(url) {
                 Task { @MainActor in

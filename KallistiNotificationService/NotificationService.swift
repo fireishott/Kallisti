@@ -25,7 +25,7 @@ class NotificationService: UNNotificationServiceExtension {
 
         switch pushType {
         case "job.completed":
-            bestAttemptContent.title = "Herald Response"
+            bestAttemptContent.title = "Kallisti"
             // First 200 chars of response as body preview
             let response = userInfo["response"] as? String ?? userInfo["resultText"] as? String ?? ""
             bestAttemptContent.body = String(response.prefix(200))
@@ -36,7 +36,7 @@ class NotificationService: UNNotificationServiceExtension {
             bestAttemptContent.sound = .default
 
         case "job.failed":
-            bestAttemptContent.title = "Herald Error"
+            bestAttemptContent.title = "Kallisti"
             let errorText = userInfo["error"] as? String ?? userInfo["errorText"] as? String ?? "Request failed"
             bestAttemptContent.body = String(errorText.prefix(200))
             bestAttemptContent.sound = .default
@@ -52,7 +52,7 @@ class NotificationService: UNNotificationServiceExtension {
 
         case "gateway.disconnected":
             bestAttemptContent.title = "Gateway Disconnected"
-            bestAttemptContent.body = "Herald lost connection to Hermes. Tap to investigate."
+            bestAttemptContent.body = "Kallisti lost its connection. Tap to reconnect."
             bestAttemptContent.sound = .default
 
         case "gateway.reconnected":

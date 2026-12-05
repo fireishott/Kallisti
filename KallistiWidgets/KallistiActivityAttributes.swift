@@ -100,5 +100,5 @@ struct KallistiActivityAttributes: ActivityAttributes, Sendable {
     }
 
     /// Immutable for the lifetime of the activity.
-    var agentName: String = "Herald"
+    var agentName: String = "Kallisti"
 }
