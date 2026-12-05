@@ -834,7 +834,7 @@
 		589A4291848ED4D2A446FE46 /* SharedTokenBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedTokenBridge.swift; sourceTree = "<group>"; };
 		5A38B068F11DC35FEDD3F761 /* NoteExportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteExportSheet.swift; sourceTree = "<group>"; };
 		5A3FB64B7571CF6001DD552F /* ChatOutboxRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatOutboxRecord.swift; sourceTree = "<group>"; };
-		5AAE53F3F2DE1B4C835737F3 /* HeraldWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeraldWidgetData.swift; sourceTree = "<group>"; };
+		5AAE53F3F2DE1B4C835737F3 /* HeraldWidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HeraldWidgetData.swift; path = Kallisti/Models/HeraldWidgetData.swift; sourceTree = SOURCE_ROOT; };
 		5AB1CAF14D8104F56EE18262 /* TerminalViewSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalViewSearch.swift; sourceTree = "<group>"; };
 		5B52676C9276995D5F7B583F /* MimoFixtureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MimoFixtureTests.swift; sourceTree = "<group>"; };
 		5B567B5118EA6E979E51686A /* SpeechRecognizing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizing.swift; sourceTree = "<group>"; };
