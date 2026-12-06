@@ -1636,12 +1636,11 @@ struct ChatScreen: View {
                             MessageBubble(
                                 message: message,
                                 textColorHex: settingsStore.settings.chatTextColorHex,
-                                // Build 291: the pane is no longer passed down.
-                                // `ReasoningView` measures the pane it is inside,
-                                // so handing it to every bubble was a resize
-                                // feedback loop with no benefit - and it allocated
-                                // an implicit animation per frame change while the
-                                // Duo switched displays.
+                                // Build 292: the pane is supplied again, but it is
+                                // quantised (32pt buckets) and it is NOT part of the
+                                // bubble's equality, so passing it cannot invalidate
+                                // the transcript. Only `ReasoningView` reads it.
+                                availableHeight: transcriptPaneHeight > 0 ? transcriptPaneHeight : nil,
                                 onRetry: { failedMessage in
                                     Task { await chatStore.retryMessage(failedMessage) }
                                 },

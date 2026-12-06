@@ -53,25 +53,23 @@ struct ReasoningView: View {
         )
     }
 
-    /// The pane this view is actually inside, preferring the locally measured
-    /// value and falling back to whatever the caller supplied.
+    /// The pane this view may occupy. Supplied by the caller, which measures it
+    /// once and quantises it, so this does not measure itself.
     private var effectiveAvailableHeight: CGFloat {
-        if measuredPane > 0 { return measuredPane }
-        return availableHeight ?? UIScreen.main.bounds.height
+        availableHeight ?? UIScreen.main.bounds.height
     }
 
     /// Height this view may occupy. `nil` means "not supplied" and falls back to
     /// the screen so unmigrated call sites behave exactly as before.
     var availableHeight: CGFloat?
 
-    // Build 287: measure the pane here instead of taking it as a parameter.
+    // Build 292: the pane comes in as a parameter, NOT from a geometry callback.
     //
-    // The transcript used to pass the pane height into every `MessageBubble`, and
-    // that value was part of the bubble's equality - so a fold invalidated every
-    // row at once and ran an O(messages) layout pass inside one watchdog window
-    // (the `UIScrollView _updatePockets` stack in the crash reports). Reading it
-    // in this view means a fold re-sizes the reasoning viewport alone.
-    @State private var measuredPane: CGFloat = 0
+    // 288 had this view measure itself with `onGeometryChange`. That put a state
+    // write inside every reasoning bubble, so a rotation fired N callbacks and N
+    // invalidations - the `setFrame` storm the rotate watchdog reports show at
+    // 30.32s CPU. One measurement in the parent, quantised, is enough.
+
 
     private var viewportHeight: CGFloat {
         isLarge ? largeViewportHeight : streamingViewportHeight
@@ -91,16 +89,6 @@ struct ReasoningView: View {
                 .stroke(isStreaming ? Design.Brand.accent.opacity(0.35) : Design.Colors.divider,
                         lineWidth: 1)
         )
-        // Build 287: track the pane locally, so a fold re-sizes this viewport
-        // without invalidating the whole transcript.
-        .onGeometryChange(for: CGFloat.self) { geometry in
-            geometry.size.height
-        } action: { newHeight in
-            // Only the containing scroll view's height matters here, and it is
-            // far larger than this view; a value smaller than the viewport is
-            // this view's own height, not the pane, so ignore it.
-            if newHeight > measuredPane { measuredPane = newHeight }
-        }
         // task(id:) so state re-syncs on value change AND on LazyVStack re-mount.
         .task(id: isStreaming) {
             if isStreaming {
