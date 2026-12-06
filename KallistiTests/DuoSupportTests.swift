@@ -220,10 +220,19 @@ struct DuoLaptopModeTests {
         #expect(!DuoLaptopMode.isLaptopPose(geometry(height: 1000, foldY: 950)))
     }
 
-    @Test("Exactly at the minimum clears it")
-    func boundaryIsInclusive() {
-        // minY 200, below 200 - the documented floor means usable.
-        #expect(DuoLaptopMode.isLaptopPose(geometry(height: 408, foldY: 200)))
+    @Test("A fold that is barely past one pane is not a deck")
+    func shallowFoldIsNotLaptop() {
+        // Build 284: this passed the old two-halves-are-big check and produced a
+        // keyboard-sized empty band at the bottom with no keyboard on screen.
+        // 400pt of 2000 is a shallow fold, not a working deck.
+        #expect(!DuoLaptopMode.isLaptopPose(geometry(height: 2000, foldY: 400)))
+    }
+
+    @Test("A deck-sized fold is a laptop")
+    func deckFoldIsLaptop() {
+        // Past 40% of the height: the lower half really is a deck.
+        #expect(DuoLaptopMode.isLaptopPose(geometry(height: 1000, foldY: 520)))
+        #expect(DuoLaptopMode.isLaptopPose(geometry(height: 2000, foldY: 1100)))
     }
 
     @Test("An unmeasured pane is never a laptop")
