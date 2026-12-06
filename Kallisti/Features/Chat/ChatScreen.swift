@@ -1286,12 +1286,27 @@ struct ChatScreen: View {
                         .font(Design.Typography.callout)
                         .foregroundStyle(Design.Colors.secondaryForeground)
                 } else if let model = displayedModelName {
-                    MarqueeText(text: ModelNamePretty.prettyName(model)) {
-                        Text(ModelNamePretty.prettyName(model))
-                            .font(.system(.subheadline, design: .monospaced, weight: .semibold))
-                            .foregroundStyle(Design.Colors.foreground)
-                            .lineLimit(1)
-                    }
+                    // Build 278: a plain Text, not a MarqueeText.
+                    //
+                    // `MarqueeText` is built on a `GeometryReader`, and a
+                    // GeometryReader has NO intrinsic size - it fills whatever it
+                    // is offered. Inside a popover, whose width is itself
+                    // proposed from the content, that is circular: the popover
+                    // sized to the reader, the reader filled the popover. What
+                    // rendered was a very wide, mostly empty bubble with the
+                    // glyphs smeared across it - reported as "a small fucked up
+                    // bubble", and measured at 1381x152 px of sparse content for a
+                    // name that is 24 characters long.
+                    //
+                    // A model name in a popover does not need to scroll. The
+                    // marquee belongs in a fixed-width toolbar slot, where it has
+                    // a defined container to scroll inside.
+                    Text(ModelNamePretty.prettyName(model))
+                        .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                        .foregroundStyle(Design.Colors.foreground)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if modelStore.isError {
                     VStack(alignment: .leading, spacing: Design.Spacing.xs) {
                         Text(modelStore.errorMessage ?? "Failed to load models")
@@ -1406,7 +1421,20 @@ struct ChatScreen: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(width: 230, alignment: .leading)
+        // Build 278: a fixed width is not enough. The Switch Model row below ends
+        // in a `Spacer()`, which is flexible in BOTH axes: with no height
+        // constraint it could expand, and because the row is the last child the
+        // popover grew with it instead of sizing to its text. The result is the
+        // wide, mostly-empty bubble with the glyphs smeared across it.
+        //
+        // `fixedSize` on the vertical axis makes the bubble the size of what it
+        // actually contains, so the Spacer can only distribute leftover width.
+        // Width is fixed; height must hug the content. `fixedSize` only on the
+        // vertical axis, so the Spacer inside the Switch Model row can take up
+        // horizontal slack and nothing else. Applying it to both axes would let
+        // the width float again.
+        .frame(width: 280, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Design.Spacing.lg)
         .padding(.vertical, Design.Spacing.lg)
     }
