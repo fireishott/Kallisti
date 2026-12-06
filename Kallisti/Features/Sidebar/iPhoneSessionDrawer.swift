@@ -49,7 +49,22 @@ struct iPhoneSessionDrawer: View {
 
                 Spacer()
             }
-            .offset(x: isOpen ? min(0, dragOffset) : -drawerWidth + dragOffset)
+            // Build 282: closed means the drawer is at least one full width to
+            // the left - never "mostly off".
+            //
+            // The old expression was `-drawerWidth + dragOffset`. `drawerWidth`
+            // is derived from the GeometryReader, so when a rotation changed the
+            // width while `dragOffset` held a stale value, the sum could land a
+            // few points short of fully hidden and leave a sliver of the drawer
+            // and its rounded corner visible. That is the "half exposed sidebar"
+            // in the closed-state rotation report.
+            //
+            // `min(-drawerWidth, -drawerWidth + dragOffset)` cannot be short:
+            // any positive residual is discarded, so the closed position is a
+            // guarantee rather than an arithmetic result.
+            .offset(x: isOpen
+                    ? min(0, dragOffset)
+                    : min(-drawerWidth, -drawerWidth + dragOffset))
             .animation(Design.Motion.standard, value: isOpen)
             .animation(.interactiveSpring, value: dragOffset)
 
