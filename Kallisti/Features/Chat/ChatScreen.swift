@@ -1529,9 +1529,19 @@ struct ChatScreen: View {
     /// still crashes, the cost is elsewhere in the chat chrome and the transcript was
     /// never the target.
     static var isTranscriptFlattened: Bool {
+        // Build 314: ON BY DEFAULT for one measurement build.
+        //
+        // A launch flag needs a console, and the diagnostic route has already cost more
+        // time than the measurement is worth. This build ships with the transcript
+        // replaced, so installing it and folding the Duo answers the question with no
+        // extra steps: if the fold survives, the transcript is the entire cost and the
+        // fix is to virtualise it. If it still crashes, the cost is elsewhere.
+        //
+        // Setting `-KallistiFlatTranscript NO` restores the real transcript.
         if UserDefaults.standard.bool(forKey: "KallistiFlatTranscript") { return true }
-        if ProcessInfo.processInfo.environment["KallistiFlatTranscript"] == "YES" { return true }
-        return ProcessInfo.processInfo.arguments.contains("-KallistiFlatTranscript")
+        if ProcessInfo.processInfo.environment["KallistiFlatTranscript"] == "NO" { return false }
+        if ProcessInfo.processInfo.arguments.contains("-KallistiFullTranscript") { return false }
+        return true
     }
 
     @ViewBuilder
