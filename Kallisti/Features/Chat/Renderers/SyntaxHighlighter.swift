@@ -61,7 +61,26 @@ struct SyntaxHighlighter {
 
     /// Returns an AttributedString with syntax coloring for the given language.
     /// Falls back to plain off-white text for unknown languages.
-    static func tokenize(code: String, language: String?) -> AttributedString {
+    /// Cached tokenisation.
+    ///
+    /// Build 287: `tokenize` was called from a `Text(...)` initialiser inside
+    /// `CodeBlockView.body`, so every re-evaluation of that body re-split and
+    /// re-built the attributed string from scratch - the same
+    /// `_StringGuts.append` work the fold watchdog names in its faulting stack.
+    /// A code block does not change when the pane does, so the result is cached
+    /// by (language, code).
+    @MainActor private static var cache: [String: AttributedString] = [:]
+
+    @MainActor static func tokenize(code: String, language: String?) -> AttributedString {
+        let key = (language ?? "") + "\u{0}" + code
+        if let hit = cache[key] { return hit }
+        let built = build(code: code, language: language)
+        if cache.count > 256 { cache.removeAll(keepingCapacity: true) }
+        cache[key] = built
+        return built
+    }
+
+    private static func build(code: String, language: String?) -> AttributedString {
         let lang = language?.lowercased() ?? ""
         guard let kwSet = keywords[lang] else {
             var attr = AttributedString(code)
