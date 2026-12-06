@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 288
+
+- **CPU down 40.88s → 12.31s from the text caches, still over the allowance.** The
+  stack went back to `UIScrollView _updatePockets` under `willAnimateRotation`, so
+  the remaining cost is the transcript re-laying out every row on a fold.
+  `availableHeight` was still passed into every `MessageBubble` and remained part of
+  its equality. 286 had narrowed the comparison to bubbles that render a reasoning
+  viewport, but the value is constructed for every row, so a fold still compared the
+  whole transcript and ran an O(messages) `setFrame` pass inside a single watchdog
+  window.
+
+  It is out of bubble equality entirely now, and `ReasoningView` measures the pane
+  it is actually inside. A fold re-sizes that one viewport instead of invalidating
+  every message in the list.
+
 ### Build 287
 
 - **The fold crash is text layout, not layout bookkeeping - and 286 made it worse.**
