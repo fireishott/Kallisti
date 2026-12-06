@@ -679,12 +679,32 @@ final class PasteInterceptingTextView: UITextView {
     /// width, the flag settles correctly and the box collapses to the text.
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Build 307: only re-measure when the WIDTH actually changed.
+        //
+        // `needsScroll` performs a full `sizeThatFits` text measurement at infinite
+        // height - a real text layout. It ran on every `layoutSubviews`, and a
+        // window rotation calls that for every frame change, so the composer
+        // re-measured its whole text repeatedly while the Duo switched displays.
+        // The crash stack is UIKit resizing subviews with no app code above it:
+        //
+        //   _UIView(Geometry) _applyISEngineLayoutValuesToBounds
+        //   _resizeWithOldSuperviewSize -> _updateConstraintsAsNecessaryAndApplyLayout
+        //     <- willAnimateRotationToInterfaceOrientation
+        //
+        // Wrapping only changes when the width changes, and every height-only
+        // relayout can skip the measurement entirely.
+        let width = bounds.width
+        guard width != lastMeasuredWidth else { return }
+        lastMeasuredWidth = width
         let shouldScroll = PasteAwareComposerTextView.needsScroll(self)
         if isScrollEnabled != shouldScroll {
             isScrollEnabled = shouldScroll
             invalidateIntrinsicContentSize()
         }
     }
+
+    /// Width the last `needsScroll` measurement was taken at.
+    private var lastMeasuredWidth: CGFloat = -1
 
     /// Hardware keyboard shift+Return inserts a newline instead of sending
     /// (the old TextField onKeyPress `.ignored` path for shifted returns).
