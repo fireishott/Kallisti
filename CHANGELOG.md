@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 311
+
+- **The transcript stack had no width, so every row negotiated its own.** Reported with
+  an exact matrix: Chat crashes **only** folding outside-to-inside, and the inner screen
+  goes **black** first; Settings never crashes; Chat is fine folding the other way.
+
+  Black means no frame completed - a layout that never resolves, not one that is merely
+  slow. A `LazyVStack` inside a vertical `ScrollView` is proposed the scroll view's
+  width, but without a constraint each row may argue for its own, and rows contain
+  wrapping text, code blocks, tables and images. On the narrow outer display there is no
+  room to argue and it settles. On the wide inner display there is, and the negotiation
+  never converges.
+
+  One full-width frame on the stack gives every row a known width. This also explains
+  why 310's bounded window helped without fixing it: fewer rows were negotiating, rather
+  than none.
+- Verified on the iPad simulator, which is regular-width like the Duo's inner screen: all
+  four orientation and background transitions pass.
+
 ### Build 310
 
 - **The transcript rendered the entire conversation, and that is why the fold died.**
