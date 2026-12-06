@@ -1475,7 +1475,7 @@ struct ChatScreen: View {
     /// remain reachable by scrolling up, they are simply not all live in the view
     /// tree at the same time. 80 is several screens of context in either pose, which
     /// is more than a person reads before scrolling.
-    static let liveTranscriptWindow = 80
+    nonisolated static let liveTranscriptWindow = 80
 
     nonisolated static func transcriptRows(
         _ messages: [Message],
