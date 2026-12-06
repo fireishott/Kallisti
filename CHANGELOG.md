@@ -12,6 +12,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 285
+
+- **The rotation crash, finally named by the crash reports.** All three `.ips` files
+  are `0x8BADF00D`, the scene-update watchdog, and the rotation one carries this
+  stack:
+
+  ```
+  window:willAnimateRotationToInterfaceOrientation
+    -> _UITabBarControllerAdaptiveVisualStyle
+         _updateContentLayoutForSidebarAppearanceIfNeeded
+       -> UIScrollView layoutSubviews -> _updatePockets
+  ```
+
+  Termination: *"exhausted real (wall clock) time allowance of 10.00 seconds"*, with
+  **23.79s of CPU**. The other two are the same watchdog inside a SwiftUI
+  `AttributeGraph` update, also on the main thread.
+
+  On iOS 27 a plain `TabView` adapts between a tab bar and a **sidebar**, and this
+  root - five tabs, a `NavigationStack` per tab, a scroll-view-backed transcript in
+  each - is the shape where that re-layout is expensive. Mid-rotation it
+  re-evaluates sidebar appearance and the cost snowballs past the allowance. The app
+  has its own session drawer, so the system sidebar bought nothing; `.tabBarOnly`
+  removes the adaptive branch and with it the path that was blowing the budget.
+- **The half-screen slab was my own bug, not a keyboard.** 283 wrapped the composer
+  in `DuoLaptopSplit`, whose body was a `GeometryReader` - and that takes all the
+  space offered on **both** axes. The composer's container therefore expanded to
+  fill the pane, leaving a filled slab below the transcript whether or not a fold
+  existed. The pose is measured by a background probe now, which takes the height of
+  the content it is attached to instead of proposing one.
+
 ### Build 284
 
 - **Fixed: dead space at the bottom that looked like an open keyboard.** A portrait
