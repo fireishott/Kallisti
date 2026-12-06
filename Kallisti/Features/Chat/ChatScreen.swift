@@ -215,10 +215,6 @@ struct ChatScreen: View {
         case subagents
         case harnessMonitor
         case canvas
-        /// Build 279: the status/context bubble. It used to be a root-anchored
-        /// popover, which has no anchor point at regular width, so it now rides
-        /// the one sheet this screen owns.
-        case status
         var id: String { rawValue }
     }
 
@@ -228,6 +224,9 @@ struct ChatScreen: View {
     /// Build 280: the status bubble as a popover anchored to the wide chip -
     /// the arrangement the iPad uses and the screenshots show working.
     @State private var showWideContextPopover = false
+    /// Build 281: the compact chip owns a popover too, so whichever chip
+    /// `ViewThatFits` selects presents the same bubble the same way.
+    @State private var showCompactContextPopover = false
 
     /// Backed by ChatStore so the draft survives view recreation during reconnects.
     private var messageTextBinding: Binding<String> {
@@ -523,13 +522,6 @@ struct ChatScreen: View {
                 HarnessMonitorSheet(onDismiss: { activeChatSheet = nil })
                     .environment(harnessMonitor)
                     .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-            case .status:
-                // Build 279: the status bubble, as a sheet. A root-anchored
-                // popover has no anchor point, so at regular width - a Duo's
-                // inner display - it laid its content over the top bar.
-                contextPopoverContent
-                    .presentationDetents([.medium])
                     .presentationDragIndicator(.visible)
             case .canvas:
                 CanvasView(store: canvasStore, onDismiss: { activeChatSheet = nil })
@@ -986,7 +978,18 @@ struct ChatScreen: View {
 
             // Model name + context ring with tap handler for context popover
             Button {
-                activeChatSheet = activeChatSheet == .status ? nil : .status
+                // Build 281: the SAME popover the wide chip opens.
+                //
+                // This opened a medium sheet, and in the adaptive bar
+                // `ViewThatFits` falls through to this compact chip whenever the
+                // wide arrangements do not fit - which is what a Duo does. So the
+                // Duo got a half-screen sheet rising from the bottom while the
+                // iPad got a popover under the chip. One bubble, two different
+                // presentations, depending on which chip won the fit.
+                //
+                // There is one status surface, so there is one presentation. The
+                // anchor lives on the compact chip as well as the wide one.
+                showCompactContextPopover.toggle()
             } label: {
                 HStack(spacing: 4) {
                     if let model = displayedModelName {
@@ -1030,6 +1033,12 @@ struct ChatScreen: View {
         .padding(.vertical, 4)
         .background(Capsule().fill(Design.Colors.surface))
         .overlay(Capsule().stroke(Design.Colors.border, lineWidth: 1))
+        // Build 281: the compact chip's own anchor, so this presents the bubble
+        // exactly as the wide chip does instead of a bottom sheet.
+        .popover(isPresented: $showCompactContextPopover) {
+            contextPopoverContent
+                .presentationCompactAdaptation(.popover)
+        }
         .accessibilityLabel("Model and connection status")
     }
 
@@ -1407,6 +1416,7 @@ struct ChatScreen: View {
                 // Build 280: this button lives inside the WIDE chip's popover,
                 // so that is what has to close before the picker sheet opens.
                 showWideContextPopover = false
+                showCompactContextPopover = false
                 Task { @MainActor in
                     await Task.yield()
                     heraldHubInitialTab = .models
