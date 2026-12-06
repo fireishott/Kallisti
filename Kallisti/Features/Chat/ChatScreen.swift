@@ -225,6 +225,10 @@ struct ChatScreen: View {
     /// The sheet currently presented, if any.
     @State private var activeChatSheet: ChatSheet?
 
+    /// Build 280: the status bubble as a popover anchored to the wide chip -
+    /// the arrangement the iPad uses and the screenshots show working.
+    @State private var showWideContextPopover = false
+
     /// Backed by ChatStore so the draft survives view recreation during reconnects.
     private var messageTextBinding: Binding<String> {
         Binding(
@@ -753,25 +757,29 @@ struct ChatScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        // Build 272: chosen by device idiom again, not by width.
+        // Build 280: gated on available width again - and this time it is safe.
         //
-        // 265 switched this to `horizontalSizeClass` so an opened Duo could use
-        // its extra width. That was wrong for a reason that took a reported
-        // "stretches in landscape then crashes" to find: on a phone, landscape
-        // is `.regular` and portrait is `.compact`, so the selection flipped on
-        // every rotation. Swapping between two entirely different toolbar
-        // subtrees inside a live `NavigationStack` during an orientation
-        // transition is not a resize - it is a structural replacement - and the
-        // old code never did it because the idiom cannot change while running.
+        // 272 reverted this to the device idiom after a crash, but the idiom is
+        // why a Duo got the wrong bar: a Duo reports `.phone` in every pose, so
+        // it was handed `iPhoneToolbarContent` - the cramped single-chip bar -
+        // even with the inner display open at iPad width. An iPad and a Duo in
+        // the same width rendered differently, which is exactly what the two
+        // screenshots showed side by side.
         //
-        // Width adaptation already happens *inside* `adaptiveToolbarContent`
-        // via `ViewThatFits`, which handles a wide pane without replacing the
-        // toolbar itself. So the idiom is the correct gate here and the Duo
-        // still gets a wide-capable bar when it is wide.
-        if DeviceClass.isPhone {
-            iPhoneToolbarContent
-        } else {
+        // The 265 crash was NOT the toolbar. It was the Notes TAB being
+        // conditional on width: a tab appearing and disappearing inside a live
+        // `TabView`, mid-transition. 274 made the tab set unconditional, so that
+        // hazard is gone. A `ToolbarItem` subtree replaced in place is a resize,
+        // not a structural insert, and `adaptiveToolbarContent` already chooses
+        // among three arrangements with `ViewThatFits`.
+        //
+        // So: wide pane gets the rich bar (profile, model, timer, rounds) on any
+        // device; narrow pane gets the compact chip. A Duo, an iPad, and a phone
+        // in landscape all agree at equal width.
+        if DuoLayoutWidth.isWide(horizontalSizeClass) {
             adaptiveToolbarContent
+        } else {
+            iPhoneToolbarContent
         }
     }
 
@@ -1166,7 +1174,7 @@ struct ChatScreen: View {
 
             // Model name + context ring with tap handler for context popover
             Button {
-                activeChatSheet = activeChatSheet == .status ? nil : .status
+                showWideContextPopover.toggle()
             } label: {
                 HStack(spacing: Design.Spacing.xs) {
                     if let model = displayedModelName {
@@ -1233,6 +1241,16 @@ struct ChatScreen: View {
             Capsule().stroke(Design.Colors.border, lineWidth: 1)
         )
         .fixedSize(horizontal: true, vertical: false)
+        // Build 280: anchored on the chip, the way the iPad does it.
+        //
+        // This is what makes the iPad's bubble look right: the popover has a
+        // source view, so it draws under the chip that owns it. 275 moved it to
+        // the screen root and 279 turned it into a sheet - both chased a
+        // missing-anchor symptom instead of keeping the anchor that was there.
+        .popover(isPresented: $showWideContextPopover) {
+            contextPopoverContent
+                .presentationCompactAdaptation(.popover)
+        }
     }
 
     private func chipModelText(_ model: String) -> some View {
@@ -1386,7 +1404,9 @@ struct ChatScreen: View {
                 // and re-attempted, which is why rotating appeared to work. A
                 // runloop hop after the state change lets SwiftUI commit the
                 // dismissal first, with no arbitrary delay.
-                activeChatSheet = nil
+                // Build 280: this button lives inside the WIDE chip's popover,
+                // so that is what has to close before the picker sheet opens.
+                showWideContextPopover = false
                 Task { @MainActor in
                     await Task.yield()
                     heraldHubInitialTab = .models
