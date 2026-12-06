@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 292
+
+- **The open-to-inside crash stays fixed.** 291's loop break held, which isolated
+  the returning rotate crash to something rotation touches **per message**.
+- **Rotate crash: a state write inside every reasoning bubble.** 287/288 gave
+  `ReasoningView` its own `onGeometryChange` so a fold would resize it without
+  invalidating the transcript - trading one problem for a worse one. A state write
+  inside every bubble means a rotation fires N callbacks and N invalidations, which
+  is precisely the `setFrame` storm the report shows (30.32s CPU, 50%, under
+  `willAnimateRotation -> layoutIfNeeded`). The parent measures the pane once,
+  quantised to 32pt, and passes it in; bubble equality still ignores it, so passing
+  it cannot invalidate the transcript.
+- **Images no longer stretch on rotate.** `MessageAttachmentsView` used
+  `aspectRatio(contentMode: .fill)` inside a `maxWidth`/`maxHeight` frame, which
+  fills that box and therefore stretches when a rotation changes its size. `.fit`
+  preserves the ratio and the rounded clip still trims the corners.
+- **Reply bubble at the top on open:** that is the transcript briefly rendering
+  before the scroll-to-bottom lands. 291 made the row ordering linear, which helps,
+  but the anchor is a separate fix if it is still visible.
+
 ### Build 291
 
 - **The remaining cost was a resize feedback loop, and the stack named it.**
