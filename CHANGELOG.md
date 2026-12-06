@@ -12,6 +12,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 282
+
+- **Fixed: rotating crashed and froze the app.** 280 gated the toolbar on
+  `horizontalSizeClass` and returned one of two entirely different
+  `ToolbarContent` trees. That replacement happens *during* the rotation that
+  changes the size class - a structural swap inside a live `NavigationStack`,
+  which is the freeze and the crash. It is one toolbar again: the principal slot
+  is a single `ViewThatFits` ordered widest-first, so a wide Duo still gets the
+  full profile/model/timer arrangement without any tree being rebuilt. Both old
+  toolbar builders are deleted.
+- **Fixed: a sliver of the sidebar showed when closed after a rotation.** The
+  closed offset was `-drawerWidth + dragOffset`, and `drawerWidth` comes from the
+  `GeometryReader`. A rotation that changed the width while `dragOffset` held a
+  stale value could land short of fully hidden. It is now
+  `min(-drawerWidth, -drawerWidth + dragOffset)`, which cannot be short.
+- **Fixed: an empty model name drew an empty pill.** The fallback was
+  `displayedModelName.map { prettyName($0) } ?? "Model"`, and `map` on an empty
+  string returns an empty string, so the `??` never fired. Emptiness is checked
+  now, not just nil.
+- **Laptop mode.** A half-folded Duo is a small laptop: display half on top,
+  trackpad and keyboard on the flat lower half, the way Screens 5.10.6 uses the
+  pose. The split follows the actual fold - the `Kind.division` reserved region -
+  so a Duo lying flat open reports no division and falls back to a normal layout,
+  and both halves must clear 200pt so an edge fold is not mistaken for a deck.
+  The deck is real input: a drag surface that moves a pointer over the display
+  half and clicks on tap, a live composer, and `cmd-Return`/escape/`cmd-up`/`cmd-down`
+  shortcuts through a zero-size responder host.
+- **Two test files had never compiled.** My hand-registration added the Sources
+  reference and the `PBXFileReference` but not the `PBXBuildFile` definition, so
+  the files were listed in the phase and silently excluded. The 277 toolbar tests
+  and the whole laptop-mode file were dead. The toolbar test caught the empty-pill
+  defect on its first real run. All `in Sources` references are now audited
+  against their definitions.
+
 ### Build 281
 
 - **Fixed: the Duo still opened the bubble as a half-screen sheet.** 280 fixed the
