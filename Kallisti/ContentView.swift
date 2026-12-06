@@ -8,6 +8,15 @@ struct MainTabView: View {
     @Environment(SettingsStore.self) private var settingsStore
     @State private var isSessionDrawerOpen = false
 
+    /// Tabs whose screen has been mounted at least once.
+    ///
+    /// Build 299: a tab's `NavigationStack` used to build its screen immediately,
+    /// so five navigation controllers - and five navigation bars - were live and
+    /// re-laid out on every fold. Only the selected tab is visible; the others now
+    /// mount when first visited and then stay mounted, so switching back is
+    /// instant and state is not lost.
+    @State private var visitedTabs: Set<AppTab> = [.chat]
+
     /// A selection the tab set can honour.
     ///
     /// Build 270: the tab set is now unconditional, so this is a plain pass-through.
@@ -66,15 +75,23 @@ struct MainTabView: View {
                 .tag(AppTab.chat)
 
                 // ── Inbox Tab ──
+                // Build 299: mount on first selection.
+                //
+                // All five `NavigationStack`s were alive at once, so a fold laid
+                // out five `UINavigationController`s plus their bars - and the
+                // crash stack shows `_UITabBarControllerAdaptiveVisualStyle`
+                // driving every one of them through
+                // `_updateContentLayoutForSidebarAppearanceIfNeeded`. Only the
+                // selected tab is visible, so only it needs a live stack.
                 NavigationStack {
-                    InboxScreen()
+                    if visitedTabs.contains(.inbox) { InboxScreen() }
                 }
                 .tabItem { Label(AppTab.inbox.title, systemImage: AppTab.inbox.icon) }
                 .tag(AppTab.inbox)
 
                 // ── Talk Tab ──
                 NavigationStack {
-                    TalkModeScreen()
+                    if visitedTabs.contains(.talk) { TalkModeScreen() }
                 }
                 .tabItem { Label(AppTab.talk.title, systemImage: AppTab.talk.icon) }
                 .tag(AppTab.talk)
@@ -95,17 +112,19 @@ struct MainTabView: View {
                 // itself at compact width, so the outer display degrades
                 // gracefully with no conditional at all.
                 NavigationStack {
-                    NotesWorkspaceView()
+                    if visitedTabs.contains(.notes) { NotesWorkspaceView() }
                 }
                 .tabItem { Label(AppTab.notes.title, systemImage: AppTab.notes.icon) }
                 .tag(AppTab.notes)
 
                 // ── Settings Tab ──
                 NavigationStack {
-                    SettingsScreen()
-                        .navigationDestination(for: Route.self) { route in
-                            routeDestination(route)
-                        }
+                    if visitedTabs.contains(.settings) {
+                        SettingsScreen()
+                            .navigationDestination(for: Route.self) { route in
+                                routeDestination(route)
+                            }
+                    }
                 }
                 .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.icon) }
                 .tag(AppTab.settings)
@@ -142,6 +161,9 @@ struct MainTabView: View {
             }
             .fullScreenCover(isPresented: $router.isVoiceOverlayPresented) {
                 VoiceOverlayScreen()
+            }
+            .onChange(of: router.selectedTab, initial: true) { _, tab in
+                visitedTabs.insert(tab)
             }
             .onChange(of: talkStore.lastCompletedSession != nil) { _, hasSession in
                 if hasSession, let session = talkStore.lastCompletedSession {
