@@ -101,13 +101,27 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
         }
         .background {
             GeometryReader { proxy in
+                // Build 286: only write when the answer actually changes.
+                //
+                // `onChange(of: proxy.size)` fires on EVERY layout pass, and each
+                // fire re-reads the reserved regions and can publish `pose`,
+                // which invalidates the split and runs layout again. During a
+                // fold that is a feedback loop competing for the same watchdog
+                // budget the crash reports name. Comparing first makes it a no-op
+                // unless the geometry is genuinely new.
                 Color.clear
-                    .onAppear { pose = DuoReservedGeometryReader.read(proxy) }
-                    .onChange(of: proxy.size) { _, _ in
-                        pose = DuoReservedGeometryReader.read(proxy)
-                    }
+                    .onAppear { publish(proxy) }
+                    .onChange(of: proxy.size) { _, _ in publish(proxy) }
             }
         }
+    }
+
+    /// Read the pose and only publish it when it differs, so a layout pass that
+    /// changes nothing cannot loop.
+    private func publish(_ proxy: GeometryProxy) {
+        let next = DuoReservedGeometryReader.read(proxy)
+        guard next != pose else { return }
+        pose = next
     }
 }
 

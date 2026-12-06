@@ -65,6 +65,15 @@ struct iPhoneSessionDrawer: View {
             .offset(x: isOpen
                     ? min(0, dragOffset)
                     : -drawerWidth + min(0, dragOffset))
+            // Build 286: when fully closed, draw nothing at all.
+            //
+            // Every offset formula so far has been arithmetic that *should* hide
+            // the drawer, and took two attempts to still leave a strip in
+            // landscape. Geometry cannot leak a view that is not rendered, so the
+            // closed state is now an explicit opacity of zero rather than a
+            // position that happens to be off-screen. The 24pt edge-catcher below
+            // is a separate view, so swipe-to-open is unaffected.
+            .opacity(isOpen || dragOffset != 0 ? 1 : 0)
             .animation(Design.Motion.standard, value: isOpen)
             .animation(.interactiveSpring, value: dragOffset)
 
