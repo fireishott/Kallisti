@@ -215,6 +215,10 @@ struct ChatScreen: View {
         case subagents
         case harnessMonitor
         case canvas
+        /// Build 279: the status/context bubble. It used to be a root-anchored
+        /// popover, which has no anchor point at regular width, so it now rides
+        /// the one sheet this screen owns.
+        case status
         var id: String { rawValue }
     }
 
@@ -481,11 +485,8 @@ struct ChatScreen: View {
         // is exactly the "rotate to make the model picker appear" report. An
         // item-driven sheet has no sibling to contend with.
         // Build 275: the ONE status popover, anchored at the screen root.
-        // See `contextPopoverAnchor` for why it is not on the chips.
-        .popover(item: $contextPopoverAnchor) { _ in
-            contextPopoverContent
-                .presentationCompactAdaptation(.popover)
-        }
+        // Build 279: the status bubble rides this one sheet, so there is no
+        // root-anchored popover to misplace its content at regular width.
         .sheet(item: $activeChatSheet) { sheet in
             switch sheet {
             case .approvals:
@@ -518,6 +519,13 @@ struct ChatScreen: View {
                 HarnessMonitorSheet(onDismiss: { activeChatSheet = nil })
                     .environment(harnessMonitor)
                     .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            case .status:
+                // Build 279: the status bubble, as a sheet. A root-anchored
+                // popover has no anchor point, so at regular width - a Duo's
+                // inner display - it laid its content over the top bar.
+                contextPopoverContent
+                    .presentationDetents([.medium])
                     .presentationDragIndicator(.visible)
             case .canvas:
                 CanvasView(store: canvasStore, onDismiss: { activeChatSheet = nil })
@@ -970,7 +978,7 @@ struct ChatScreen: View {
 
             // Model name + context ring with tap handler for context popover
             Button {
-                contextPopoverAnchor = contextPopoverAnchor == .compact ? nil : .compact
+                activeChatSheet = activeChatSheet == .status ? nil : .status
             } label: {
                 HStack(spacing: 4) {
                     if let model = displayedModelName {
@@ -1018,28 +1026,7 @@ struct ChatScreen: View {
     }
 
 
-    /// Build 275: the status popover is anchored ONCE, by identity.
-    ///
-    /// `showContextPopover` drove `.popover(isPresented:)` inside BOTH
-    /// `compactStatusControl` and `modelStatusChip`, and `compactStatusControl`
-    /// itself is instantiated by both the phone toolbar and the adaptive one.
-    /// Several views therefore shared one flag, and only the instance SwiftUI
-    /// currently had mounted could satisfy it. In landscape the adaptive toolbar
-    /// swaps between `modelStatusChip` and `compactStatusControl` via
-    /// `ViewThatFits`, so the flag could name an owner that was not mounted and
-    /// the popover never appeared - until a rotation forced a rebuild.
-    ///
-    /// One anchor at the screen root cannot have that problem, because there is
-    /// exactly one of it.
-    @State private var contextPopoverAnchor: ContextPopoverAnchor?
 
-    /// Which chip the popover is being shown from. Identity only; the content is
-    /// the same for both.
-    enum ContextPopoverAnchor: String, Identifiable {
-        case compact
-        case wide
-        var id: String { rawValue }
-    }
     @State private var heraldHubInitialTab: HeraldSelectorSheet.Tab = .models
 
     /// `ModelStore.activeModel` is the authoritative source once populated —
@@ -1179,7 +1166,7 @@ struct ChatScreen: View {
 
             // Model name + context ring with tap handler for context popover
             Button {
-                contextPopoverAnchor = contextPopoverAnchor == .wide ? nil : .wide
+                activeChatSheet = activeChatSheet == .status ? nil : .status
             } label: {
                 HStack(spacing: Design.Spacing.xs) {
                     if let model = displayedModelName {
@@ -1399,7 +1386,7 @@ struct ChatScreen: View {
                 // and re-attempted, which is why rotating appeared to work. A
                 // runloop hop after the state change lets SwiftUI commit the
                 // dismissal first, with no arbitrary delay.
-                contextPopoverAnchor = nil
+                activeChatSheet = nil
                 Task { @MainActor in
                     await Task.yield()
                     heraldHubInitialTab = .models
@@ -1421,20 +1408,19 @@ struct ChatScreen: View {
             }
             .buttonStyle(.plain)
         }
-        // Build 278: a fixed width is not enough. The Switch Model row below ends
-        // in a `Spacer()`, which is flexible in BOTH axes: with no height
-        // constraint it could expand, and because the row is the last child the
-        // popover grew with it instead of sizing to its text. The result is the
-        // wide, mostly-empty bubble with the glyphs smeared across it.
+        // Build 279: width fixed, height capped - and NOT `fixedSize`.
         //
-        // `fixedSize` on the vertical axis makes the bubble the size of what it
-        // actually contains, so the Spacer can only distribute leftover width.
-        // Width is fixed; height must hug the content. `fixedSize` only on the
-        // vertical axis, so the Spacer inside the Switch Model row can take up
-        // horizontal slack and nothing else. Applying it to both axes would let
-        // the width float again.
+        // 278 added `fixedSize(vertical: true)` here to stop the bubble growing.
+        // That made it worse: forcing the intrinsic height makes the popover lay
+        // out at full content height, which in a popover detent renders as an
+        // oversized bubble rather than a compact one. Screenshots after 278 showed
+        // the popover's own copy - "Total window available now. Usage appears
+        // after..." - smeared across the top bar.
+        //
+        // A max height bounds the bubble without overruling the popover's own
+        // sizing, which is what was fighting the layout.
         .frame(width: 280, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: 420)
         .padding(.horizontal, Design.Spacing.lg)
         .padding(.vertical, Design.Spacing.lg)
     }
