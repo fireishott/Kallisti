@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import os
 
 // MARK: - Fold diagnostics
 //
@@ -74,10 +75,15 @@ enum FoldDiagnostics {
         """)
     }
 
+    /// `os_log` on a dedicated subsystem.
+    ///
+    /// `NSLog` does not survive into the simulator log ring at default levels, and a
+    /// diagnostic nobody can read is not a diagnostic. A named subsystem can be
+    /// queried directly with `log show --predicate 'subsystem == "..."'`.
+    private static let logger = Logger(subsystem: "net.fihonline.kallisti", category: "folddiag")
+
     private static func log(_ message: String) {
-        // `os_log` rather than `print`, so it lands in the device console where it
-        // can be read without a debugger attached.
-        NSLog("%@", message)
+        logger.notice("\(message, privacy: .public)")
     }
 }
 
