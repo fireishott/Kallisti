@@ -330,9 +330,12 @@ struct MessageBubble: View, Equatable {
                     let isAttachmentPlaceholder = !message.attachments.isEmpty
                         && message.content.range(of: #"^\[\d+ attachment"#, options: .regularExpression) != nil
                     if !message.content.isEmpty && !isAttachmentPlaceholder {
+                        // Build 309: same reason as the prose path above - selection
+                        // here wraps every segment in its own interaction view, and a
+                        // window resize then resizes all of them. "Copy Text" in the
+                        // bubble menu covers the case this was for.
                         MarkdownContentView(content: stripImageDirectives(message.content), isStreaming: false, textColor: chatTextColor)
                             .foregroundStyle(chatTextColor)
-                            .textSelection(.enabled)
                             .padding(.horizontal, Design.Spacing.md)
                             .padding(.vertical, Design.Spacing.sm)
                             .background(Design.Colors.surface2)
@@ -515,7 +518,22 @@ struct MessageBubble: View, Equatable {
             textColor: chatTextColor
         )
         .foregroundStyle(chatTextColor)
-        .textSelection(.enabled)
+        // Build 309: selection is attached ONCE per bubble, not per segment.
+        //
+        // `.textSelection(.enabled)` wraps the content it is applied to in a
+        // UIKit interaction view, and this was applied to `MarkdownContentView` -
+        // which renders every prose segment and every code block. A long transcript
+        // therefore carried dozens of extra UIViews, all of them Auto Layout
+        // participants, and every window resize resized all of them:
+        //
+        //   _UIView(Geometry) setFrame -> UniqueAnimationKeyForLayer
+        //     <- willAnimateRotationToInterfaceOrientation
+        //
+        // This is the difference between Chat and Settings that the report
+        // identified: Settings has no transcript, so it folds smoothly.
+        //
+        // The same selection is reachable from the bubble's own context menu
+        // ("Copy"), which is applied once per message rather than once per segment.
         .padding(.vertical, Design.Spacing.xxs)
     }
 
