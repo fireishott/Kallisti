@@ -23,6 +23,7 @@ struct ChatScreen: View {
     @Environment(AppSessionStore.self) private var sessionStore
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(ThemeManager.self) private var themeManager
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(TabRouter.self) private var router
     @Environment(HeraldCanvasStore.self) private var canvasStore
     @Environment(SessionListStore.self) private var sessionListStore
@@ -63,6 +64,11 @@ struct ChatScreen: View {
     /// Build 283: laptop-mode pointer, normalised 0...1 over the display half.
     @State private var laptopPointer = CGPoint(x: 0.5, y: 0.5)
     @State private var laptopPointerVisible = false
+
+    /// Whether this scene is actually foreground-active.
+    ///
+    /// Used to suppress overlays that can only be valid while a fetch is in flight.
+    @State private var isForegroundActive = true
 
     /// Backed by ChatStore so the draft survives view recreation during reconnects.
     private var messageTextBinding: Binding<String> {
@@ -307,7 +313,21 @@ struct ChatScreen: View {
                 // Build 118: frosted chat-switch overlay. Shown while the
                 // target conversation loads from the host so switching chats
                 // never looks like a frozen old thread.
-                if chatStore.isSwitchingConversation {
+                // Build 305: never let the switch overlay outlive a suspension.
+                //
+                // `switchToSession` sets this flag and clears it in a `defer`. A
+                // `defer` does not run when the process is suspended and killed
+                // mid-await, so backgrounding during a conversation switch could
+                // leave the flag true across a relaunch - and the overlay renders
+                // forever, with a material background and the `KallistiSeal` asset.
+                // The backgrounding crash report is exactly that: repeated
+                // `CUICatalog imageWithName` -> `NSCache objectForKey` lookups under
+                // seven nested `AG::Graph::UpdateStack::update`, 18.40s of CPU.
+                //
+                // A switch cannot still be in flight on a fresh foreground: the
+                // fetch died with the process. Clearing it here makes that state
+                // unreachable rather than merely unlikely.
+                if chatStore.isSwitchingConversation, isForegroundActive {
                     chatSwitchOverlay
                 }
             }
@@ -499,6 +519,25 @@ struct ChatScreen: View {
                 // reattach to that turn once so its answer lands here instead
                 // of only on a later visit.
                 await chatStore.reattachRestoredTurnIfNeeded()
+            }
+            // Build 305: clear a conversation switch that died with the process.
+            //
+            // `switchToSession` sets `isSwitchingConversation` and clears it in a
+            // `defer`. A `defer` does not run when the process is suspended and
+            // killed mid-await, so backgrounding during a switch left the flag set
+            // across a relaunch. The shield overlay then renders forever - a
+            // material background plus the `KallistiSeal` asset - which is exactly
+            // the backgrounding crash report: repeated
+            // `CUICatalog imageWithName` -> `NSCache objectForKey` lookups under
+            // seven nested `AG::Graph::UpdateStack::update`, 18.40s of CPU.
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                isForegroundActive = (phase == .active)
+                if phase == .active, chatStore.isSwitchingConversation {
+                    // Nothing can still be loading: the fetch that set this flag
+                    // ended when the process was suspended.
+                    chatStore.isSwitchingConversation = false
+                    chatStore.switchStatus = nil
+                }
             }
             .task {
                 while !Task.isCancelled {
