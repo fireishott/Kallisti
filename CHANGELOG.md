@@ -12,6 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 289
+
+- **The fold crash is a layout oscillation, not one slow pass.** The watchdog report
+  shows 13.24s of CPU at a **sustained 44%** - continuous work rather than a single
+  expensive computation. The signature fits: `DuoLaptopSplit` measured its own size
+  in a `background`, so the pose changed the layout, the layout changed the
+  measured size, and the pose changed again. A fold sitting near a threshold never
+  settles, and `UIScrollView layoutSubviews` / `_updatePockets` get driven on every
+  pass.
+
+  Two changes make it terminate. Entering a laptop pose now requires the fold past
+  40% with both halves over 200pt, while **leaving** only requires it to fall under
+  25% or a half under 150pt - hysteresis, so a pose on the boundary cannot flip on
+  alternating passes. The probe also sits on a zero-height overlay, so it measures
+  the parent's layout rather than one this view produced. Four tests pin the
+  behaviour, including fifty consecutive passes that must all land on the same
+  answer.
+- **Confirmed fixed from a screenshot: the outside-landscape drawer strip is gone.**
+  Columns 0-75 of the landscape shot are completely clean, so the opacity-0 change
+  holds where two offset formulas did not.
+
 ### Build 288
 
 - **CPU down 40.88s → 12.31s from the text caches, still over the allowance.** The
