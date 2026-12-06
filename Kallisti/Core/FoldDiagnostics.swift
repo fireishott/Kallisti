@@ -1,0 +1,115 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+// MARK: - Fold diagnostics
+//
+// The outside-to-inside transition trips the scene-update watchdog, and every
+// stack so far ends in the same place: UIKit's rotation handler running Auto
+// Layout across the tree while `UniqueAnimationKeyForLayer` allocates a formatted
+// string per subview (`_CFStringCreateWithFormatAndArguments` sits at frame 1).
+//
+// That is a cost proportional to the number of live subviews. The question is
+// WHICH subtree owns them, and no crash report can answer it - the report shows
+// the layout pass, not the view tree.
+//
+// So this measures it. Launching with `-KallistiFoldDiag YES` writes a census of
+// live subviews per depth when the scene size changes. It is inert without the
+// flag, allocates nothing, and never runs in a normal launch.
+
+enum FoldDiagnostics {
+    /// Enabled only by an explicit launch argument, so this cannot cost anything
+    /// in a normal session.
+    static var isEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "KallistiFoldDiag")
+    }
+
+    /// Census the live view tree and write it to the system log.
+    ///
+    /// Invoked from the rotation path rather than on a timer: the number that
+    /// matters is the one at the moment the transition runs, and a timer would
+    /// sample a different tree.
+    static func census(_ note: String) {
+        guard isEnabled else { return }
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first
+        else {
+            log("FOLDDIAG \(note): no window")
+            return
+        }
+
+        var total = 0
+        var byClass: [String: Int] = [:]
+        var byDepth: [Int: Int] = [:]
+        var scrollViews = 0
+        var webViews = 0
+        var textViews = 0
+
+        func walk(_ view: UIView, depth: Int) {
+            total += 1
+            byDepth[depth, default: 0] += 1
+            let name = String(describing: type(of: view))
+            byClass[name, default: 0] += 1
+            if view is UIScrollView { scrollViews += 1 }
+            if view is WKWebView { webViews += 1 }
+            if view is UITextView { textViews += 1 }
+            // Depth is bounded so a pathological tree cannot recurse forever.
+            guard depth < 60 else { return }
+            for child in view.subviews { walk(child, depth: depth + 1) }
+        }
+        walk(window, depth: 0)
+
+        let deepest = byDepth.keys.max() ?? 0
+        let top = byClass.sorted { $0.value > $1.value }.prefix(8)
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: " ")
+
+        log("""
+        FOLDDIAG \(note) size=\(Int(window.bounds.width))x\(Int(window.bounds.height)) \
+        total=\(total) depth=\(deepest) scroll=\(scrollViews) web=\(webViews) text=\(textViews)
+        FOLDDIAG \(note) top: \(top)
+        FOLDDIAG \(note) depth: \(byDepth.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " "))
+        """)
+    }
+
+    private static func log(_ message: String) {
+        // `os_log` rather than `print`, so it lands in the device console where it
+        // can be read without a debugger attached.
+        NSLog("%@", message)
+    }
+}
+
+/// Records the scene size at launch and on every change, so a census always has
+/// the size that caused it.
+struct FoldDiagnosticsProbe: ViewModifier {
+    @State private var lastSize: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear {
+                            lastSize = proxy.size
+                            FoldDiagnostics.census("launch")
+                        }
+                        .onChange(of: proxy.size) { _, newSize in
+                            guard FoldDiagnostics.isEnabled else { return }
+                            FoldDiagnostics.census(
+                                "resize \(Int(lastSize.width))x\(Int(lastSize.height))->\(Int(newSize.width))x\(Int(newSize.height))"
+                            )
+                            lastSize = newSize
+                        }
+                }
+            }
+    }
+}
+
+extension View {
+    /// Adds the fold census. Inert unless launched with `-KallistiFoldDiag YES`.
+    func foldDiagnostics() -> some View {
+        modifier(FoldDiagnosticsProbe())
+    }
+}
