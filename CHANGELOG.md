@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 280
+
+- **The Duo now gets the iPad bar.** Two screenshots side by side made it plain: an
+  iPad showed `Ignyte · DeepSeek V4.1 Flash · 1h 41m` with `round 13/58`, and the
+  same app on a Duo showed `DeepSeek V4…` and nothing else.
+
+  The Duo was being handed the phone toolbar because it reports `.phone` in every
+  pose. 272 had reverted the toolbar gate to the device idiom after the 265 crash,
+  but the idiom was never what crashed - the *Notes tab* conditional was, and 274
+  made the tab set unconditional. A `ToolbarItem` subtree replaced in place is a
+  resize, and the adaptive bar already chooses among three arrangements with
+  `ViewThatFits`. The gate is width again, so an equal-width pane gets the same bar
+  whether it is an iPad, a phone in landscape, or a Duo.
+- **The bubble is anchored to the chip again, which is why the iPad's looked
+  right.** 275 moved it to the screen root to stop it addressing a chip that was
+  not mounted, and a root-anchored popover has no anchor at all - which is the
+  defect that produced the text over the top bar. 279 turned it into a sheet to
+  dodge that. Both were chasing the symptom: the iPad worked because its popover
+  sits on the chip that owns it. It does again.
+
 ### Build 279
 
 - **Fixed: the status bubble drew its text across the top bar.** Screenshots after
