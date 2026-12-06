@@ -12,6 +12,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 304
+
+- **The fold crash is a `Info.plist` regression introduced in 271, and that is why the
+  earlier Duo builds worked.** Bisecting from the last known-good build finds it
+  exactly.
+
+  Build 268 - which folded without crashing - declared **no application scene role**:
+
+  ```
+  UIApplicationSupportsMultipleScenes = true
+  UISceneConfigurations = { CPTemplateApplicationSceneSessionRoleApplication: ... }
+  ```
+
+  That is the CarPlay role only. The app is a SwiftUI `App` with a `WindowGroup`, so
+  SwiftUI supplies the window scene **and its delegate**.
+
+  Build 271 added what looked like correctness:
+
+  ```
+  UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: 'Default Configuration' }]
+  ```
+
+  with no `UISceneDelegateClassName`. That **declares an application scene role
+  without naming a delegate**, so it overrides the one SwiftUI would have provided. The
+  window scene is left with no delegate, and when the Duo moves the app to its inner
+  display the system reconfigures that scene with nothing to hand the window to. Every
+  report since is a **scene-update watchdog kill** - which is precisely what a scene
+  that cannot finish reconfiguring looks like.
+
+  The role is removed, so SwiftUI owns the scene again, as in the build that folded
+  fine. `multipleScenes = false` stays: it was correct and harmless, since the app has
+  one `WindowGroup` and one shared container.
+
+  Everything from 285 to 303 was treating symptoms of this - text caches, recursion,
+  tab styling, wallpapers - and several of those were real, but none could fix a scene
+  that has no delegate.
+
 ### Build 303
 
 - **302 was a regression, and the log proved it:** CPU 10.93s -> **23.45s**, the
