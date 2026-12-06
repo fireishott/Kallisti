@@ -12,6 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 278
+
+- **Fixed: the status bubble was a malformed, non-functional smear.** Reported with
+  two screenshots a minute apart showing a wide, nearly empty bubble with the model
+  name stretched across it and taps doing nothing. Measured from the image: 1381x152
+  px of content for a 24-character name.
+
+  Two causes, both about who decides the size. The model name in the popover was a
+  `MarqueeText`, which is built on a `GeometryReader` - and a GeometryReader has no
+  intrinsic size, it fills whatever it is offered, while a popover proposes its width
+  from its content. That is circular, and it resolved as a wide empty bubble. And the
+  content fixed its width but left height free, with a `Spacer()` inside the Switch
+  Model row that is flexible in both axes, so the row could expand and the popover
+  grew with it.
+
+  The name is now a plain `Text` that wraps to two lines - a model name in a popover
+  has no reason to scroll, and the marquee still belongs in the toolbar where the
+  container width is defined. Width is fixed at 280 with the height hugging content,
+  so the bubble is the size of what it contains. The tap target is a row again rather
+  than a smeared band.
+
 ### Build 277
 
 - **Fixed: the model pill disappeared and came back on its own.** Reported with two
