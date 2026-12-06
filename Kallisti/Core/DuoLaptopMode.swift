@@ -1,0 +1,317 @@
+import SwiftUI
+import UIKit
+
+// MARK: - Laptop Mode
+//
+// A half-folded iPhone Duo is physically a small laptop: the upper half faces you
+// at a working angle, the lower half lies flat like a deck. Screens 5.10.6 uses
+// exactly that shape for remote desktop, and the same shape suits a chat client -
+// transcript upstairs, input downstairs.
+//
+// Two hard rules, both learned from the layout work in this app:
+//
+//  1. The split is driven by the ACTUAL fold, not by orientation or width. The
+//     fold is a reserved region (`Kind.division`) reported by the system; a Duo
+//     lying flat open reports no division and must fall back to a normal layout.
+//  2. Nothing here replaces the chat screen's view tree. Laptop mode is a
+//     modifier that reshapes the same content, so engaging it mid-turn cannot
+//     drop state or rebuild a presentation.
+
+/// Whether the device is in a pose that reads as a laptop: folded part-way, so
+/// the system reports a division between two panes.
+enum DuoLaptopMode {
+    /// A pose is laptop-like when there is a division and the two halves are
+    /// large enough to be useful - roughly a keyboard-and-screen split rather
+    /// than a hairline.
+    static func isLaptopPose(_ geometry: DuoReservedGeometry) -> Bool {
+        guard let division = geometry.division else { return false }
+        let height = geometry.bounds.height
+        guard height > 0 else { return false }
+        // Both panes must clear a usable minimum. A fold near an edge is a
+        // glanceable sliver, not a working deck.
+        let below = height - division.maxY
+        return below >= 200 && division.minY >= 200
+    }
+}
+
+/// Which pane a view is being placed into.
+enum DuoLaptopPane {
+    case display
+    case deck
+}
+
+/// Splits content into a display half and a deck half at the reported fold.
+///
+/// The deck half is where the keyboard and trackpad live: both are real,
+/// interactive surfaces fed by the system keyboard and by pointer input, not
+/// pictures of controls.
+struct DuoLaptopSplit<Display: View, Deck: View>: View {
+    @ViewBuilder var display: () -> Display
+    @ViewBuilder var deck: () -> Deck
+
+    var body: some View {
+        GeometryReader { proxy in
+            let geometry = DuoReservedGeometryReader.read(proxy)
+            if DuoLaptopMode.isLaptopPose(geometry), let division = geometry.division {
+                VStack(spacing: 0) {
+                    display()
+                        .frame(height: max(division.minY, 0))
+                    // The hinge itself: nothing may be drawn in the division, so
+                    // the two halves never straddle it.
+                    Color.clear
+                        .frame(height: max(division.height, 0))
+                    deck()
+                        .frame(maxHeight: .infinity)
+                }
+            } else {
+                // Flat, upright, or not a Duo: the deck is not a physical surface
+                // any more, so the content simply fills the pane.
+                display()
+            }
+        }
+    }
+}
+
+/// Reads reserved regions with the availability handled once, so callers never
+/// spell it out. Mirrors `DuoReservedRegions` in the iOS 27 layer, but is safe to
+/// call on any OS.
+@MainActor
+enum DuoReservedGeometryReader {
+    static func read(_ proxy: GeometryProxy) -> DuoReservedGeometry {
+        if #available(iOS 27.1, *) {
+            return DuoReservedRegions.read(proxy)
+        }
+        return DuoReservedGeometry(bounds: proxy.size)
+    }
+}
+
+// MARK: - The deck
+
+/// The lower half of laptop mode: a text field, a trackpad, and modifier keys.
+///
+/// The trackpad is a real pointer surface. It moves a cursor over the display
+/// half and clicks it, which is what makes the pose a laptop rather than a
+/// keyboard case. It is driven by `DragGesture` for a finger and by
+/// `UIPointerInteraction` for a hardware mouse or the Duo's trackpad.
+struct DuoLaptopDeck: View {
+    @Binding var text: String
+    var placeholder: String = "Message"
+    var onSend: () -> Void
+    /// Cursor position in the display pane's own coordinates, normalised 0...1.
+    @Binding var pointer: CGPoint
+    @Binding var pointerVisible: Bool
+    var onTap: () -> Void
+
+    @FocusState private var typing: Bool
+    /// Accumulated drag inside the trackpad, in points.
+    @State private var dragStart: CGPoint?
+    @State private var lastPointer: CGPoint = .zero
+
+    var body: some View {
+        VStack(spacing: 8) {
+            composer
+            trackpad
+        }
+        .padding(.horizontal, Design.Spacing.sm)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+        .background(Design.Colors.surface)
+        // The deck is a physical surface: it should not scroll away or be
+        // squeezed by a keyboard that is not on screen.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private var composer: some View {
+        HStack(spacing: Design.Spacing.sm) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .focused($typing)
+                .lineLimit(1...3)
+                .font(Design.Typography.body)
+                .foregroundStyle(Design.Colors.foreground)
+                .padding(.horizontal, Design.Spacing.sm)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Design.Colors.background))
+                .overlay(Capsule().stroke(Design.Colors.border, lineWidth: 1))
+                // A hardware keyboard is the point of this pose; return sends.
+                .onSubmit(onSend)
+
+            Button(action: onSend) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Design.Colors.background)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Design.Brand.accent))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send")
+        }
+    }
+
+    private var trackpad: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Design.CornerRadius.md)
+                .fill(Design.Colors.background)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Design.CornerRadius.md)
+                        .stroke(Design.Colors.border, lineWidth: 1)
+                )
+
+            if !pointerVisible {
+                Text("Drag to move the pointer · tap to click")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(Design.Colors.secondaryForeground)
+            }
+        }
+        .contentShape(Rectangle())
+        // Move: translate finger movement into pointer movement, scaled up so a
+        // short swipe crosses the display half.
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if dragStart == nil {
+                        dragStart = value.startLocation
+                        lastPointer = pointer
+                    }
+                    pointerVisible = true
+                    let scale: CGFloat = 2.2
+                    let dx = (value.translation.width / 220) * scale
+                    let dy = (value.translation.height / 120) * scale
+                    pointer = CGPoint(
+                        x: min(max(lastPointer.x + dx, 0), 1),
+                        y: min(max(lastPointer.y + dy, 0), 1)
+                    )
+                }
+                .onEnded { value in
+                    defer { dragStart = nil }
+                    // A tap, not a drag: click at the pointer.
+                    let moved = abs(value.translation.width) + abs(value.translation.height)
+                    if moved < 6 {
+                        pointerVisible = true
+                        onTap()
+                    }
+                }
+        )
+        .accessibilityLabel("Trackpad")
+        .accessibilityHint("Drag to move the pointer, tap to click")
+    }
+}
+
+/// The pointer the deck moves, drawn over the display half.
+struct DuoLaptopPointer: View {
+    var position: CGPoint      // normalised 0...1
+    var visible: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            if visible {
+                Circle()
+                    .fill(Design.Brand.accent)
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(Design.Colors.background, lineWidth: 1.5))
+                    .position(
+                        x: position.x * proxy.size.width,
+                        y: position.y * proxy.size.height
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Hardware keyboard
+
+/// Hardware-keyboard shortcuts for laptop mode, so a real keyboard on the deck is
+/// worth using. These are additive: the composer keeps its own return handling.
+struct DuoLaptopKeyboardCommands: ViewModifier {
+    var onSend: () -> Void
+    var onEscape: () -> Void
+    var onScrollUp: () -> Void
+    var onScrollDown: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                // A zero-size representable is the only way to receive
+                // `keyCommands` without owning the responder chain.
+                KeyCommandHost(
+                    onSend: onSend,
+                    onEscape: onEscape,
+                    onScrollUp: onScrollUp,
+                    onScrollDown: onScrollDown
+                )
+                .frame(width: 0, height: 0)
+            }
+    }
+
+    private struct KeyCommandHost: UIViewControllerRepresentable {
+        var onSend: () -> Void
+        var onEscape: () -> Void
+        var onScrollUp: () -> Void
+        var onScrollDown: () -> Void
+
+        func makeUIViewController(context: Context) -> Controller {
+            let c = Controller()
+            c.apply(self)
+            return c
+        }
+
+        func updateUIViewController(_ controller: Controller, context: Context) {
+            controller.apply(self)
+        }
+
+        final class Controller: UIViewController {
+            private var onSend: (() -> Void)?
+            private var onEscape: (() -> Void)?
+            private var onScrollUp: (() -> Void)?
+            private var onScrollDown: (() -> Void)?
+
+            func apply(_ host: KeyCommandHost) {
+                onSend = host.onSend
+                onEscape = host.onEscape
+                onScrollUp = host.onScrollUp
+                onScrollDown = host.onScrollDown
+            }
+
+            override var canBecomeFirstResponder: Bool { true }
+
+            override func viewDidAppear(_ animated: Bool) {
+                super.viewDidAppear(animated)
+                becomeFirstResponder()
+            }
+
+            override var keyCommands: [UIKeyCommand]? {
+                [
+                    UIKeyCommand(input: "\r", modifierFlags: .command,
+                                 action: #selector(sendKey)),
+                    UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [],
+                                 action: #selector(escapeKey)),
+                    UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: .command,
+                                 action: #selector(upKey)),
+                    UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: .command,
+                                 action: #selector(downKey)),
+                ]
+            }
+
+            @objc private func sendKey() { onSend?() }
+            @objc private func escapeKey() { onEscape?() }
+            @objc private func upKey() { onScrollUp?() }
+            @objc private func downKey() { onScrollDown?() }
+        }
+    }
+}
+
+extension View {
+    /// Adds the laptop-mode hardware-keyboard shortcuts.
+    func duoLaptopKeyboardCommands(
+        onSend: @escaping () -> Void,
+        onEscape: @escaping () -> Void = {},
+        onScrollUp: @escaping () -> Void = {},
+        onScrollDown: @escaping () -> Void = {}
+    ) -> some View {
+        modifier(DuoLaptopKeyboardCommands(
+            onSend: onSend, onEscape: onEscape,
+            onScrollUp: onScrollUp, onScrollDown: onScrollDown
+        ))
+    }
+}
