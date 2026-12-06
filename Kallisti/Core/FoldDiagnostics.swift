@@ -89,7 +89,9 @@ enum FoldDiagnostics {
     private static let logger = Logger(subsystem: "net.fihonline.kallisti", category: "folddiag")
 
     private static func log(_ message: String) {
-        logger.notice("\(message, privacy: .public)")
+        // `.error` rather than `.notice`: notice-level entries are filtered out of
+        // a default `log show` and this must be readable without extra flags.
+        logger.error("\(message, privacy: .public)")
     }
 }
 
