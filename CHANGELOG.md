@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 297
+
+- **Fold diagnostics, because the crash reports cannot answer the question.** Ten
+  builds have ended in the same stack: UIKit's rotation handler running Auto Layout
+  across the tree while `UniqueAnimationKeyForLayer` allocates a formatted string
+  per subview (15.68s at 50% CPU). That cost is proportional to the number of live
+  subviews, but the report shows the layout pass, not the view tree - so it cannot
+  say which subtree owns them. Reading the code has not answered it either.
+
+  Launching with `-KallistiFoldDiag YES` now writes a census on every scene-size
+  change: total live subviews, deepest depth, scroll/web/text counts, the top eight
+  classes, and counts per depth. It is inert without the flag.
+
+  Comparing the census on the outer screen against the one at the fold decides it:
+  if the total roughly doubles, the incoming tab screens are building eagerly and
+  that is the target; if it is flat, the cost is inside one subtree and the
+  per-depth line says which. This replaces another speculative fix with a
+  measurement.
+
 ### Build 296
 
 - **Harness count showing in unrelated sessions.** It is not a leak: the daemon
