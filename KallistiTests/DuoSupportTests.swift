@@ -180,3 +180,60 @@ struct DuoSupportTests {
         #expect(modifier.resolvedHeight == DuoMetrics.largeViewportFloor)
     }
 }
+
+// MARK: - Build 282: laptop mode pose detection
+
+/// A half-folded Duo is a laptop: display upstairs, keyboard and trackpad on the
+/// flat lower half. The split must follow the *actual* fold, not orientation or
+/// width, or it will engage on a Duo lying flat open and on every tablet.
+@MainActor
+@Suite("Build 282 laptop mode")
+struct DuoLaptopModeTests {
+
+    private func geometry(
+        height: CGFloat,
+        foldY: CGFloat,
+        foldHeight: CGFloat = 8
+    ) -> DuoReservedGeometry {
+        DuoReservedGeometry(
+            division: CGRect(x: 0, y: foldY, width: 800, height: foldHeight),
+            bounds: CGSize(width: 800, height: height)
+        )
+    }
+
+    @Test("An unfolded Duo is not a laptop")
+    func flatIsNotLaptop() {
+        // No division reported: the device is lying open, so there is no deck.
+        let flat = DuoReservedGeometry(bounds: CGSize(width: 800, height: 1000))
+        #expect(!DuoLaptopMode.isLaptopPose(flat))
+    }
+
+    @Test("A fold near the middle is a laptop")
+    func middleFoldIsLaptop() {
+        #expect(DuoLaptopMode.isLaptopPose(geometry(height: 1000, foldY: 480)))
+    }
+
+    @Test("A fold near an edge is a glance, not a deck")
+    func edgeFoldIsNotLaptop() {
+        // 200pt of clearance is the floor on both halves.
+        #expect(!DuoLaptopMode.isLaptopPose(geometry(height: 1000, foldY: 60)))
+        #expect(!DuoLaptopMode.isLaptopPose(geometry(height: 1000, foldY: 950)))
+    }
+
+    @Test("Exactly at the minimum clears it")
+    func boundaryIsInclusive() {
+        // minY 200, below 200 - the documented floor means usable.
+        #expect(DuoLaptopMode.isLaptopPose(geometry(height: 408, foldY: 200)))
+    }
+
+    @Test("An unmeasured pane is never a laptop")
+    func unmeasuredIsNotLaptop() {
+        // First layout pass: bounds are zero. Treating that as a pose would flash
+        // a deck over the content on every launch.
+        let zero = DuoReservedGeometry(
+            division: CGRect(x: 0, y: 100, width: 0, height: 8),
+            bounds: .zero
+        )
+        #expect(!DuoLaptopMode.isLaptopPose(zero))
+    }
+}
