@@ -143,16 +143,30 @@ struct ReasoningView: View {
             }
             .transition(.opacity)
         } else {
-            // Build 128.61: completed thoughts need the same height-capped,
-            // scroll-backed viewport as live thoughts. Previously the body
-            // rendered UNBOUNDED (full height), so the resize button toggled
-            // isLarge with nothing to resize - it "stayed expanded" forever.
-            // No fade mask here: a finished thought is final, users scroll it.
-            ScrollView(.vertical, showsIndicators: true) {
-                content
-            }
-            .frame(maxHeight: viewportHeight)
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            // Build 300: a finished thought is clipped, not scrollable.
+            //
+            // 128.61 wrapped every completed thought in its own `ScrollView` so
+            // the height cap had something to scroll. On a long session that is
+            // one live UIScrollView per answered turn, and the fold reports show
+            // what they cost:
+            //
+            //   -[UIScrollView _updatePockets]
+            //   -[_UITAMICAdaptorView layoutSubviews]
+            //   UniqueAnimationKeyForLayer -> CALayer setFrame
+            //     <- willAnimateRotationToInterfaceOrientation
+            //
+            // Each scroll view re-pockets and allocates a layer animation per
+            // window resize, so the cost scales with transcript length - which is
+            // why this crash tracked session length across every build.
+            //
+            // `clipped` gives the same visible result for a finished thought: the
+            // text is capped at the viewport and the header's expand control raises
+            // the cap. Nothing scrolls inside a collapsed block, so the scroll view
+            // was server-side machinery for a gesture nobody uses there.
+            content
+                .frame(maxHeight: viewportHeight, alignment: .top)
+                .clipped()
+                .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 
