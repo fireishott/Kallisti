@@ -1636,8 +1636,12 @@ struct ChatScreen: View {
                             MessageBubble(
                                 message: message,
                                 textColorHex: settingsStore.settings.chatTextColorHex,
-                                // Build 265: the pane, not the screen.
-                                availableHeight: transcriptPaneHeight > 0 ? transcriptPaneHeight : nil,
+                                // Build 291: the pane is no longer passed down.
+                                // `ReasoningView` measures the pane it is inside,
+                                // so handing it to every bubble was a resize
+                                // feedback loop with no benefit - and it allocated
+                                // an implicit animation per frame change while the
+                                // Duo switched displays.
                                 onRetry: { failedMessage in
                                     Task { await chatStore.retryMessage(failedMessage) }
                                 },
@@ -1708,9 +1712,26 @@ struct ChatScreen: View {
             // Build 265: measure the transcript pane itself. This is what the
             // large reasoning viewport sizes against instead of `UIScreen`, so on
             // a Duo it follows the fold and the outer display.
-            .onGeometryChange(for: CGFloat.self) { geometry in
-                geometry.size.height
-            } action: { newHeight in
+            // Build 291: quantise, and do not feed this back into the children.
+            //
+            // `transcriptPaneHeight` is measured from this ScrollView and was then
+            // handed to every `MessageBubble`, so a resize changed the children,
+            // which changed the scroll content, which fired this callback again.
+            // The crash stack shows the consequence directly:
+            //
+            //   _UIViewAdditiveAnimationAction runActionForKey
+            //   UniqueAnimationKeyForLayer -> CALayer setFrame
+            //     -> _UITAMICAdaptorView layoutSubviews
+            //       -> willAnimateRotationToInterfaceOrientation
+            //
+            // - an implicit animation allocated for every frame change, at a
+            // sustained 41% CPU. Rounding to 32pt means sub-pixel churn cannot
+            // re-trigger it, and the write is skipped when nothing changed.
+            .onGeometryChange(for: Int.self) { geometry in
+                Int(geometry.size.height / 32)
+            } action: { newBucket in
+                let newHeight = CGFloat(newBucket) * 32
+                guard abs(newHeight - transcriptPaneHeight) >= 32 else { return }
                 transcriptPaneHeight = newHeight
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
