@@ -84,6 +84,10 @@ struct MainTabView: View {
                 .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.icon) }
                 .tag(AppTab.settings)
             }
+            // Build 285: no adaptive sidebar for the tab bar. See the note on
+            // `TabView` above - this is the line that stops the rotation-time
+            // sidebar re-layout that was tripping the watchdog.
+            .tabViewStyle(.tabBarOnly)
             .tint(Design.Brand.accent)
             // Kallisti theming for the system bar: obsidian material, platinum
             // tint. On iPad this is the top nav bar; on iPhone the bottom bar.
