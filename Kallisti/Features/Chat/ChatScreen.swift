@@ -838,7 +838,7 @@ struct ChatScreen: View {
                 Circle()
                     .fill(connectionIndicatorColor)
                     .frame(width: 6, height: 6)
-                Text(compactModelName(displayedModelName.map(ModelNamePretty.prettyName) ?? "Model"))
+                Text(compactModelName(pillLabel))
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1131,6 +1131,19 @@ struct ChatScreen: View {
     }
 
     // MARK: - Compact chip: 🟢 model-name [ring%]
+
+    /// The label the pill falls back to.
+    ///
+    /// Build 282: `displayedModelName.map { prettyName($0) } ?? "Model"` is not
+    /// enough. `map` on an EMPTY string returns an empty string, so the `??`
+    /// never fires and the pill renders no text at all - the same visible defect
+    /// as the missing pill, from a different cause. Emptiness is checked, not
+    /// just nil.
+    private var pillLabel: String {
+        guard let model = displayedModelName, !model.isEmpty else { return "Model" }
+        let pretty = ModelNamePretty.prettyName(model)
+        return pretty.isEmpty ? "Model" : pretty
+    }
 
     private var modelStatusChip: some View {
         HStack(spacing: Design.Spacing.xs) {

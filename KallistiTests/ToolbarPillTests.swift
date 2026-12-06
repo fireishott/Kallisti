@@ -55,11 +55,22 @@ struct ToolbarPillTests {
     func labelIsNeverEmpty() {
         // `displayedModelName` can be nil before the catalog loads; the fallback
         // must still produce a word rather than a gap.
+        // Includes the empty-string case, which is NOT the same as nil:
+        // `name.map(...)` maps "" to "", so a `??` fallback never fires and the
+        // pill renders nothing. The view has to test for emptiness, not just nil.
         let names: [String?] = [nil, "", "deepseek-v4.1-flash", ModelNamePretty.prettyName("x")]
         for name in names {
-            let label = name.map(ModelNamePretty.prettyName) ?? "Model"
+            let label = Self.pillLabel(for: name)
             #expect(!label.isEmpty, "the pill must always have content")
         }
+    }
+
+    /// The rule the view applies. Mirrors the toolbar's fallback, including the
+    /// empty-string case that a plain `??` misses.
+    static func pillLabel(for name: String?) -> String {
+        guard let name, !name.isEmpty else { return "Model" }
+        let pretty = ModelNamePretty.prettyName(name)
+        return pretty.isEmpty ? "Model" : pretty
     }
 
     @Test("Truncation shortens the name without emptying it")
