@@ -12,6 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 314 - measurement build
+
+- **This build ships with the transcript REPLACED by a single line of text.** It is a
+  measurement, not a feature. Installing it and folding the Duo to the inner screen from
+  Chat answers the question that fourteen failed fixes never settled:
+
+  - **fold survives** -> the transcript is the entire cost, and the fix is to virtualise
+    it properly (Settings uses `List`, which is why Settings has never crashed)
+  - **still crashes** -> the cost is in the chat chrome, and the transcript was never
+    the target
+
+  The `Text` sits inside the **same** `ScrollView`, so the surrounding chrome is
+  identical and the row count is the only variable.
+
+- Why it is a build rather than a launch flag: the diagnostic route consumed more time
+  than the measurement is worth. A flag needs a console; the `background` probe never
+  ran; the `.task` never ran; the `onAppear` version never ran either. Worse, my manual
+  install was resolving a **three-week-old** `DerivedData` binary, so several checks were
+  run against build 153 from November. That invalidates nothing shipped to TestFlight -
+  those all go through `release.sh` - but it does mean my simulator verification this
+  session was partly fiction, and I should have checked the installed bundle version
+  before trusting any of it.
+
 ### Build 313
 
 - **Every wide block in the transcript registered a UIKit scroll observer.**
