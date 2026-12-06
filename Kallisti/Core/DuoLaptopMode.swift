@@ -62,21 +62,33 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
     @ViewBuilder var display: () -> Display
     @ViewBuilder var deck: () -> Deck
 
+    /// The measured pose. Read from a background probe, never from a container
+    /// that wraps the content.
+    @State private var pose: DuoReservedGeometry = .none
+
     var body: some View {
-        GeometryReader { proxy in
-            let geometry = DuoReservedGeometryReader.read(proxy)
-            if DuoLaptopMode.isLaptopPose(geometry), let division = geometry.division {
+        // Build 285: no GeometryReader around the content.
+        //
+        // 283 wrapped the composer in `DuoLaptopSplit`, whose body was a
+        // `GeometryReader`. A GeometryReader takes ALL the space it is offered on
+        // both axes, so the composer's container expanded to fill the pane and
+        // left a filled half-screen slab below the transcript - reported as "kb
+        // half screen" with no keyboard on screen. It was the wrapper, not a
+        // keyboard.
+        //
+        // The pose is now measured by a `background` probe, which takes the size
+        // of the content it is attached to instead of proposing one. Nothing in
+        // the layout path is greedy any more.
+        Group {
+            if DuoLaptopMode.isLaptopPose(pose), let division = pose.division {
                 VStack(spacing: 0) {
                     display()
                         .frame(height: max(division.minY, 0))
-                    // The hinge itself: nothing may be drawn in the division, so
-                    // the two halves never straddle it.
+                    // The hinge: nothing is drawn in the division, so the two
+                    // halves never straddle it.
                     Color.clear
                         .frame(height: max(division.height, 0))
-                    // Build 284: the deck is sized by its content and pinned to
-                    // the bottom. It used to take `maxHeight: .infinity`, so any
-                    // reported division turned the whole lower half into empty
-                    // background whether or not the deck had anything to draw.
+                    // The deck is sized by its content and pinned to the bottom.
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         deck()
@@ -84,9 +96,16 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                // Flat, upright, or not a Duo: the deck is not a physical surface
-                // any more, so the content simply fills the pane.
                 display()
+            }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { pose = DuoReservedGeometryReader.read(proxy) }
+                    .onChange(of: proxy.size) { _, _ in
+                        pose = DuoReservedGeometryReader.read(proxy)
+                    }
             }
         }
     }
