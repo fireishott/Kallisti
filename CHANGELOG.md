@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 310
+
+- **The transcript rendered the entire conversation, and that is why the fold died.**
+  Twelve builds shaved per-view costs while the crash stayed, which means the number of
+  views was the problem, not the cost of any one of them. The transcript mounted **every
+  message the store held**, and `loadOlderMessagesIfNeeded` keeps paging older ones in,
+  so a long session kept hundreds of rows in one `LazyVStack`.
+
+  `LazyVStack` defers *rendering* off-screen rows, but SwiftUI still lays out the stack,
+  and a window resize re-measures every row it contains. That is the stack in every
+  report - `setFrame` -> `UniqueAnimationKeyForLayer` under
+  `willAnimateRotationToInterfaceOrientation`, with no app code in it at all. It is also
+  exactly why Settings, which has no transcript, folded smoothly while Chat did not.
+
+  Only the newest 80 rows stay mounted. Nothing is lost: older messages remain in the
+  store and the top anchor still pages them in when you scroll up - they are simply not
+  all live at once. This is the first change in the series that reduces the tree rather
+  than the per-view cost, and on the evidence that is what was needed.
+
 ### Build 309
 
 - **Chat carries one UI interaction view per markdown segment.** `.textSelection(.enabled)`
