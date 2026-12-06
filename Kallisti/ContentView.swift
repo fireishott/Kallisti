@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MainTabView: View {
     @Environment(TabRouter.self) private var router
@@ -14,6 +15,31 @@ struct MainTabView: View {
     /// the hard way - a `TabView` whose selection names a tag it no longer contains
     /// traps the runtime - and keeping the indirection makes that a one-line change
     /// rather than an architectural one if a tab is ever conditional again.
+    /// Apply the tab bar's look a single time.
+    ///
+    /// `UITabBarAppearance` survives re-layout, so this does not need to run from
+    /// the view body. Setting it here removes the three `toolbarBackground` /
+    /// `toolbarColorScheme` modifiers that forced UIKit to re-resolve bar
+    /// appearance on every layout pass during a fold.
+    private static func installTabBarAppearance() {
+        let appearance = UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = UIColor(Design.Colors.background).withAlphaComponent(0.92)
+
+        let item = appearance.stackedLayoutAppearance
+        item.normal.iconColor = UIColor(Design.Colors.secondaryForeground)
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor(Design.Colors.secondaryForeground)]
+        item.selected.iconColor = UIColor(Design.Brand.accent)
+        item.selected.titleTextAttributes = [.foregroundColor: UIColor(Design.Brand.accent)]
+
+        // `inline` and `compactInline` are what a landscape phone uses.
+        appearance.inlineLayoutAppearance = item
+        appearance.compactInlineLayoutAppearance = item
+
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }
+
     private var safeSelectedTab: Binding<AppTab> {
         Binding(
             get: { router.selectedTab },
@@ -89,12 +115,28 @@ struct MainTabView: View {
             // sidebar re-layout that was tripping the watchdog.
             .tabViewStyle(.tabBarOnly)
             .foldDiagnostics()
+            // Build 298: install the bar appearance once, not per body pass.
+            .onAppear { Self.installTabBarAppearance() }
             .tint(Design.Brand.accent)
-            // Kallisti theming for the system bar: obsidian material, platinum
-            // tint. On iPad this is the top nav bar; on iPhone the bottom bar.
-            .toolbarBackground(Design.Colors.background.opacity(0.92), for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.dark, for: .tabBar)
+            // Build 298: tab bar theming moved out of the view body.
+            //
+            // These three modifiers re-asserted the bar's appearance on every
+            // pass, and the crash stack names what that costs:
+            //
+            //   _UITabBarControllerAdaptiveVisualStyle
+            //     _updateContentLayoutForSidebarAppearanceIfNeeded
+            //     -> UITabBarController _updateLayoutForStatusBarAndInterfaceOrientation
+            //       -> UINavigationController _positionNavigationBarHidden
+            //         -> UINavigationBar layoutSubviews
+            //           -> _UISceneIsNativeV68 -> FBSSettings lookup
+            //
+            // Five tabs means five navigation controllers, so every pass walked
+            // five nav bars, and each one asked FrontBoard for scene bar-position
+            // settings. 11.48s of CPU at 38%, killed by the scene-update watchdog.
+            //
+            // A `UITabBarAppearance` is applied ONCE, so the appearance is a
+            // property of the bar rather than something the body re-asserts while
+            // the tree is being laid out.
             .sheet(item: $router.activeSheet) { destination in
                 sheetDestination(destination)
             }
