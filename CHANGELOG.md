@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 281
+
+- **Fixed: the Duo still opened the bubble as a half-screen sheet.** 280 fixed the
+  toolbar and the wide chip's anchor, but there were **two** presentations for
+  **one** surface, chosen by whichever chip `ViewThatFits` happened to select:
+
+  | chip | presented as |
+  |---|---|
+  | `modelStatusChip` (wide) | popover under the chip - what an iPad shows |
+  | `compactStatusControl` (fallback) | `.sheet(.medium)` from the bottom |
+
+  At Duo width the adaptive bar falls through to the compact chip, so the Duo got
+  the bottom sheet while an iPad got the popover. Neither build changed that.
+
+  Both chips now own the same anchored popover, and the `.status` sheet case is
+  deleted outright - with nothing setting it, it could only return by accident.
+- Three tests pin it: every chip must agree, no chip may present as a sheet, and
+  each chip owns its own anchor state rather than sharing one flag.
+
 ### Build 280
 
 - **The Duo now gets the iPad bar.** Two screenshots side by side made it plain: an
