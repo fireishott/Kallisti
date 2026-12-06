@@ -12,6 +12,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 298
+
+- **The fold crash has one common cause, and this report finally showed it end to
+  end.**
+
+  ```
+  _UITabBarControllerAdaptiveVisualStyle
+    _updateContentLayoutForSidebarAppearanceIfNeeded
+    -> UITabBarController   _updateLayoutForStatusBarAndInterfaceOrientation
+      -> UINavigationController _positionNavigationBarHidden
+        -> UINavigationBar layoutSubviews
+          -> _UISceneIsNativeV68 -> FBSSettings lookup      <- frame 1
+  ```
+
+  The adaptive tab-bar style walks **every** tab's navigation controller on each
+  pass. Five tabs means five navigation bars, and each one resolves scene
+  bar-position settings from FrontBoard while the tree is being laid out. 11.48s of
+  CPU at 38%, killed by the scene-update watchdog.
+
+  `.tabBarOnly` alone was not enough because three modifiers were re-asserting the
+  bar's appearance **from the view body** on every pass: `toolbarBackground(opacity)`,
+  `toolbarBackground(.visible)` and `toolbarColorScheme(.dark)`. An appearance is a
+  property of the bar, not something the body should re-assert while the tree is
+  being laid out. They are replaced by a single `UITabBarAppearance` applied when the
+  view first appears.
+
 ### Build 297
 
 - **Fold diagnostics, because the crash reports cannot answer the question.** Ten
