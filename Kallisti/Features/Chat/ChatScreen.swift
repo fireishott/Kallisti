@@ -27,7 +27,6 @@ struct ChatScreen: View {
     @Environment(HeraldCanvasStore.self) private var canvasStore
     @Environment(SessionListStore.self) private var sessionListStore
     @Environment(AppContainer.self) private var container
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var isSessionDrawerOpen: Bool
 
     @State private var pendingAttachments: [PendingAttachment] = []
@@ -1324,10 +1323,19 @@ struct ChatScreen: View {
     }
 
     private func compactModelName(_ model: String) -> String {
-        // Build 272: a string budget, not a structural change, so following the
-        // pane here is safe; it changes how a label is truncated, not which view
-        // tree exists.
-        let limit = DeviceClass.isPhone && !DuoLayoutWidth.isWide(horizontalSizeClass) ? 12 : 16
+        // Build 301: a SINGLE budget, not one that follows the pane.
+        //
+        // 272 read `horizontalSizeClass` here. That is an environment dependency
+        // on the whole `ChatScreen` body, so a fold invalidated the entire screen -
+        // transcript included - just to decide how many characters a label keeps.
+        // The crash reports show the consequence in every build: 9-13s of CPU in
+        // `willAnimateRotation -> layoutIfNeeded -> setFrame`, with the cost scaling
+        // with how much the body renders.
+        //
+        // A label does not need to reflow with the pane. The shorter budget is used
+        // everywhere now, so this function has no environment dependency at all and
+        // a fold cannot reach the transcript through it.
+        let limit = 12
         guard model.count > limit else { return model }
         return String(model.prefix(limit)) + "…"
     }
