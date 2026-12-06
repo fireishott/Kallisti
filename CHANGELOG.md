@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 279
+
+- **Fixed: the status bubble drew its text across the top bar.** Screenshots after
+  278 show the bar reading `Total win…` followed by smeared text - which is the
+  bubble's own copy, "Total window available now. Usage appears after the first
+  Kallisti response.", laid out over the toolbar.
+
+  A `.popover` needs a source view to anchor to. 275 moved it to the screen root so
+  the flag could not name a chip that was not mounted, and a root-anchored popover
+  has no anchor point at all. At compact width `presentationCompactAdaptation`
+  hid that by forcing popover style; at **regular** width - what a Duo's inner
+  display reports - placement is undefined and the content drew in the wrong place.
+
+  It is now a sheet, which needs no anchor, riding the single item-driven sheet this
+  screen already owns. One presentation modifier, as before.
+- Replaced 278's `fixedSize(vertical:)` on the bubble with a max height. Forcing the
+  intrinsic height made it lay out at full content height, which is part of why it
+  was oversized.
+
 ### Build 278
 
 - **Fixed: the status bubble was a malformed, non-functional smear.** Reported with
