@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 309
+
+- **Chat carries one UI interaction view per markdown segment.** `.textSelection(.enabled)`
+  wraps whatever it is applied to in a UIKit interaction view, and it was applied to
+  `MarkdownContentView` - which renders every prose segment and every code block. A
+  long transcript therefore carried dozens of extra UIViews, all Auto Layout
+  participants, and every window resize resized every one of them:
+
+  ```
+  _UIView(Geometry) setFrame -> UniqueAnimationKeyForLayer
+    <- willAnimateRotationToInterfaceOrientation
+  ```
+
+  That is the remaining stack, and it is exactly why the two screens differ: Settings
+  has no transcript, so it folds smoothly.
+
+  Both call sites are gone. Nothing is lost - the bubble menu already offers
+  "Copy Text", a whole-message copy applied once per message rather than a per-segment
+  interaction view.
+- 308's wallpaper change was real but small (10.54s -> 9.92s) and did not move the
+  symptom; recorded so it is not mistaken for a fix.
+
 ### Build 308
 
 - **The reported detail that narrows this properly: folding to the inner screen is
