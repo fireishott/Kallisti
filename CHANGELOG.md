@@ -12,6 +12,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 293
+
+- **Rotate is clean; opening to the inner screen is the last case, and it is
+  recursion.** The 292 report shows the mechanism plainly:
+
+  ```
+  SwiftUICore 0x778f4 <-> 0x9cc94     (repeating, frames 16-19)
+  SwiftUICore CoreViewSetGeometry
+  ```
+
+  A repeating two-frame cycle inside one SwiftUI core view, entering
+  `CoreViewSetGeometry` - SwiftUI re-entering its own geometry resolution. Not a
+  slow computation: a loop.
+
+  The cause was structural, and I had been treating it as a tuning problem.
+  `transcriptPaneHeight` was measured from the transcript `ScrollView`'s **own**
+  height, then passed into the bubbles inside it. Changing the bubbles changed the
+  scroll content, which changed the scroll view's height, which fired the
+  measurement again. Quantising to 32pt in 291/292 only slowed the cycle; a value
+  that feeds its own measurement cannot be made safe by rounding.
+
+  It is measured from the active window scene now, which cannot depend on a child's
+  content height, so the cycle is broken rather than damped. It also fixes the
+  latent wrongness of sizing against `UIScreen` on a foldable, where the screen is
+  both panels but the active scene is one.
+
 ### Build 292
 
 - **The open-to-inside crash stays fixed.** 291's loop break held, which isolated
