@@ -263,6 +263,27 @@ struct ErisHTMLView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        // Build 296: load once per distinct html, not once per update.
+        //
+        // `updateUIView` runs on EVERY SwiftUI update of the enclosing view,
+        // including the ones a window resize produces continuously. Each call
+        // started a fresh `loadHTMLString`, which tears down and rebuilds the whole
+        // web content - and the crash stack names precisely that kind of work:
+        //
+        //   _UIView(Geometry) _applyISEngineLayoutValuesToBounds
+        //   _resizeWithOldSuperviewSize
+        //     -> _UIViewAdditiveAnimationAction runActionForKey
+        //
+        // A web view re-laying out per frame. Comparing the html first means a
+        // rotation costs a string comparison instead of a page reload.
+        guard context.coordinator.loadedHTML != html else { return }
+        context.coordinator.loadedHTML = html
         view.loadHTMLString(html, baseURL: nil)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var loadedHTML: String?
     }
 }

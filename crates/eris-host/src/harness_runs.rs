@@ -51,12 +51,19 @@ pub const TASK_CHARS: usize = 200;
 /// How often the watchdog looks at a run.
 pub const WATCHDOG_TICK: Duration = Duration::from_secs(5);
 
-/// How long a run may produce nothing before it reads as stalled.
+/// How long a run may be silent before the watchdog calls it stalled.
 ///
-/// Ninety seconds: longer than any single command a harness runs quietly (a
-/// compile, a migration) and shorter than an operator's patience with a screen
-/// that says nothing.
-pub const STALL_AFTER: Duration = Duration::from_secs(90);
+/// Build 296: 90 seconds was too eager. `last_output` only advances when a
+/// stdout or stderr chunk arrives, so any step that does real work without
+/// printing - a compile, a package install, a slow model call, a long HTTP
+/// request - reads as silence. Reported as "harness stalling" on runs that were
+/// working normally.
+///
+/// Five minutes still catches a genuinely wedged process, which is what the
+/// watchdog is for, without crying wolf on a build. A stall also resumes the
+/// moment output returns, so the cost of waiting longer is only that the badge
+/// appears later.
+pub const STALL_AFTER: Duration = Duration::from_secs(300);
 
 /// How many events the channel buffers before a slow reader is told it lagged.
 const EVENT_BUFFER: usize = 256;

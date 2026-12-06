@@ -1876,7 +1876,21 @@ struct ChatScreen: View {
                 Image(systemName: "waveform.path.ecg")
                     .font(.system(size: 13))
                     .foregroundStyle(Design.Brand.accent)
-                Text(count == 1 ? "1 harness run in flight" : "\(count) harness runs in flight")
+                // Build 296: say WHERE these runs are.
+                //
+                // The daemon's count is deliberately global - `harness_run_list`
+                // documents that a harness is configured once for the host, so
+                // hiding another phone's run would hide work still spending the
+                // host's time. `HarnessRun` carries no conversation or session id
+                // at all, so the client cannot attribute a run to a thread.
+                //
+                // Presenting that global number as a bare "N harness runs in
+                // flight" made it read as this conversation's work, which is the
+                // report of a harness message leaking into an unrelated session.
+                // The count is honest about its scope now instead of implying one.
+                Text(count == 1
+                     ? "1 harness run on this host"
+                     : "\(count) harness runs on this host")
                     .font(Design.Typography.caption)
                     .foregroundStyle(Design.Colors.foreground)
                     .lineLimit(1)
