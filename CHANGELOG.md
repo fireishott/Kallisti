@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 294
+
+- **The open crash is the same recursion, and the last self-referential measurement
+  was dead code that was still compiled.** 293's report still shows
+  `SwiftUICore 0x9cc94 <-> 0x778f4` repeating at frames 20-24 into
+  `CoreViewSetGeometry`, so measuring the scene was not it.
+
+  `MarqueeText` was the remaining loop. Its body is a `GeometryReader` whose
+  `onGeometryChange` wrote `containerWidth`, and that value fed its own
+  `frame(height:)` - measure, resize, measure again. It has had **zero call sites**
+  since 278 replaced its last use with a plain `Text`, but it was still compiled, so
+  the loop was one reference away from being live.
+
+  The type is gone. Every remaining `onGeometryChange` in the app was swept: the only
+  two left are the scene-height read (measures the window, cannot depend on its own
+  children) and the composer width (writes a `static`, not `@State`, so it cannot
+  invalidate the view that owns it). Neither can feed itself.
+
 ### Build 293
 
 - **Rotate is clean; opening to the inner screen is the last case, and it is
