@@ -100,49 +100,41 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
     @State private var pose: DuoReservedGeometry = .none
 
     var body: some View {
-        // Build 289: the pose is measured on a PROXY that is not the split's own
-        // content, and entering/exiting uses different thresholds.
+        // Build 306: the view tree is ALWAYS the same shape.
         //
-        // 288 measured `proxy.size` in a `background` of this very view. The pose
-        // decides the layout, the layout changes this view's size, the probe reads
-        // the new size, and the pose changes again - a feedback loop that settles
-        // slowly. The watchdog reports show a sustained 44% CPU rather than one
-        // slow pass: `UIScrollView layoutSubviews` and `_updatePockets` were being
-        // driven continuously during the fold.
+        // This used to be `Group { if let division = activeDivision { VStack {display,
+        // hinge, deck} } else { display() } }` - a structural swap driven by the
+        // fold signal. During a fold that signal flickers: the reserved division
+        // appears and disappears as the system settles the new geometry. Each flip
+        // replaced the composer's subtree, and the reports show the consequence:
         //
-        // Two changes make it terminate:
+        //   SwiftUICore 0x77918 <-> 0x77fac   (repeating)
+        //   SwiftUICore CoreViewSetGeometry
         //
-        //  1. Hysteresis. Entering a laptop pose needs the fold past 40% and both
-        //     halves over 200pt; LEAVING needs the fold to fall back under 25% or
-        //     a half to drop under 150pt. A pose hovering near a boundary can no
-        //     longer oscillate between the two layouts.
-        //  2. The probe sits on a zero-height overlay, so the layout it measures
-        //     is the parent's and not one this view produced.
-        Group {
-            if let division = activeDivision {
-                VStack(spacing: 0) {
-                    display()
-                        .frame(height: max(division.minY, 0))
-                    Color.clear
-                        .frame(height: max(division.height, 0))
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        deck()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                display()
+        // - SwiftUI re-entering geometry resolution, 11.98s against a 5s allowance,
+        // and only in the outside-to-inside direction, because that is the fold
+        // that reports a division at all.
+        //
+        // Hysteresis could not save a structural swap: it stops the POSE
+        // oscillating, but a division that vanishes entirely still flips the
+        // branch. So there is no branch. The deck is always present and is given
+        // zero height when there is no fold. A height changing is a resize; a
+        // subtree appearing is a rebuild, and only the first is safe mid-rotation.
+        VStack(spacing: 0) {
+            display()
+            // The hinge: nothing is drawn in the division. Zero height when there
+            // is no fold, which is a resize rather than a structural change.
+            Color.clear
+                .frame(height: max(activeDivision?.height ?? 0, 0))
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                deck()
             }
-        }
-        .overlay(alignment: .top) {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { update(proxy) }
-                    .onChange(of: proxy.size) { _, _ in update(proxy) }
-            }
-            .frame(height: 0)
-            .allowsHitTesting(false)
+            .frame(maxWidth: .infinity,
+                   maxHeight: activeDivision == nil ? 0 : .infinity)
+            .opacity(activeDivision == nil ? 0 : 1)
+            .allowsHitTesting(activeDivision != nil)
+            .clipped()
         }
     }
 
