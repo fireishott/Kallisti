@@ -1541,6 +1541,19 @@ struct ChatScreen: View {
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
+                // Build 311: give the stack a definite width.
+                //
+                // A `LazyVStack` inside a vertical `ScrollView` is proposed the
+                // scroll view's width, but without a constraint each row is free to
+                // negotiate its own - and rows contain wrapping text, code blocks,
+                // tables and images. On the narrow outer display that settled; on the
+                // wide inner display there is room for every row to argue, which is
+                // why the report is specific: Chat crashes only folding
+                // outside-to-inside, and the inner screen goes black because no frame
+                // completes.
+                //
+                // An explicit full-width frame makes every row lay out against one
+                // known width, so there is nothing to negotiate.
                 LazyVStack(spacing: Design.Spacing.md) {
                     // Top anchor for scrolling to empty state after /new, and
                     // the sentinel that asks for an older page: appearing here is
@@ -1628,6 +1641,7 @@ struct ChatScreen: View {
                         .frame(height: 1)
                         .id("bottom")
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, Design.Spacing.md)
             }
             .scrollDismissesKeyboard(.interactively)
