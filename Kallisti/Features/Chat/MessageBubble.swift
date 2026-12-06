@@ -32,24 +32,19 @@ struct MessageBubble: View, Equatable {
         // The chat text color lives in Settings, not the message, so a color
         // change must re-render even when the message itself is unchanged.
         guard lhs.textColorHex == rhs.textColorHex else { return false }
-        // Build 286: a pane height change must NOT force every bubble to
-        // re-render.
+        // Build 287: the pane height is NOT part of bubble equality.
         //
-        // 265 made `availableHeight` part of equality so a large reasoning
-        // viewport would pick up a height measured for the new pose. That is a
-        // per-bubble `setFrame` storm: folding or rotating re-lays out every
-        // message in the transcript, and the watchdog reports say exactly that -
-        // 11.07s of CPU during `willAnimateRotation`, killed on the main thread.
+        // 265 put `availableHeight` in equality so a large reasoning viewport
+        // would pick up a height measured for the new pose. On a fold that means
+        // every bubble in the transcript compares unequal at once, so an
+        // O(messages) `setFrame` pass runs inside the single watchdog window -
+        // which is exactly the `UIScrollView _updatePockets` /
+        // `willAnimateRotation` stack in the crash reports. 286 narrowed the
+        // comparison to reasoning bubbles, but every bubble is still constructed
+        // with the pane height, so the pass was not avoided.
         //
-        // Only a bubble that actually sizes its reasoning viewport against the
-        // pane needs the new value, and it can read that from the environment
-        // without invalidating equality for text bubbles. Rounding to the nearest
-        // 8pt keeps a sub-pixel change from counting as a new value either.
-        let lh = ((lhs.availableHeight ?? 0) / 8).rounded()
-        let rh = ((rhs.availableHeight ?? 0) / 8).rounded()
-        if lhs.hasReasoningViewport || rhs.hasReasoningViewport {
-            guard lh == rh else { return false }
-        }
+        // `ReasoningView` reads the pane from the environment itself now, so a
+        // fold re-lays out that one view without invalidating the transcript.
         return lhs.message == rhs.message
     }
 

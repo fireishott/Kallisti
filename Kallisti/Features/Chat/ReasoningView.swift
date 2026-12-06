@@ -49,13 +49,29 @@ struct ReasoningView: View {
     /// passes nothing keeps the pre-Duo screen figure.
     private var largeViewportHeight: CGFloat {
         DuoMetrics.clampedViewportHeight(
-            available: availableHeight ?? UIScreen.main.bounds.height
+            available: effectiveAvailableHeight
         )
+    }
+
+    /// The pane this view is actually inside, preferring the locally measured
+    /// value and falling back to whatever the caller supplied.
+    private var effectiveAvailableHeight: CGFloat {
+        if measuredPane > 0 { return measuredPane }
+        return availableHeight ?? UIScreen.main.bounds.height
     }
 
     /// Height this view may occupy. `nil` means "not supplied" and falls back to
     /// the screen so unmigrated call sites behave exactly as before.
     var availableHeight: CGFloat?
+
+    // Build 287: measure the pane here instead of taking it as a parameter.
+    //
+    // The transcript used to pass the pane height into every `MessageBubble`, and
+    // that value was part of the bubble's equality - so a fold invalidated every
+    // row at once and ran an O(messages) layout pass inside one watchdog window
+    // (the `UIScrollView _updatePockets` stack in the crash reports). Reading it
+    // in this view means a fold re-sizes the reasoning viewport alone.
+    @State private var measuredPane: CGFloat = 0
 
     private var viewportHeight: CGFloat {
         isLarge ? largeViewportHeight : streamingViewportHeight
@@ -75,6 +91,16 @@ struct ReasoningView: View {
                 .stroke(isStreaming ? Design.Brand.accent.opacity(0.35) : Design.Colors.divider,
                         lineWidth: 1)
         )
+        // Build 287: track the pane locally, so a fold re-sizes this viewport
+        // without invalidating the whole transcript.
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            geometry.size.height
+        } action: { newHeight in
+            // Only the containing scroll view's height matters here, and it is
+            // far larger than this view; a value smaller than the viewport is
+            // this view's own height, not the pane, so ignore it.
+            if newHeight > measuredPane { measuredPane = newHeight }
+        }
         // task(id:) so state re-syncs on value change AND on LazyVStack re-mount.
         .task(id: isStreaming) {
             if isStreaming {
