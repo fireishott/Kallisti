@@ -135,7 +135,15 @@ struct MainTabView: View {
             .tabViewStyle(.tabBarOnly)
             .foldDiagnostics()
             // Build 298: install the bar appearance once, not per body pass.
-            .onAppear { Self.installTabBarAppearance() }
+            .onAppear {
+                Self.installTabBarAppearance()
+                // Build 314: census from a plain onAppear, which is proven to run here
+                // (the appearance install has been working since 298). The background
+                // GeometryReader and the .task in FoldDiagnosticsProbe both stayed
+                // silent, so the diagnostic had never produced a number.
+                FoldDiagnostics.census("launch")
+                FoldDiagnostics.census("after-appearance")
+            }
             .tint(Design.Brand.accent)
             // Build 298: tab bar theming moved out of the view body.
             //
