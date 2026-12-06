@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 286
+
+- **The fold-transition crash is the same watchdog with a shorter allowance.**
+  `0x8BADF00D`, *"allowance of 5.00 seconds"*, `WatchdogVisibility: Foreground`,
+  **11.07s of CPU**, and the stack is still `willAnimateRotationToInterfaceOrientation`
+  into the tab bar's sidebar-appearance layout. `.tabBarOnly` did not remove that
+  path for this transition, so the cost itself has to come down. Three contributors,
+  each a per-item `setFrame` during the transition:
+
+  - `MessageBubble` equality included `availableHeight`, so a pane change re-laid
+    out **every** bubble in the transcript to update a reasoning viewport only some
+    of them have. It is now compared only for bubbles that render one, rounded to
+    8pt.
+  - `DuoLaptopSplit`'s pose probe published state on every layout pass, and each
+    write could invalidate the split and re-run layout. It publishes only on a
+    genuine change now.
+  - The closed session drawer is drawn at opacity 0 instead of being positioned
+    off-screen. Every offset formula so far still left a strip in landscape;
+    geometry cannot leak a view that is not rendered.
+
 ### Build 285
 
 - **The rotation crash, finally named by the crash reports.** All three `.ips` files
