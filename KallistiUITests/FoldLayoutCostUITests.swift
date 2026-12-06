@@ -65,8 +65,12 @@ final class FoldLayoutCostUITests: XCTestCase {
     /// retrievable from the command line, so this appends to a fixed path inside the
     /// simulator's shared temp area, which the host can read directly.
     private func measure_out(_ line: String) {
-        let path = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("foldcost.txt")
+        // The test runner's own temp directory is not reachable from the host, so
+        // this writes into the APP's container, which `simctl get_app_container`
+        // can point at.
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let path = base.appendingPathComponent("foldcost.txt")
         let text = line + "\n"
         if let handle = try? FileHandle(forWritingTo: path) {
             handle.seekToEndOfFile()
