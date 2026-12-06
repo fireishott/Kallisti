@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 303
+
+- **302 was a regression, and the log proved it:** CPU 10.93s -> **23.45s**, the
+  watchdog allowance doubled to 10s, and the SwiftUI geometry recursion returned
+  (`0x77918 <-> 0x77fac`, `CoreViewSetGeometry`, with `_addSubview` ->
+  `_didMoveFromWindow` x5 -> trait propagation).
+
+  A resizable image with **neither** a frame nor a clip expands to its intrinsic size
+  and then fights its parent's proposal - a size negotiation that never settles. The
+  `GeometryReader` I removed was doing real work; it was simply the wrong tool for it.
+- **The default wallpaper is a flat colour now.** `.default` is the out-of-box value,
+  so it is the path nearly every session takes, and it was rendering
+  `KallistiWallpaper` as a full-screen `Image` behind everything in a `ZStack` under
+  `.ignoresSafeArea()`. That artwork is a subtle dark texture that reads as a flat
+  colour behind the scrim, so the layer bought nothing but re-rasterisation on every
+  fold.
+- Custom wallpapers still render; where a sized fill is needed it is
+  `Color.clear.overlay { image }.clipped()`, which gives the image a definite size
+  from the colour underneath instead of measuring the screen.
+
 ### Build 302
 
 - **The wallpaper was a full-screen `GeometryReader` measuring itself on every
