@@ -62,8 +62,6 @@ struct ChatScreen: View {
     @State private var showCompactContextPopover = false
 
     /// Build 283: laptop-mode pointer, normalised 0...1 over the display half.
-    @State private var laptopPointer = CGPoint(x: 0.5, y: 0.5)
-    @State private var laptopPointerVisible = false
 
     /// Whether this scene is actually foreground-active.
     ///
@@ -227,14 +225,6 @@ struct ChatScreen: View {
                 // Build 128.78: in TUI mode the terminal view owns input - the iOS
                 // composer is hidden entirely.
                 if settingsStore.settings.chatDisplayMode == .rich {
-                // Build 283: laptop mode wraps the composer.
-                //
-                // A half-folded Duo is a laptop: display upstairs, keyboard and
-                // trackpad on the flat lower half. `DuoLaptopSplit` engages ONLY when
-                // the system reports an actual fold (Kind.division), so a Duo lying
-                // flat open, a phone and an iPad all render exactly as before. The
-                // split wraps this content; it never replaces the view tree.
-                DuoLaptopSplit {
                         ChatInputBar(
                         text: messageTextBinding,
                         pendingAttachments: $pendingAttachments,
@@ -292,24 +282,20 @@ struct ChatScreen: View {
                         isEnabled: chatStore.connectionStatus == .connected
                             || chatStore.connectionStatus == .degraded
                     )
-                } deck: {
-                    DuoLaptopDeck(
-                        text: messageTextBinding,
-                        onSend: { sendMessage() },
-                        pointer: $laptopPointer,
-                        pointerVisible: $laptopPointerVisible,
-                        onTap: { scrollToBottom() }
-                    )
                 }
-                .overlay {
-                    DuoLaptopPointer(position: laptopPointer, visible: laptopPointerVisible)
-                }
-                .duoLaptopKeyboardCommands(
-                    onSend: { sendMessage() },
-                    onEscape: { laptopPointerVisible = false },
-                    onScrollUp: { scrollToTop() },
-                    onScrollDown: { scrollToBottom() }
-                )
+                // Build 312: laptop mode removed from the composer.
+                //
+                // `DuoLaptopSplit` measured reserved regions in a background
+                // GeometryReader and reshaped the composer whenever the system
+                // reported a fold. That is the ONE thing the chat screen did that
+                // Settings did not, and it fired on exactly the reported cases:
+                // only when folding outside-to-inside, because that is the fold
+                // that reports a division at all. The inner screen went black
+                // because the reshape never produced a frame.
+                //
+                // The feature is withdrawn rather than tuned. It was never
+                // verified on a real fold - a simulator cannot report one - and it
+                // has been implicated in every inward crash since 283.
                 } // end rich-mode ChatInputBar gate (Build 128.78)
 
                 // Build 128.76: clarify card. When the agent parks the turn
