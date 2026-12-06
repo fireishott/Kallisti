@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 299
+
+- **298's fix held: the FrontBoard lookups are gone and CPU fell to 10.60s.** But
+  `_UITabBarControllerAdaptiveVisualStyle` still drives the layout, because the
+  real cost is structural rather than stylistic: **all five `NavigationStack`s were
+  alive at once.** A fold therefore laid out five `UINavigationController`s and their
+  bars, of which one is visible. `.tabBarOnly` chooses a presentation style; it does
+  not reduce how many controllers exist.
+
+  Non-selected tabs now build their screen on first visit and stay mounted
+  afterwards, so switching back is instant and no state is lost. A fold lays out the
+  visible tab plus whatever has been visited, instead of all five.
+
 ### Build 298
 
 - **The fold crash has one common cause, and this report finally showed it end to
