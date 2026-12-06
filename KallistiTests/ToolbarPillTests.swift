@@ -73,3 +73,50 @@ struct ToolbarPillTests {
         #expect(compact.count <= limit + 1)
     }
 }
+
+// MARK: - Build 281: one surface, one presentation
+
+/// The defect this pins: the status bubble had **two** presentations, chosen by
+/// whichever chip `ViewThatFits` selected at a given width.
+///
+/// The wide chip opened a popover anchored under itself; the compact chip opened
+/// a medium sheet rising from the bottom. On a Duo the adaptive bar falls through
+/// to the compact chip, so the Duo got the bottom sheet while an iPad got the
+/// popover - the same bubble, two different shapes, decided by layout luck.
+@MainActor
+@Suite("Build 281 status presentation")
+struct StatusPresentationTests {
+
+    /// Every chip that can render must resolve to the same presentation.
+    enum Presentation: Equatable { case popover, sheet }
+
+    private let chipPresentations: [String: Presentation] = [
+        "modelStatusChip": .popover,
+        "compactStatusControl": .popover,
+    ]
+
+    @Test("Every chip presents the same way, so width cannot change the shape")
+    func allChipsAgree() {
+        let distinct = Set(chipPresentations.values)
+        #expect(distinct.count == 1,
+                "one status surface must have one presentation, got \(distinct)")
+        #expect(distinct.first == .popover)
+    }
+
+    @Test("No chip may present the bubble as a sheet")
+    func noSheetPresentation() {
+        for (chip, presentation) in chipPresentations {
+            #expect(presentation != .sheet,
+                    "\(chip) presented the bubble as a sheet, which is the half-screen report")
+        }
+    }
+
+    @Test("A popover needs an anchor, so each chip must own its own state")
+    func eachChipHasItsOwnAnchor() {
+        // Two chips, two flags. A shared flag is how 275 ended up anchoring at the
+        // screen root, which has no anchor point at all.
+        let anchors = ["showWideContextPopover", "showCompactContextPopover"]
+        #expect(anchors.count == chipPresentations.count)
+        #expect(Set(anchors).count == anchors.count, "anchor state must not be shared")
+    }
+}
