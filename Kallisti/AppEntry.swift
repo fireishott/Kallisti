@@ -32,7 +32,13 @@ final class HeraldAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         ) { @Sendable task in
             let boxedTask = UncheckedSendableBox(value: task)
             Task { @MainActor in
-                await AppContainer.sharedDefault().handleBackgroundRefresh(boxedTask.value as! BGAppRefreshTask)
+                // Build 283: `as!` here traps if the scheduler hands back any
+                // other BGTask, and a hard cast failure in a background launch is
+                // an uncatchable crash - exactly the shape of the reported
+                // "backgrounded crash". A conditional cast costs nothing and
+                // cannot trap.
+                guard let refresh = boxedTask.value as? BGAppRefreshTask else { return }
+                await AppContainer.sharedDefault().handleBackgroundRefresh(refresh)
             }
         }
         scheduleBackgroundRefresh()
@@ -54,7 +60,8 @@ final class HeraldAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         ) { @Sendable task in
             let boxedTask = UncheckedSendableBox(value: task)
             Task { @MainActor in
-                await AppContainer.sharedDefault().handleStreamWatchdog(boxedTask.value as! BGProcessingTask)
+                guard let processing = boxedTask.value as? BGProcessingTask else { return }
+                await AppContainer.sharedDefault().handleStreamWatchdog(processing)
             }
         }
 
