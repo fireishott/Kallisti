@@ -12,6 +12,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 312
+
+- **Laptop mode is withdrawn. It is the fold crash, and I introduced it.**
+
+  The reported matrix ruled everything else out: Chat crashes **only** folding
+  outside-to-inside, Settings never crashes, Chat is fine folding the other way, and
+  the inner screen goes black first.
+
+  `DuoLaptopSplit` engaged on exactly that condition - it activated only when the
+  system reported a reserved **division**, which is a half-fold, which is the
+  outside-to-inside transition. Unfolding reports no division, which is why the other
+  direction was fine. And it was the only thing the chat screen did that Settings did
+  not.
+
+  It measured reserved regions in a `background` `GeometryReader` and reshaped the
+  composer whenever a fold appeared. The black inner screen is that reshape never
+  producing a frame.
+
+  The feature shipped in 283 and was **never verified on hardware**, because a
+  simulator cannot report a fold. Every inward crash since has it in the path, and
+  thirteen builds of tuning around it failed to fix a defect that was that one widget.
+  If it returns it should be behind a setting, off by default, and proven on a device
+  first.
+
 ### Build 311
 
 - **The transcript stack had no width, so every row negotiated its own.** Reported with
