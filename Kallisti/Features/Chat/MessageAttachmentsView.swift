@@ -207,9 +207,17 @@ private struct AttachmentImageView: View {
                         Task { await loadAndOpen() }
                     }
                 } label: {
+                    // Build 292: fit inside the box, then clip the box.
+                    //
+                    // `contentMode: .fill` with a `maxWidth`/`maxHeight` frame makes
+                    // the image fill that box, so when a rotation changed the box
+                    // the picture stretched instead of resizing. `.fit` preserves
+                    // the aspect ratio; the rounded clip still trims the rounded
+                    // corners. Reported as "the image stretching and not resizing
+                    // when rotating".
                     Image(uiImage: image)
                         .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: maxWidth, maxHeight: maxHeight)
                         .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.lg))
                         .overlay(
@@ -308,9 +316,11 @@ private struct VideoAttachmentView: View {
                     isPlaying = true
                 } label: {
                     ZStack {
+                        // Build 292: `.fit`, for the same reason as the image
+                        // above - a `.fill` in a max-sized box stretches on resize.
                         Image(uiImage: thumbnail)
                             .resizable()
-                            .aspectRatio(contentMode: .fill)
+                            .aspectRatio(contentMode: .fit)
                             .frame(maxWidth: maxWidth, maxHeight: maxHeight)
                             .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.lg))
                         Image(systemName: "play.circle.fill")
