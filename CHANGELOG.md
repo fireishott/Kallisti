@@ -12,6 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 302
+
+- **The wallpaper was a full-screen `GeometryReader` measuring itself on every
+  layout pass.** 301's stack contains no app code, which is what made it useful:
+
+  ```
+  -[UIViewController _contentOrObservableScrollViewForEdge]
+  _insetCoordinatableContentScrollViewForEdgePotential
+  -[UINavigationController _calculateTopLayoutInfoForView]
+  -[UIViewController _eagerlyUpdateSafeAreaInsetsToView]
+    <- willAnimateRotationToInterfaceOrientation
+  ```
+
+  UIKit resolving safe-area insets, once per container edge per pass. That stays
+  expensive in proportion to how large the subtree is, and the largest subtree on the
+  chat screen was the wallpaper: a full-screen `GeometryReader` wrapping a resizable
+  image under `.ignoresSafeArea()`, re-measured and re-rasterised at full screen
+  dimensions on every size change.
+
+  A background image cannot change shape, so it never needed to be told its size.
+  `resizable` + `scaledToFill` fills whatever it is given, and one full-screen
+  measurement per pass is gone.
+
 ### Build 301
 
 - **`ChatScreen` no longer depends on the size class.** It read
