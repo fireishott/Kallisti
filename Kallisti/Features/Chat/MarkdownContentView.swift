@@ -100,19 +100,43 @@ struct MarkdownContentView: View {
         }
     }
 
+    /// Inline markdown, parsed once per string.
+    ///
+    /// Build 287: this used to construct `AttributedString(markdown:)` on EVERY
+    /// body evaluation. The watchdog report for the outside-to-inside fold names
+    /// exactly that work in its faulting stack -
+    ///
+    ///   _StringGuts.prepareForAppendInPlace -> _StringGuts.append
+    ///     -> SwiftUI -> SwiftUICore -> AttributeGraph::UpdateStack::update
+    ///
+    /// - with 40.88s of CPU against a 5s allowance. `AttributedString(markdown:)`
+    /// is a full parse plus string building; doing it per prose segment, per
+    /// bubble, per layout pass, is what exhausts the budget. `static` storage
+    /// keyed by the source string means a fold re-layout costs a dictionary
+    /// lookup instead.
+    @MainActor private static var inlineCache: [String: AttributedString] = [:]
+
     private func formattedText(_ text: String) -> Text {
-        if let attributed = try? AttributedString(
+        let attributed: AttributedString
+        if let cached = Self.inlineCache[text] {
+            attributed = cached
+        } else if let parsed = try? AttributedString(
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
-            return Text(attributed)
-                .font(Design.Typography.body)
-                .foregroundColor(textColor)
+            // Bounded so a long session cannot grow this without limit; the
+            // visible transcript is far smaller than the cap.
+            if Self.inlineCache.count > 512 { Self.inlineCache.removeAll(keepingCapacity: true) }
+            Self.inlineCache[text] = parsed
+            attributed = parsed
         } else {
             return Text(text)
                 .font(Design.Typography.body)
                 .foregroundColor(textColor)
         }
+        return Text(attributed)
+            .font(Design.Typography.body)
+            .foregroundColor(textColor)
     }
 
     // MARK: - Inline Image
