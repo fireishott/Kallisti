@@ -32,11 +32,32 @@ struct MessageBubble: View, Equatable {
         // The chat text color lives in Settings, not the message, so a color
         // change must re-render even when the message itself is unchanged.
         guard lhs.textColorHex == rhs.textColorHex else { return false }
-        // Build 265: the pane can change without the message changing - a Duo
-        // folding, rotating, or moving between displays. Without this the large
-        // reasoning viewport would keep a height measured for the other pose.
-        guard lhs.availableHeight == rhs.availableHeight else { return false }
+        // Build 286: a pane height change must NOT force every bubble to
+        // re-render.
+        //
+        // 265 made `availableHeight` part of equality so a large reasoning
+        // viewport would pick up a height measured for the new pose. That is a
+        // per-bubble `setFrame` storm: folding or rotating re-lays out every
+        // message in the transcript, and the watchdog reports say exactly that -
+        // 11.07s of CPU during `willAnimateRotation`, killed on the main thread.
+        //
+        // Only a bubble that actually sizes its reasoning viewport against the
+        // pane needs the new value, and it can read that from the environment
+        // without invalidating equality for text bubbles. Rounding to the nearest
+        // 8pt keeps a sub-pixel change from counting as a new value either.
+        let lh = ((lhs.availableHeight ?? 0) / 8).rounded()
+        let rh = ((rhs.availableHeight ?? 0) / 8).rounded()
+        if lhs.hasReasoningViewport || rhs.hasReasoningViewport {
+            guard lh == rh else { return false }
+        }
         return lhs.message == rhs.message
+    }
+
+    /// Whether this bubble renders a viewport sized from the pane. Only these
+    /// need to invalidate on a pane-height change.
+    private var hasReasoningViewport: Bool {
+        if let r = message.reasoning, !r.isEmpty { return true }
+        return message.toolActivities.isEmpty == false
     }
 
     private var isUser: Bool { message.sender == .user || message.sender == .voiceUser }
