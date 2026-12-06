@@ -442,36 +442,16 @@ struct ChatWallpaperBackground: View {
     /// left only the dark field, which read as a faded/blank wallpaper.
     @ViewBuilder
     private var defaultBackground: some View {
-        // Build 302: no GeometryReader at the root of the ZStack.
+        // Build 303: `.default` draws a flat colour, not a full-screen image.
         //
-        // This was a full-screen `GeometryReader` wrapping a resizable image, with
-        // `.ignoresSafeArea()`. A GeometryReader is re-measured on every size
-        // change and its child re-rasterised - at full screen dimensions, behind
-        // everything, on every fold. The rotation stack shows exactly that shape:
-        //
-        //   _UINavigationController _calculateTopLayoutInfo
-        //     _contentOrObservableScrollViewForEdge          <- safe-area probe
-        //   _eagerlyUpdateSafeAreaInsetsToView
-        //     <- willAnimateRotationToInterfaceOrientation
-        //
-        // A background image does not need to be told its size. `resizable` plus
-        // `scaledToFill` fills whatever it is given, so the reader was pure cost:
-        // one full-screen measurement per layout pass, for a picture that cannot
-        // change shape.
-        Group {
-            if let image = cachedWallpaperImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color.clear
-            }
-        }
-        .ignoresSafeArea()
-        .task(id: colorScheme) {
-            let imageName = colorScheme == .dark ? "KallistiWallpaper" : "KallistiWallpaperLight"
-            cachedWallpaperImage = await ChatWallpaperImageCache.image(named: imageName)
-        }
+        // It is the out-of-box value, so this is the path almost every session
+        // takes - and it was rendering `KallistiWallpaper` as a full-screen
+        // `Image` behind everything, in a ZStack, under `.ignoresSafeArea()`.
+        // A background that cannot visibly change does not need to be a
+        // re-rasterised full-screen layer; the gradient it was approximating is
+        // cheaper as a colour.
+        Design.Colors.background
+            .ignoresSafeArea()
     }
 
     @ViewBuilder
