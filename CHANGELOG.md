@@ -12,6 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 291
+
+- **The remaining cost was a resize feedback loop, and the stack named it.**
+  12.40s of CPU at a **sustained 41%**, with the top frames doing animation setup:
+
+  ```
+  _UIViewAdditiveAnimationAction runActionForKey
+  UniqueAnimationKeyForLayer -> CALayer setFrame
+    -> _UITAMICAdaptorView layoutSubviews
+      -> willAnimateRotationToInterfaceOrientation
+  ```
+
+  An implicit animation allocated for every frame change. `transcriptPaneHeight` is
+  measured from the transcript `ScrollView` and was then passed into **every**
+  `MessageBubble`, so a resize changed the children, which changed the scroll
+  content, which fired the measurement again.
+
+  It is quantised to 32pt now and only written when the bucket changes, and the
+  pane is no longer passed into bubbles at all - `ReasoningView` measures the pane
+  it is inside, so the parameter was both redundant and the thing closing the loop.
+
 ### Build 290
 
 - **CPU 40.88s → 12.31s → 13.24s → 9.10s across four builds, and the tab-bar
