@@ -85,6 +85,7 @@
 		2BE3CDA06B68AD52D65B9F17 /* AppIcon.png in Resources */ = {isa = PBXBuildFile; fileRef = CE4BF2895FAF35372C5577C7 /* AppIcon.png */; };
 		2C27D93577D478170568DC9C /* Build114RegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B99E4D0B0F9E4382B47935B /* Build114RegressionTests.swift */; };
 		3F84C8D88F4055A79408FBDB /* DuoSupportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1521BC7DC80832B951C8DD10 /* DuoSupportTests.swift */; };
+		FAF92C496F4FFFB2A8ABC490 /* ToolbarPillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50B0D6C681C6284A76DBDD89 /* ToolbarPillTests.swift */; };
 		27797CED31C18AE1307D23ED /* ConfigLoadGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96E16A90D8D0561270598CE6 /* ConfigLoadGuardTests.swift */; };
 		0F2AAA643B37658E6C65C51C /* TabSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 798F38638717215D8A996B08 /* TabSelectionTests.swift */; };
 		2CE000A800D6D86B58704763 /* HarnessMonitorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCD4D25E1DB780EB0B954841 /* HarnessMonitorSheet.swift */; };
@@ -324,6 +325,7 @@
 		A03EA2788A3922CA559B9155 /* HangulInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9EB89747785AC86C47CCA6 /* HangulInput.swift */; };
 		A07A2588F13972B0FAF310D3 /* DeviceClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = B579911468CF288801C5FF9C /* DeviceClass.swift */; };
 		BDFA12C45D8F502E38797FD9 /* DuoSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0962B2DC9272256FC1A26A /* DuoSupport.swift */; };
+		4F88C626C8D945FD32763D77 /* DuoLaptopMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7841C1FD3E684FFCCC2A5B0 /* DuoLaptopMode.swift */; };
 		171D15E08C121218040534AC /* DuoSupport-iOS27.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */; };
 		A07DF66D4D20675A465F796E /* YamlEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917B3170097A234E21C48856 /* YamlEditorView.swift */; };
 		A084351B4DCEDBFD7559B713 /* AppSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815D20A835F6D15F305FB9C0 /* AppSessionState.swift */; };
