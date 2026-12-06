@@ -602,6 +602,23 @@ struct ChatScreen: View {
     /// complexity ceiling. Build 103 added a conversation-identity onChange that
     /// pushed the monolithic body expression past "unable to type-check in
     /// reasonable time" — moving the whole anchor group here splits the expression.
+    /// Height of the active window scene.
+    ///
+    /// Not a child's height: this is the one measurement that cannot be affected
+    /// by what the chat renders inside it, which is what makes it safe to feed
+    /// back into the transcript. `UIScreen` is wrong on a foldable because the
+    /// screen is both panels while the active scene may be one.
+    static var activeSceneHeight: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }?
+            .coordinateSpace.bounds.height
+            ?? UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first?.coordinateSpace.bounds.height
+            ?? 0
+    }
+
     private func scrollAnchored<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .task {
@@ -1726,8 +1743,24 @@ struct ChatScreen: View {
             // - an implicit animation allocated for every frame change, at a
             // sustained 41% CPU. Rounding to 32pt means sub-pixel churn cannot
             // re-trigger it, and the write is skipped when nothing changed.
-            .onGeometryChange(for: Int.self) { geometry in
-                Int(geometry.size.height / 32)
+            // Build 293: measure the WINDOW, not the scroll view.
+            //
+            // The stack shows a repeating two-frame cycle inside one SwiftUI core
+            // view (`0x778f4` <-> `0x9cc94`) leading into `CoreViewSetGeometry`,
+            // which is SwiftUI re-entering geometry resolution. The cause was
+            // structural: `transcriptPaneHeight` came from this ScrollView's own
+            // height and was then passed into the bubbles inside it. Changing the
+            // bubbles changes the scroll content, which changes this view's
+            // height, which fires the measurement again. Quantising to 32pt only
+            // slowed the cycle down; a value that feeds its own measurement cannot
+            // be made safe by rounding.
+            //
+            // A window's size cannot depend on a child's content height, so
+            // measuring it here breaks the cycle outright. The transcript fills
+            // the window minus chrome, which is what the reasoning viewport needs
+            // and what a Duo fold changes.
+            .onGeometryChange(for: Int.self) { _ in
+                Int(Self.activeSceneHeight / 32)
             } action: { newBucket in
                 let newHeight = CGFloat(newBucket) * 32
                 guard abs(newHeight - transcriptPaneHeight) >= 32 else { return }
