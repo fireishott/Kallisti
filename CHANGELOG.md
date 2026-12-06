@@ -12,6 +12,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 306
+
+- **The fold crash is a structural swap, and the stack said so in every report.**
+  The repeating pair I kept reading past:
+
+  ```
+  SwiftUICore 0x77918 <-> 0x77fac   (repeating)
+  SwiftUICore CoreViewSetGeometry
+  ```
+
+  That is SwiftUI re-entering geometry resolution, not slow work. `DuoLaptopSplit`
+  branched on the fold signal:
+
+  ```swift
+  if let division = activeDivision {
+      VStack { display(); hinge; deck() }
+  } else {
+      display()
+  }
+  ```
+
+  During a fold that signal **flickers** - the reserved division appears and
+  disappears as the system settles the new geometry - so the composer's subtree was
+  replaced on every flip, and each replacement re-enters layout. That is also
+  **why only outside-to-inside crashes**: it is the fold that reports a division at
+  all.
+
+  289's hysteresis could never fix this. It stops the *pose* oscillating, but a
+  division that vanishes entirely still flips the branch. So there is no branch now:
+  the deck is always present with zero height and zero opacity when there is no fold,
+  and the hinge is an unconditional zero-height spacer. A height changing is a
+  resize; a subtree appearing is a rebuild, and only the first is safe mid-rotation.
+
+  This is the same rule `DeviceClass.swift` already records - width may size a view,
+  it must not decide whether the view exists. I applied it to the toolbar in 272 and
+  never to this.
+
 ### Build 305
 
 - **The backgrounding crash: a conversation switch outliving a suspension.**
