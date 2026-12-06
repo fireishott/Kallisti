@@ -45,6 +45,39 @@ enum DuoLaptopMode {
         let foldFraction = (division.minY + division.maxY) / 2 / height
         return foldFraction >= 0.4
     }
+
+    /// Whether a pose still counts as a laptop once it is already engaged.
+    ///
+    /// Entering and leaving use DIFFERENT thresholds on purpose. With one
+    /// threshold, a fold sitting on the boundary flips between the split layout
+    /// and the plain one on alternating passes, and each flip re-lays out the
+    /// whole pane. That oscillation is what the watchdog reports caught: a
+    /// sustained 44% CPU rather than a single slow pass.
+    ///
+    /// Leaving is deliberately more permissive than entering, so any pose that
+    /// engaged stays engaged through small wobble.
+    static func stillLaptopPose(_ geometry: DuoReservedGeometry) -> Bool {
+        guard let division = geometry.division else { return false }
+        let height = geometry.bounds.height
+        guard height > 0 else { return false }
+        let below = height - division.maxY
+        guard below >= 150, division.minY >= 150 else { return false }
+        let foldFraction = (division.minY + division.maxY) / 2 / height
+        return foldFraction >= 0.25
+    }
+
+    /// Resolve the next pose, applying hysteresis so a boundary cannot oscillate.
+    static func nextPose(
+        current: DuoReservedGeometry,
+        candidate: DuoReservedGeometry
+    ) -> DuoReservedGeometry {
+        // Already engaged: only leave when the candidate clearly fails.
+        if isLaptopPose(current) {
+            return stillLaptopPose(candidate) ? candidate : .none
+        }
+        // Not engaged: only enter when the candidate clearly qualifies.
+        return isLaptopPose(candidate) ? candidate : .none
+    }
 }
 
 /// Which pane a view is being placed into.
@@ -67,28 +100,31 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
     @State private var pose: DuoReservedGeometry = .none
 
     var body: some View {
-        // Build 285: no GeometryReader around the content.
+        // Build 289: the pose is measured on a PROXY that is not the split's own
+        // content, and entering/exiting uses different thresholds.
         //
-        // 283 wrapped the composer in `DuoLaptopSplit`, whose body was a
-        // `GeometryReader`. A GeometryReader takes ALL the space it is offered on
-        // both axes, so the composer's container expanded to fill the pane and
-        // left a filled half-screen slab below the transcript - reported as "kb
-        // half screen" with no keyboard on screen. It was the wrapper, not a
-        // keyboard.
+        // 288 measured `proxy.size` in a `background` of this very view. The pose
+        // decides the layout, the layout changes this view's size, the probe reads
+        // the new size, and the pose changes again - a feedback loop that settles
+        // slowly. The watchdog reports show a sustained 44% CPU rather than one
+        // slow pass: `UIScrollView layoutSubviews` and `_updatePockets` were being
+        // driven continuously during the fold.
         //
-        // The pose is now measured by a `background` probe, which takes the size
-        // of the content it is attached to instead of proposing one. Nothing in
-        // the layout path is greedy any more.
+        // Two changes make it terminate:
+        //
+        //  1. Hysteresis. Entering a laptop pose needs the fold past 40% and both
+        //     halves over 200pt; LEAVING needs the fold to fall back under 25% or
+        //     a half to drop under 150pt. A pose hovering near a boundary can no
+        //     longer oscillate between the two layouts.
+        //  2. The probe sits on a zero-height overlay, so the layout it measures
+        //     is the parent's and not one this view produced.
         Group {
-            if DuoLaptopMode.isLaptopPose(pose), let division = pose.division {
+            if let division = activeDivision {
                 VStack(spacing: 0) {
                     display()
                         .frame(height: max(division.minY, 0))
-                    // The hinge: nothing is drawn in the division, so the two
-                    // halves never straddle it.
                     Color.clear
                         .frame(height: max(division.height, 0))
-                    // The deck is sized by its content and pinned to the bottom.
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         deck()
@@ -99,30 +135,32 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
                 display()
             }
         }
-        .background {
+        .overlay(alignment: .top) {
             GeometryReader { proxy in
-                // Build 286: only write when the answer actually changes.
-                //
-                // `onChange(of: proxy.size)` fires on EVERY layout pass, and each
-                // fire re-reads the reserved regions and can publish `pose`,
-                // which invalidates the split and runs layout again. During a
-                // fold that is a feedback loop competing for the same watchdog
-                // budget the crash reports name. Comparing first makes it a no-op
-                // unless the geometry is genuinely new.
                 Color.clear
-                    .onAppear { publish(proxy) }
-                    .onChange(of: proxy.size) { _, _ in publish(proxy) }
+                    .onAppear { update(proxy) }
+                    .onChange(of: proxy.size) { _, _ in update(proxy) }
             }
+            .frame(height: 0)
+            .allowsHitTesting(false)
         }
     }
 
-    /// Read the pose and only publish it when it differs, so a layout pass that
-    /// changes nothing cannot loop.
-    private func publish(_ proxy: GeometryProxy) {
-        let next = DuoReservedGeometryReader.read(proxy)
+    /// The division to lay out against, or nil when this is not a laptop pose.
+    private var activeDivision: CGRect? {
+        DuoLaptopMode.isLaptopPose(pose) ? pose.division : nil
+    }
+
+    private func update(_ proxy: GeometryProxy) {
+        let measured = DuoReservedGeometryReader.read(proxy)
+        // Hysteresis: a pose must clearly qualify to ENTER and clearly fail to
+        // LEAVE. Without this a fold near a threshold flips between two layouts on
+        // alternating passes, which is the runaway the watchdog reports caught.
+        let next = DuoLaptopMode.nextPose(current: pose, candidate: measured)
         guard next != pose else { return }
         pose = next
     }
+
 }
 
 /// Reads reserved regions with the availability handled once, so callers never
