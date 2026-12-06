@@ -12,6 +12,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 313
+
+- **Every wide block in the transcript registered a UIKit scroll observer.**
+  312 removed laptop mode and the crash persisted, so that was not it either. The 312
+  report names a cost that has been in the stacks for ten builds:
+
+  ```
+  -[UIScrollView _enumerateAllScrollObserversWithBlock]
+  -[UIScrollView _maxTopOffset]
+  _isHeightOfTopViewsCoordinatedToMatchContentScrollView
+  -[UINavigationController _updateAndObserveScrollView]
+    <- _UITabBarControllerAdaptiveVisualStyle
+      <- UITabBarController _updateLayoutForStatusBarAndInterfaceOrientation
+  ```
+
+  `UINavigationController` enumerates **every** scroll observer to compute its top
+  offset, on every layout pass. Every horizontal `ScrollView` in the transcript was
+  registered - code blocks, diffs and tables, one per block. A coding session carries
+  dozens, which is why the cost scales with the transcript and why Settings, with
+  almost no scroll views, never shows it.
+
+  Those scroll views existed only to let wide content pan sideways, which is reachable
+  without them: the content keeps its intrinsic width and the block clips it. Code
+  blocks, diffs and tables now do that, so nothing in a transcript registers as a
+  scroll observer.
+
 ### Build 312
 
 - **Laptop mode is withdrawn. It is the fold crash, and I introduced it.**
