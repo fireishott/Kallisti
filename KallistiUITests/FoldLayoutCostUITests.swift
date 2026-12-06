@@ -29,12 +29,12 @@ final class FoldLayoutCostUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
 
         let census = try census(of: app)
-        print("FOLDCOST chat census: \(census)")
+        measure_out("chat census: \(census)")
 
         // Force repeated full layouts and time them. If the tree is the cost, this is
         // measurably slower than the same operation on a light screen.
         let elapsed = forceLayouts(in: app, count: 20)
-        print("FOLDCOST chat 20 forced layouts: \(String(format: "%.1f", elapsed))ms")
+        measure_out("chat 20 forced layouts: \(String(format: "%.1f", elapsed))ms")
     }
 
     /// The same measurement on Settings, which is reported NOT to crash.
@@ -52,12 +52,31 @@ final class FoldLayoutCostUITests: XCTestCase {
         }
 
         let census = try census(of: app)
-        print("FOLDCOST settings census: \(census)")
+        measure_out("settings census: \(census)")
         let elapsed = forceLayouts(in: app, count: 20)
-        print("FOLDCOST settings 20 forced layouts: \(String(format: "%.1f", elapsed))ms")
+        measure_out("settings 20 forced layouts: \(String(format: "%.1f", elapsed))ms")
     }
 
     // MARK: - Helpers
+
+    /// Write a measurement where it can actually be read.
+    ///
+    /// `print` in a UI test goes into the xcresult activity stream and is not
+    /// retrievable from the command line, so this appends to a fixed path inside the
+    /// simulator's shared temp area, which the host can read directly.
+    private func measure_out(_ line: String) {
+        let path = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("foldcost.txt")
+        let text = line + "\n"
+        if let handle = try? FileHandle(forWritingTo: path) {
+            handle.seekToEndOfFile()
+            handle.write(Data(text.utf8))
+            try? handle.close()
+        } else {
+            try? text.write(to: path, atomically: true, encoding: .utf8)
+        }
+    }
+
 
     /// Count the live UIView tree and its depth from a snapshot of the element tree.
     ///
