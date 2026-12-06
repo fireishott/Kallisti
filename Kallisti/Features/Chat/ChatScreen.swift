@@ -1606,11 +1606,28 @@ struct ChatScreen: View {
                 let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
                 return bottomY >= contentBottom - 44
             } action: { _, nearBottom in
+                // Build 295: do not write on the resize's own geometry echoes.
+                //
+                // This fires whenever the scroll geometry changes, and a window
+                // resize changes `contentSize`/`visibleRect` continuously. Each
+                // write invalidates the view that owns the "Jump to Latest" arrow,
+                // and the crash stack shows the result:
+                //
+                //   _UIViewAdditiveAnimationAction runActionForKey
+                //   UniqueAnimationKeyForLayer -> CALayer setFrame
+                //     -> willAnimateRotationToInterfaceOrientation
+                //
+                // - an implicit animation allocated per frame, 11.37s of CPU. A
+                // value that has not changed must not be written back.
+                guard isNearBottom != nearBottom else { return }
                 isNearBottom = nearBottom
                 // Build 124: reaching the bottom by any means means the user
                 // has seen the latest content — clear the catch-up count so
                 // the pill does not linger.
-                if nearBottom {
+                // Build 295: only touch the store when it would actually change.
+                // Writing 0 over 0 on every geometry echo invalidated the pill
+                // during the resize for no reason.
+                if nearBottom, chatStore.pendingNewMessageCount != 0 {
                     chatStore.pendingNewMessageCount = 0
                 }
                 // Once user manually scrolls to the bottom, resume auto-scroll
