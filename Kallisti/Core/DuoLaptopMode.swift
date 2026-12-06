@@ -30,7 +30,20 @@ enum DuoLaptopMode {
         // Both panes must clear a usable minimum. A fold near an edge is a
         // glanceable sliver, not a working deck.
         let below = height - division.maxY
-        return below >= 200 && division.minY >= 200
+        guard below >= 200, division.minY >= 200 else { return false }
+        // Build 284: the fold must also be roughly where a deck actually is.
+        //
+        // The two checks above only prove the halves are big. A shallow fold near
+        // the top still passes them, and then the deck claims everything below a
+        // line drawn high on the screen - which reads as a keyboard-sized empty
+        // band at the bottom with no keyboard on screen. That is the reported
+        // "kb is open for sizing but kb is not".
+        //
+        // A real laptop deck sits in the lower part of the device. Requiring the
+        // fold to be past the midpoint keeps a half-close from being mistaken for
+        // a working deck.
+        let foldFraction = (division.minY + division.maxY) / 2 / height
+        return foldFraction >= 0.4
     }
 }
 
@@ -60,8 +73,15 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
                     // the two halves never straddle it.
                     Color.clear
                         .frame(height: max(division.height, 0))
-                    deck()
-                        .frame(maxHeight: .infinity)
+                    // Build 284: the deck is sized by its content and pinned to
+                    // the bottom. It used to take `maxHeight: .infinity`, so any
+                    // reported division turned the whole lower half into empty
+                    // background whether or not the deck had anything to draw.
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        deck()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 // Flat, upright, or not a Duo: the deck is not a physical surface
