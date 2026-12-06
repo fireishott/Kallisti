@@ -56,8 +56,8 @@ struct MessageBubble: View, Equatable {
     /// Whether this bubble renders a viewport sized from the pane. Only these
     /// need to invalidate on a pane-height change.
     private var hasReasoningViewport: Bool {
-        if let r = message.reasoning, !r.isEmpty { return true }
-        return message.toolActivities.isEmpty == false
+        if !message.reasoning.isEmpty { return true }
+        return !message.toolActivities.isEmpty
     }
 
     private var isUser: Bool { message.sender == .user || message.sender == .voiceUser }
