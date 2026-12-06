@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 295
+
+- **The geometry recursion is gone.** 294's report is the first in six builds whose
+  stack does **not** contain the repeating `SwiftUICore 0x9cc94 <-> 0x778f4` pair
+  that had been cycling into `CoreViewSetGeometry` since 292. Removing the dead
+  marquee broke it, and CPU fell to 11.37s.
+- **What is left has a single named cause: a state write on every geometry echo.**
+  The stack is `_UIViewAdditiveAnimationAction runActionForKey` →
+  `UniqueAnimationKeyForLayer` → `CALayer setFrame` - an implicit animation per
+  frame. `onScrollGeometryChange` fires whenever the scroll geometry changes, and a
+  window resize changes `contentSize` and `visibleRect` continuously, so
+  `isNearBottom` was written back on every echo and each write invalidated the view
+  owning the Jump to Latest arrow. Both that write and the pending-count reset are
+  guarded by an actual change now.
+
 ### Build 294
 
 - **The open crash is the same recursion, and the last self-referential measurement
