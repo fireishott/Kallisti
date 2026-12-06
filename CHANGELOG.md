@@ -12,6 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 284
+
+- **Fixed: dead space at the bottom that looked like an open keyboard.** A portrait
+  screenshot showed the transcript stopping around 1300 of 2034 px - about a third
+  of the screen empty, with no keyboard on screen. The laptop-mode deck took
+  `maxHeight: .infinity`, so any pose the system reported a division for turned the
+  whole lower half into empty background whether or not the deck had anything to
+  draw. The pose check also accepted shallow folds that are not a deck at all.
+  A fold must now sit past 40% of the height, and the deck hugs its content at the
+  bottom rather than absorbing the slack.
+- **Fixed: a strip of the session drawer showing while closed, in landscape.** 282
+  clamped the closed offset against a sum landing *short* of hidden, but a stale
+  positive `dragOffset` still exposed it - `-drawerWidth + positive` is greater than
+  `-drawerWidth`. A drag may now only move the drawer further out while closed, and
+  a rotation clears the leftover so it cannot survive into the new width.
+
 ### Build 283
 
 - **Laptop mode actually works now.** It was scaffolding nobody called:
