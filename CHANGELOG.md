@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 296
+
+- **Harness count showing in unrelated sessions.** It is not a leak: the daemon
+  counts **host-wide** on purpose - `harness_run_list` documents that a harness is
+  configured once per host, and hiding another phone's run would hide work still
+  spending the host's time. `HarnessRun` carries no conversation or session id, so
+  the client cannot attribute a run to a thread. The defect was presentation: the
+  banner said "N harness runs in flight" as though they belonged to the open
+  conversation. It now says "on this host", which is what is actually true.
+- **Harness stalling.** `STALL_AFTER` was 90s, and `last_output` only advances when
+  a stdout or stderr chunk arrives - so a compile, a package install, or a slow
+  model call reads as silence and got flagged stalled while working normally. Raised
+  to 300s, which still catches a genuinely wedged process.
+- **Open crash: a web view reloading on every frame.** `ErisHTMLView.updateUIView`
+  called `loadHTMLString` on every SwiftUI update, so a window resize tore down and
+  rebuilt the web content repeatedly. The stack names that shape exactly -
+  `_applyISEngineLayoutValuesToBounds` -> `_resizeWithOldSuperviewSize` ->
+  `_UIViewAdditiveAnimationAction`. It loads once per distinct html now.
+
 ### Build 295
 
 - **The geometry recursion is gone.** 294's report is the first in six builds whose
