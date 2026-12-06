@@ -43,13 +43,31 @@ struct CodeBlockView: View {
             if isDiff {
                 diffBody
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Text(SyntaxHighlighter.tokenize(code: code, language: language))
-                        .font(.system(size: 13, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(.horizontal, Design.Spacing.sm)
-                        .padding(.vertical, Design.Spacing.xs)
-                }
+                // Build 313: no scroll view for a code block.
+                //
+                // A horizontal `ScrollView` over a `Text` exists only to let wide
+                // code pan sideways. But every one of them registers with UIKit as a
+                // scroll observer, and `UINavigationController` enumerates ALL
+                // observers on each layout pass to compute `_maxTopOffset` - which is
+                // the stack in the fold report:
+                //
+                //   -[UIScrollView _enumerateAllScrollObserversWithBlock]
+                //   -[UIScrollView _maxTopOffset]
+                //   _isHeightOfTopViewsCoordinatedToMatchContentScrollView
+                //   -[UINavigationController _updateAndObserveScrollView]
+                //     <- _UITabBarControllerAdaptiveVisualStyle
+                //
+                // A code-heavy transcript carried one per block. The same visual is
+                // reachable without a scroll view: the text keeps its intrinsic width
+                // and the block clips it, so wide code is readable and nothing
+                // registers as a scroll observer.
+                Text(SyntaxHighlighter.tokenize(code: code, language: language))
+                    .font(.system(size: 13, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, Design.Spacing.sm)
+                    .padding(.vertical, Design.Spacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .background(Design.Colors.surface)
@@ -93,14 +111,18 @@ struct CodeBlockView: View {
     // MARK: - Diff rendering
 
     private var diffBody: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(diffLines().enumerated()), id: \.offset) { _, line in
-                    diffLineView(line)
-                }
+        // Build 313: same as the code body - intrinsic width plus a clip, so a diff
+        // does not register a scroll observer. A diff is the most common wide block
+        // in a coding session, so this was the biggest single contributor.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(diffLines().enumerated()), id: \.offset) { _, line in
+                diffLineView(line)
             }
-            .padding(.vertical, Design.Spacing.xxs)
         }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.vertical, Design.Spacing.xxs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
     }
 
     private struct DiffRenderLine {
