@@ -12,6 +12,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 300
+
+- **A finished reasoning block no longer owns a `UIScrollView`.** Every answered turn
+  had one, so a long session kept dozens of live scroll views, and each re-pockets
+  and allocates a layer animation on **every** window resize:
+
+  ```
+  -[UIScrollView _updatePockets]
+  -[_UITAMICAdaptorView layoutSubviews]
+  UniqueAnimationKeyForLayer -> CALayer setFrame
+    <- willAnimateRotationToInterfaceOrientation
+  ```
+
+  That is why this crash tracked **session length** across every build: CPU stayed at
+  9-16s against a 5s allowance for fifteen builds while the top frames stayed the
+  same, and per-build theories kept treating symptoms of one cost nothing had
+  measured.
+
+  `.clipped()` gives the same visible result for a finished thought - text capped at
+  the viewport, with the header's expand control raising the cap. Nothing scrolls
+  inside a collapsed block, so the scroll view was machinery for a gesture nobody
+  uses there. Streaming blocks keep theirs, because auto-scrolling a live thought is
+  the one case that needs it.
+
 ### Build 299
 
 - **298's fix held: the FrontBoard lookups are gone and CPU fell to 10.60s.** But
