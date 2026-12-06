@@ -22,7 +22,13 @@ enum FoldDiagnostics {
     /// Enabled only by an explicit launch argument, so this cannot cost anything
     /// in a normal session.
     static var isEnabled: Bool {
-        UserDefaults.standard.bool(forKey: "KallistiFoldDiag")
+        // Three ways in, because only one of them is convenient at any given moment:
+        // a `-KallistiFoldDiag YES` launch argument, the same key in the environment
+        // (which `simctl spawn launchctl setenv` can set), and UserDefaults.
+        if UserDefaults.standard.bool(forKey: "KallistiFoldDiag") { return true }
+        if ProcessInfo.processInfo.environment["KallistiFoldDiag"] == "YES" { return true }
+        if ProcessInfo.processInfo.arguments.contains("-KallistiFoldDiag") { return true }
+        return false
     }
 
     /// Census the live view tree and write it to the system log.
