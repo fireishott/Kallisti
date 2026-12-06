@@ -94,13 +94,17 @@ struct FoldDiagnosticsProbe: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Task, not a background GeometryReader's onAppear: a background probe on
+            // a TabView did not run at all in the simulator, so the census never fired
+            // and the diagnostic reported nothing. A `.task` on the content itself is
+            // unconditional.
+            .task {
+                FoldDiagnostics.census("launch")
+            }
             .background {
                 GeometryReader { proxy in
                     Color.clear
-                        .onAppear {
-                            lastSize = proxy.size
-                            FoldDiagnostics.census("launch")
-                        }
+                        .onAppear { lastSize = proxy.size }
                         .onChange(of: proxy.size) { _, newSize in
                             guard FoldDiagnostics.isEnabled else { return }
                             FoldDiagnostics.census(
