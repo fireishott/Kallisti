@@ -90,3 +90,55 @@ struct TabSelectionTests {
         #expect(current == .chat)
     }
 }
+
+// MARK: - Build 310: the transcript window
+
+/// The transcript rendered **every** message the store held, and paging pulls in
+/// older ones forever. A window resize re-measures every row a `LazyVStack`
+/// contains, so a long session made a fold lay out hundreds of bubbles - which is
+/// why Chat crashed where Settings, with no transcript, did not.
+@MainActor
+@Suite("Build 310 transcript window")
+struct TranscriptWindowTests {
+
+    private func messages(_ count: Int) -> [Message] {
+        (0..<count).map { index in
+            Message(
+                id: UUID(),
+                sender: index.isMultiple(of: 2) ? .user : .herald,
+                content: "row \(index)",
+                timestamp: Date()
+            )
+        }
+    }
+
+    @Test("A short conversation is not truncated")
+    func shortIsWhole() {
+        let rows = ChatScreen.transcriptRows(messages(10))
+        #expect(rows.count == 10)
+    }
+
+    @Test("A long conversation keeps only the newest window")
+    func longIsBounded() {
+        let rows = ChatScreen.transcriptRows(messages(500))
+        #expect(rows.count == ChatScreen.liveTranscriptWindow)
+        // The newest rows are the ones kept - history stays in the store, it is
+        // simply not all mounted.
+        #expect(rows.last?.content == "row 499")
+        #expect(rows.first?.content == "row \(500 - ChatScreen.liveTranscriptWindow)")
+    }
+
+    @Test("Exactly at the limit is unchanged")
+    func boundaryIsExact() {
+        let rows = ChatScreen.transcriptRows(messages(ChatScreen.liveTranscriptWindow))
+        #expect(rows.count == ChatScreen.liveTranscriptWindow)
+        #expect(rows.first?.content == "row 0")
+    }
+
+    @Test("The window is small enough to be a layout win")
+    func windowIsBounded() {
+        // A guard against the value being raised casually: the whole point is that
+        // the view count on a fold stays bounded.
+        #expect(ChatScreen.liveTranscriptWindow <= 120)
+    }
+}
