@@ -1469,7 +1469,21 @@ struct ChatScreen: View {
     /// touching the merge logic that builds the array. Stable sort: equal
     /// timestamps (same-second tool-boundary rows, optimistic user rows)
     /// keep their array-relative order.
-    nonisolated static func transcriptRows(_ messages: [Message]) -> [Message] {
+    /// How many recent rows stay mounted.
+    ///
+    /// A window rather than a cap on history: older messages stay in the store and
+    /// remain reachable by scrolling up, they are simply not all live in the view
+    /// tree at the same time. 80 is several screens of context in either pose, which
+    /// is more than a person reads before scrolling.
+    static let liveTranscriptWindow = 80
+
+    nonisolated static func transcriptRows(
+        _ messages: [Message],
+        limit: Int = Self.liveTranscriptWindow
+    ) -> [Message] {
+        // Bound first: the repair below walks the array, and there is no reason to
+        // walk history that will not be rendered.
+        let messages = messages.count > limit ? Array(messages.suffix(limit)) : messages
         let active = messages.last(where: { $0.isStreaming })
         // Array order, not timestamps. Sorting here re-derived an order the merge
         // had already decided, and the two clocks differ: an optimistic row carries
@@ -1546,8 +1560,22 @@ struct ChatScreen: View {
                         .padding(.vertical, 6)
                     }
 
+                    // Build 310: render a bounded WINDOW of the transcript.
+                    //
+                    // This rendered every message the store held, and
+                    // `loadOlderMessagesIfNeeded` keeps paging older ones in, so a
+                    // long session kept hundreds of rows in one LazyVStack.
+                    // LazyVStack defers *rendering* off-screen rows but SwiftUI
+                    // still lays out the stack, and a window resize re-measures
+                    // every row it contains. That is the cost the fold reports show:
+                    // 10s of CPU resizing subviews, and exactly why Settings - which
+                    // has no transcript - folds smoothly while Chat does not.
+                    //
+                    // Only the newest window is mounted. Scrolling to the top still
+                    // pages older messages IN (the top anchor is what asks for them),
+                    // so nothing is lost - it just does not all stay live at once.
                     if let messages = chatStore.conversation?.messages {
-                        ForEach(Self.transcriptRows(messages)) { message in
+                        ForEach(Self.transcriptRows(messages, limit: Self.liveTranscriptWindow)) { message in
                             MessageBubble(
                                 message: message,
                                 textColorHex: settingsStore.settings.chatTextColorHex,
