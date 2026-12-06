@@ -442,13 +442,27 @@ struct ChatWallpaperBackground: View {
     /// left only the dark field, which read as a faded/blank wallpaper.
     @ViewBuilder
     private var defaultBackground: some View {
-        GeometryReader { proxy in
+        // Build 302: no GeometryReader at the root of the ZStack.
+        //
+        // This was a full-screen `GeometryReader` wrapping a resizable image, with
+        // `.ignoresSafeArea()`. A GeometryReader is re-measured on every size
+        // change and its child re-rasterised - at full screen dimensions, behind
+        // everything, on every fold. The rotation stack shows exactly that shape:
+        //
+        //   _UINavigationController _calculateTopLayoutInfo
+        //     _contentOrObservableScrollViewForEdge          <- safe-area probe
+        //   _eagerlyUpdateSafeAreaInsetsToView
+        //     <- willAnimateRotationToInterfaceOrientation
+        //
+        // A background image does not need to be told its size. `resizable` plus
+        // `scaledToFill` fills whatever it is given, so the reader was pure cost:
+        // one full-screen measurement per layout pass, for a picture that cannot
+        // change shape.
+        Group {
             if let image = cachedWallpaperImage {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFit()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
+                    .scaledToFill()
             } else {
                 Color.clear
             }
