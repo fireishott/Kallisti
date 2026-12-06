@@ -88,6 +88,7 @@ struct MainTabView: View {
             // `TabView` above - this is the line that stops the rotation-time
             // sidebar re-layout that was tripping the watchdog.
             .tabViewStyle(.tabBarOnly)
+            .foldDiagnostics()
             .tint(Design.Brand.accent)
             // Kallisti theming for the system bar: obsidian material, platinum
             // tint. On iPad this is the top nav bar; on iPhone the bottom bar.

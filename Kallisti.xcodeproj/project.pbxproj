@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0002B38A737245C806FE8111 /* PermissionsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FA8C1BC781CF219636FB63D /* PermissionsStore.swift */; };
+		5E54288458AF0BC7B98BDC78 /* FoldDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADC0E82C13023E148AECBD2 /* FoldDiagnostics.swift */; };
 		002416F0BFC904C6FC3CEE03 /* InFlightCheckpointStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0644CBDFB9AC87A7697E426 /* InFlightCheckpointStoreTests.swift */; };
 		01652CF1A65AB216EC4EAFFA /* GatewayFrameContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79CA90B7668F1F9EF214A61D /* GatewayFrameContractTests.swift */; };
 		03087B21ADBD59D368BB700F /* MediaServiceProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B380CB779E75BA4793961693 /* MediaServiceProtocol.swift */; };
@@ -1029,6 +1030,7 @@
 		B5507ED843B89E4F9B0768EA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B579911468CF288801C5FF9C /* DeviceClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceClass.swift; sourceTree = "<group>"; };
 		4D0962B2DC9272256FC1A26A /* DuoSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoSupport.swift; sourceTree = "<group>"; };
+		4ADC0E82C13023E148AECBD2 /* FoldDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldDiagnostics.swift; sourceTree = "<group>"; };
 		E7841C1FD3E684FFCCC2A5B0 /* DuoLaptopMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLaptopMode.swift; sourceTree = "<group>"; };
 		BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DuoSupport-iOS27.swift"; sourceTree = "<group>"; };
 		B74999932B2B06E7C82A7E54 /* MacAccessibilityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccessibilityService.swift; sourceTree = "<group>"; };
@@ -2096,6 +2098,7 @@
 				FD05ACE8CD4AFDB6D3EAB94D /* Design.swift */,
 				B579911468CF288801C5FF9C /* DeviceClass.swift */,
 				4D0962B2DC9272256FC1A26A /* DuoSupport.swift */,
+				4ADC0E82C13023E148AECBD2 /* FoldDiagnostics.swift */,
 				E7841C1FD3E684FFCCC2A5B0 /* DuoLaptopMode.swift */,
 				BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */,
 				D25F71E180AEB9A0E0DE970E /* HapticEngine.swift */,
@@ -2882,6 +2885,7 @@
 				A07A2588F13972B0FAF310D3 /* DeviceClass.swift in Sources */,
 				8E01E61BDA14786F6483CFFD /* HeraldWidgetData.swift in Sources */,
 				BDFA12C45D8F502E38797FD9 /* DuoSupport.swift in Sources */,
+				5E54288458AF0BC7B98BDC78 /* FoldDiagnostics.swift in Sources */,
 				4F88C626C8D945FD32763D77 /* DuoLaptopMode.swift in Sources */,
 				171D15E08C121218040534AC /* DuoSupport-iOS27.swift in Sources */,
 				0A4F106F8BF72173C6C8808C /* DeviceRegistrationRequest.swift in Sources */,
