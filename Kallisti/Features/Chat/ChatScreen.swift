@@ -1564,17 +1564,37 @@ struct ChatScreen: View {
         // Within one turn the prompt precedes the answer, and both rows carry the
         // same job id, so a misplaced pair can be repaired without guessing. Only
         // the prompt moves; everything else keeps its place.
+        // Build 290: one pass, not a nested scan.
+        //
+        // This used `firstIndex` inside a `while` over the array, which is
+        // O(n^2) in the number of messages - and it runs from the view body, so
+        // every evaluation paid it. During a Duo display change the body is
+        // evaluated repeatedly while the window resizes (the crash stack comes
+        // from `_windowSceneGeometrySettingsDiffAction` -> rotation -> layout),
+        // so a long transcript turned one resize into a layout stall.
+        //
+        // A single pass collects the prompts by job id first, so pairing is O(n)
+        // and the result is identical: each answer claims the prompt with its own
+        // job id, which is what the nested search found.
         var repaired = messages
+        var promptByJob: [UUID: Int] = [:]
+        promptByJob.reserveCapacity(repaired.count / 2)
+        for (i, row) in repaired.enumerated() where row.sender == .user {
+            if let job = row.jobID, promptByJob[job] == nil { promptByJob[job] = i }
+        }
         var index = 0
         while index < repaired.count {
             let row = repaired[index]
-            if row.sender != .user, let job = row.jobID,
-               let promptIndex = repaired[(index + 1)...].firstIndex(where: {
-                   $0.sender == .user && $0.jobID == job
-               }) {
-                let prompt = repaired.remove(at: promptIndex)
-                repaired.insert(prompt, at: index)
-                index += 1
+            if row.sender != .user, let job = row.jobID, let promptIndex = promptByJob[job] {
+                // Only a prompt still BELOW this answer needs moving; one already
+                // moved has an index pointing at its new home, and re-moving it
+                // would shuffle the thread on every evaluation.
+                if promptIndex > index {
+                    let prompt = repaired.remove(at: promptIndex)
+                    repaired.insert(prompt, at: index)
+                    index += 1
+                }
+                promptByJob[job] = nil
             }
             index += 1
         }
