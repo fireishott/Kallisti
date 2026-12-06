@@ -12,6 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 308
+
+- **The reported detail that narrows this properly: folding to the inner screen is
+  smooth on Settings and crashes on Chat.** So the cost is something Chat has that
+  Settings does not - accumulated view work rather than a loop, which matches 307's
+  report having no recursion left at 10.54s.
+- **The wallpaper no longer mounts a component for the default colour.**
+  `ChatWallpaperBackground` holds two `@State` images, is mounted unconditionally in
+  rich mode, and sits at the root of the `ZStack` with `.ignoresSafeArea()` - a
+  full-screen layer present on every layout pass, behind everything. That is
+  defensible for a photo and pointless for `.default`, which 303 already reduced to a
+  flat colour while still paying for the component's state and its full-screen layer.
+
+  `.default` now draws `Design.Colors.background` directly and inserts no view. Custom
+  wallpapers keep the full path.
+
 ### Build 307
 
 - **The geometry recursion is gone** - 306 fixed it, and the repeating
