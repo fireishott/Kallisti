@@ -1515,7 +1515,42 @@ struct ChatScreen: View {
 
     // MARK: - Message List
 
+    /// Whether the transcript is replaced by a single line of text.
+    ///
+    /// Build 314: a DIAGNOSTIC, not a feature. Fourteen fixes have failed and the crash
+    /// stack has never changed class - UIKit resizing UIView subviews under Auto Layout
+    /// during `willAnimateRotation`, 9-13s against a 5s allowance. That cost is
+    /// proportional to the size of the tree, so the question is whether the transcript
+    /// is the whole of it.
+    ///
+    /// Launching with `-KallistiFlatTranscript YES` (or the environment variable of the
+    /// same name) replaces the transcript with one `Text`. If the fold then succeeds,
+    /// the transcript is the entire cost and the fix is to virtualise it properly. If it
+    /// still crashes, the cost is elsewhere in the chat chrome and the transcript was
+    /// never the target.
+    static var isTranscriptFlattened: Bool {
+        if UserDefaults.standard.bool(forKey: "KallistiFlatTranscript") { return true }
+        if ProcessInfo.processInfo.environment["KallistiFlatTranscript"] == "YES" { return true }
+        return ProcessInfo.processInfo.arguments.contains("-KallistiFlatTranscript")
+    }
+
+    @ViewBuilder
     private var messageList: some View {
+        if Self.isTranscriptFlattened {
+            // Deliberately the cheapest possible content: one Text in the same
+            // ScrollView, so the surrounding chrome is identical and only the row count
+            // differs between the two runs.
+            ScrollView(.vertical) {
+                Text("transcript flattened for measurement")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+        } else {
+            fullMessageList
+        }
+    }
+
+    private var fullMessageList: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 // Build 311: give the stack a definite width.
