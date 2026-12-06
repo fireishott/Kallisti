@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 290
+
+- **CPU 40.88s → 12.31s → 13.24s → 9.10s across four builds, and the tab-bar
+  sidebar path is gone from the stack entirely.** Both earlier fixes hold: no
+  `_UITabBarControllerAdaptiveVisualStyle` frames remain, and the drawer strip
+  stays fixed.
+
+  The remaining stack is the OS itself: FrontBoard delivers a scene update, then
+  `_UISceneSettingsDiffAction` → `_windowSceneGeometrySettingsDiffAction` →
+  `willAnimateRotation` → layout. That is the system switching displays on the
+  fold, so it cannot be suppressed - only made cheap.
+
+  `transcriptRows` did that cheaply-except-for the repair step: it searched with
+  `firstIndex` inside a `while` over the message array, which is O(n^2) in message
+  count, and it runs **from the view body**, so every evaluation during a resize
+  paid it. It is a single pass now, collecting prompts by job id first, with
+  identical ordering.
+
 ### Build 289
 
 - **The fold crash is a layout oscillation, not one slow pass.** The watchdog report
