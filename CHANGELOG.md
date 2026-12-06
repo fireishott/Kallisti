@@ -12,6 +12,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 305
+
+- **The backgrounding crash: a conversation switch outliving a suspension.**
+  `switchToSession` sets `isSwitchingConversation` and clears it in a `defer` - and a
+  `defer` does **not** run when the process is suspended and killed mid-await.
+  Background during a switch and the flag survives into the next launch, so the shield
+  overlay paints over an already-loaded chat permanently. The report is exactly that:
+
+  ```
+  CFEqual -> __NSCacheKeyEqual -> cache_get -> NSCache objectForKey
+  CUICatalog _imageWithName -> imageWithName
+    SwiftUICore x6 -> AG::Graph::UpdateStack::update  (x5 nested)
+  ```
+
+  Asset catalog lookups for the seal and its material, re-resolved under seven nested
+  graph updates, 18.40s against a 5s allowance. The flag is cleared on activation now
+  and the overlay is gated on the scene being foreground-active, so the state is
+  unreachable rather than merely unlikely.
+- **The fold crash is still open.** 11.98s under
+  `willAnimateRotation -> layoutIfNeeded`, SwiftUICore geometry frames, no app code in
+  the stack. The reported asymmetry is informative - outside to inside crashes, inside
+  to outside does not - which points at the wider inner pane laying out more content,
+  but that is a hypothesis and not a measurement, and I am not shipping another guess
+  at it.
+
 ### Build 304
 
 - **The fold crash is a `Info.plist` regression introduced in 271, and that is why the
