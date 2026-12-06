@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 283
+
+- **Laptop mode actually works now.** It was scaffolding nobody called:
+  `DuoLaptopSplit`, `DuoLaptopDeck`, `DuoLaptopPointer` and the keyboard commands
+  had zero references. The feature compiled, its pose tests passed, and it never
+  rendered - which is exactly why it "did not work" on the device.
+
+  It is wrapped around the real composer now, so with the Duo folded the input row
+  moves to the deck with a trackpad ahead of it and the hardware-keyboard
+  shortcuts live. The split engages only on a real reported fold, so an unfolded
+  Duo, a phone and an iPad render as before.
+- **Removed both `as!` casts in the `BGTask` handlers.** A hard cast failure in a
+  background launch is an uncatchable crash and is the exact shape of a
+  backgrounded crash; a conditional cast costs nothing and cannot trap.
+
 ### Build 282
 
 - **Fixed: rotating crashed and froze the app.** 280 gated the toolbar on
