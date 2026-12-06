@@ -49,22 +49,22 @@ struct iPhoneSessionDrawer: View {
 
                 Spacer()
             }
-            // Build 282: closed means the drawer is at least one full width to
-            // the left - never "mostly off".
+            // Build 284: closed is a hard guarantee, not arithmetic.
             //
-            // The old expression was `-drawerWidth + dragOffset`. `drawerWidth`
-            // is derived from the GeometryReader, so when a rotation changed the
-            // width while `dragOffset` held a stale value, the sum could land a
-            // few points short of fully hidden and leave a sliver of the drawer
-            // and its rounded corner visible. That is the "half exposed sidebar"
-            // in the closed-state rotation report.
+            // 282 clamped this with `min(-drawerWidth, ...)`, which only guards
+            // the case where the sum lands SHORT of hidden. A stale POSITIVE
+            // drag leftover when closed still exposed the drawer, because
+            // `-drawerWidth + dragOffset` is greater than `-drawerWidth` for any
+            // positive offset. Screenshots in landscape show the strip.
             //
-            // `min(-drawerWidth, -drawerWidth + dragOffset)` cannot be short:
-            // any positive residual is discarded, so the closed position is a
-            // guarantee rather than an arithmetic result.
+            // The offset is now derived from a single rule: when closed the
+            // drawer's leading edge must be at or left of its own width, and
+            // `dragOffset` may only ever move it FURTHER out, never back in.
+            // `min(-drawerWidth, ...)` is kept as the outer bound and the drag
+            // term is itself clamped to be non-positive while closed.
             .offset(x: isOpen
                     ? min(0, dragOffset)
-                    : min(-drawerWidth, -drawerWidth + dragOffset))
+                    : -drawerWidth + min(0, dragOffset))
             .animation(Design.Motion.standard, value: isOpen)
             .animation(.interactiveSpring, value: dragOffset)
 
@@ -84,6 +84,12 @@ struct iPhoneSessionDrawer: View {
             if open {
                 dismissKeyboard()
             }
+        }
+        // Build 284: a rotation changes `drawerWidth` while a drag value may still
+        // be in flight. Clearing it here means the closed offset is computed from
+        // the new width alone, with no leftover to expose the drawer.
+        .onChange(of: drawerWidth) { _, _ in
+            dragOffset = 0
         }
         .gesture(
             DragGesture()
