@@ -749,37 +749,24 @@ struct ChatScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        // Build 280: gated on available width again - and this time it is safe.
+        // Build 282: ONE toolbar. The layout adapts inside a single
+        // `ViewThatFits`; the toolbar itself is never replaced.
         //
-        // 272 reverted this to the device idiom after a crash, but the idiom is
-        // why a Duo got the wrong bar: a Duo reports `.phone` in every pose, so
-        // it was handed `iPhoneToolbarContent` - the cramped single-chip bar -
-        // even with the inner display open at iPad width. An iPad and a Duo in
-        // the same width rendered differently, which is exactly what the two
-        // screenshots showed side by side.
+        // 280 swapped between `iPhoneToolbarContent` and `adaptiveToolbarContent`
+        // on `horizontalSizeClass` so a Duo would get the iPad bar. That is a
+        // structural replacement of the entire toolbar tree, and it happens
+        // *during* the rotation that changes the size class - which is the
+        // freeze and the crash reported from 280/281. My own comment in 272 said
+        // exactly this and then 280 did it anyway.
         //
-        // The 265 crash was NOT the toolbar. It was the Notes TAB being
-        // conditional on width: a tab appearing and disappearing inside a live
-        // `TabView`, mid-transition. 274 made the tab set unconditional, so that
-        // hazard is gone. A `ToolbarItem` subtree replaced in place is a resize,
-        // not a structural insert, and `adaptiveToolbarContent` already chooses
-        // among three arrangements with `ViewThatFits`.
+        // The requirement it was serving is still right: a wide pane must look
+        // like the iPad. So the full arrangement - profile, model, timer - lives
+        // FIRST in one `ViewThatFits`, which drops to narrower arrangements as
+        // room shrinks. Nothing is inserted or removed; the same subtree is
+        // measured against the space it has.
         //
-        // So: wide pane gets the rich bar (profile, model, timer, rounds) on any
-        // device; narrow pane gets the compact chip. A Duo, an iPad, and a phone
-        // in landscape all agree at equal width.
-        if DuoLayoutWidth.isWide(horizontalSizeClass) {
-            adaptiveToolbarContent
-        } else {
-            iPhoneToolbarContent
-        }
-    }
-
-    // iPhone: hamburger on leading; bounded status chip as principal; Canvas on trailing
-    @ToolbarContentBuilder
-    private var iPhoneToolbarContent: some ToolbarContent {
-        // Build 128.81: no session drawer button in TUI mode - the terminal
-        // owns the whole surface, and there is no left session bar.
+        // Leading and trailing slots are identical for every device, so those are
+        // unconditional now too.
         if settingsStore.settings.chatDisplayMode == .rich {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
@@ -795,17 +782,10 @@ struct ChatScreen: View {
                 .accessibilityLabel("Open session drawer")
             }
         }
-        // Build 128.88: in TUI mode the terminal owns the whole surface -
-        // including the toolbar center. TUITerminalScreen supplies its own
-        // .principal (statusText), so adding compactStatusControl here too
-        // would put two principals on one compact toolbar and squeeze the
-        // terminal. Keep the chip for rich mode only.
+
         if settingsStore.settings.chatDisplayMode == .rich {
             ToolbarItem(placement: .principal) {
-                // Build 128.1: double-tap the top bar to jump to the top of the
-                // thread (oldest messages). Single tap still opens the context
-                // popover inside compactStatusControl.
-                compactStatusControl
+                principalStatus
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -816,84 +796,63 @@ struct ChatScreen: View {
                     }
             }
         }
+
         ToolbarItem(placement: .topBarTrailing) {
-            HStack(spacing: Design.Spacing.sm) {
-                catchUpButton
-                canvasButton
-                approvalsButton
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Design.Spacing.sm) {
+                    catchUpButton
+                    canvasButton
+                    approvalsButton
+                    GlassCircleButton(icon: "gearshape", accessibilityLabel: "Open settings") {
+                        router.switchToTab(.settings)
+                    }
+                }
+                HStack(spacing: Design.Spacing.sm) {
+                    catchUpButton
+                    canvasButton
+                    approvalsButton
+                }
             }
         }
     }
+
+    /// The status area, adaptive in one place.
+    ///
+    /// Ordered widest-first. `ViewThatFits` renders the first alternative that
+    /// fits, so a Duo with the inner display open lands on the same full
+    /// arrangement an iPad does - without either toolbar being rebuilt.
+    private var principalStatus: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Design.Spacing.sm) {
+                profileChip
+                modelStatusChip
+                sessionTimerChip
+            }
+            HStack(spacing: Design.Spacing.sm) {
+                modelStatusChip
+                sessionTimerChip
+            }
+            compactStatusControl
+            // Never nothing: a fallback-less fit is what emptied the bar before.
+            HStack(spacing: Design.Spacing.xs) {
+                Circle()
+                    .fill(connectionIndicatorColor)
+                    .frame(width: 6, height: 6)
+                Text(compactModelName(displayedModelName.map(ModelNamePretty.prettyName) ?? "Model"))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+    }
+
+    // iPhone: hamburger on leading; bounded status chip as principal; Canvas on trailing
 
     /// Width-adaptive toolbar for iPad/Mac.
     /// When the chat column is wide enough, shows the full profile/model/timer
     /// arrangement. Under width pressure, collapses to the compact status chip
     /// so SwiftUI never synthesizes a `…` overflow menu.
-    @ToolbarContentBuilder
-    private var adaptiveToolbarContent: some ToolbarContent {
-        // Build 84: pill moved from .topBarLeading to .principal. In the iPad
-        // NavigationSplitView the leading slot is shared with the system
-        // sidebar toggle, which squeezed the text to zero width even with
-        // layoutPriority(1). .principal (same slot iPhone uses) gives the
-        // pill its own width budget - proven working on iPhone.
-        ToolbarItem(placement: .principal) {
-            // Build 128.1: double-tap the top bar to jump to the top of the
-            // thread (oldest messages) - same affordance as iPhone.
-            ViewThatFits(in: .horizontal) {
-                // Wide: profile + model + timer
-                HStack(spacing: Design.Spacing.sm) {
-                    profileChip
-                    modelStatusChip
-                    sessionTimerChip
-                }
-                // Medium: model + timer (drops profile chip)
-                HStack(spacing: Design.Spacing.sm) {
-                    modelStatusChip
-                    sessionTimerChip
-                }
-                // Compact: same bounded chip as iPhone
-                compactStatusControl
-                // Build 277: a guaranteed fallback.
-                //
-                // `ViewThatFits` renders NOTHING when no alternative fits, and
-                // this one had no last resort - so a narrow principal slot could
-                // empty the whole bar. The pill is the entire point of that slot;
-                // if it cannot fit, it must still say something.
-                HStack(spacing: Design.Spacing.xs) {
-                    Circle()
-                        .fill(connectionIndicatorColor)
-                        .frame(width: 6, height: 6)
-                    Text(compactModelName(displayedModelName.map(ModelNamePretty.prettyName) ?? "Model"))
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .minimumScaleFactor(0.7)
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                scrollToTop()
-            }
-            .accessibilityAction(named: "Scroll to top") {
-                scrollToTop()
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            ViewThatFits(in: .horizontal) {
-                // Wide: Canvas + Settings
-                HStack(spacing: Design.Spacing.sm) {
-                    catchUpButton
-                    canvasButton
-                    GlassCircleButton(icon: "gearshape", accessibilityLabel: "Open settings") {
-                        router.switchToTab(.settings)
-                    }
-                }
-                // Compact: Canvas only (Settings accessible via sidebar)
-                canvasButton
-            }
-        }
-    }
 
     /// Canvas action button — shared across all toolbar compositions.
     ///
