@@ -1027,6 +1027,7 @@
 		B5507ED843B89E4F9B0768EA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B579911468CF288801C5FF9C /* DeviceClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceClass.swift; sourceTree = "<group>"; };
 		4D0962B2DC9272256FC1A26A /* DuoSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoSupport.swift; sourceTree = "<group>"; };
+		E7841C1FD3E684FFCCC2A5B0 /* DuoLaptopMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLaptopMode.swift; sourceTree = "<group>"; };
 		BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DuoSupport-iOS27.swift"; sourceTree = "<group>"; };
 		B74999932B2B06E7C82A7E54 /* MacAccessibilityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccessibilityService.swift; sourceTree = "<group>"; };
 		B7589D300C3C70868B6FA98D /* MetalError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalError.swift; sourceTree = "<group>"; };
@@ -2093,6 +2094,7 @@
 				FD05ACE8CD4AFDB6D3EAB94D /* Design.swift */,
 				B579911468CF288801C5FF9C /* DeviceClass.swift */,
 				4D0962B2DC9272256FC1A26A /* DuoSupport.swift */,
+				E7841C1FD3E684FFCCC2A5B0 /* DuoLaptopMode.swift */,
 				BBA6D7FC003498E5C7EC3FB0 /* DuoSupport-iOS27.swift */,
 				D25F71E180AEB9A0E0DE970E /* HapticEngine.swift */,
 				89982A57300A04F4B4C45E56 /* KallistiBrandSurfaces.swift */,
@@ -2878,6 +2880,7 @@
 				A07A2588F13972B0FAF310D3 /* DeviceClass.swift in Sources */,
 				8E01E61BDA14786F6483CFFD /* HeraldWidgetData.swift in Sources */,
 				BDFA12C45D8F502E38797FD9 /* DuoSupport.swift in Sources */,
+				4F88C626C8D945FD32763D77 /* DuoLaptopMode.swift in Sources */,
 				171D15E08C121218040534AC /* DuoSupport-iOS27.swift in Sources */,
 				0A4F106F8BF72173C6C8808C /* DeviceRegistrationRequest.swift in Sources */,
 				E42D81700983CAD21EE976DD /* DirectiveProgressView.swift in Sources */,
