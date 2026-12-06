@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 307
+
+- **The geometry recursion is gone** - 306 fixed it, and the repeating
+  `SwiftUICore 0x77918 <-> 0x77fac` pair no longer appears anywhere in the report.
+  CPU is 12.07s against a 5s allowance, and the remaining stack has **no app code in
+  it at all**: `_applyISEngineLayoutValuesToBounds` ->
+  `_resizeWithOldSuperviewSize` -> `_updateConstraintsAsNecessaryAndApplyLayout`
+  under `willAnimateRotationToInterfaceOrientation`. UIKit resizing subviews.
+- **The app's contribution was the composer re-measuring its text every pass.** It is
+  a `UITextView` in a representable, and its `layoutSubviews` called `needsScroll` on
+  every pass - and `needsScroll` performs a full `sizeThatFits` measurement at
+  infinite height, which is a real text layout rather than a cached number. A window
+  rotation calls `layoutSubviews` for every frame change, so the composer re-measured
+  its entire text repeatedly while the Duo switched displays.
+
+  Wrapping only changes when the width changes, so the measurement is keyed on width
+  now and every height-only relayout skips it.
+
 ### Build 306
 
 - **The fold crash is a structural swap, and the stack said so in every report.**
