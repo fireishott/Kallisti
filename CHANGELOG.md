@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 287
+
+- **The fold crash is text layout, not layout bookkeeping - and 286 made it worse.**
+  CPU went from 11.07s to **40.88s** against a 5s allowance, and the faulting stack
+  changed to string building:
+
+  ```
+  _StringGuts.prepareForAppendInPlace -> _StringGuts.append
+    -> SwiftUI -> SwiftUICore -> AttributeGraph::UpdateStack::update
+  ```
+
+  Two places rebuilt text on every body evaluation:
+
+  - `MarkdownContentView.formattedText` constructed `AttributedString(markdown:)`
+    inline - a full markdown parse plus string construction, per prose segment, per
+    bubble, per layout pass.
+  - `CodeBlockView` called `SyntaxHighlighter.tokenize` from a `Text(...)`
+    initialiser inside its body, re-splitting and re-colouring the code each time.
+
+  Both are cached now, keyed by content, with a bound so a long session cannot grow
+  them without limit. A fold re-layout costs a dictionary lookup instead of a parse.
+
 ### Build 286
 
 - **The fold-transition crash is the same watchdog with a shorter allowance.**
