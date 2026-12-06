@@ -246,3 +246,64 @@ struct DuoLaptopModeTests {
         #expect(!DuoLaptopMode.isLaptopPose(zero))
     }
 }
+
+// MARK: - Build 289: the pose must not oscillate
+
+/// The watchdog reports for the outside-to-inside fold showed a **sustained 44%
+/// CPU** rather than one slow pass. That is the signature of layout re-triggering
+/// itself: `DuoLaptopSplit` measured its own size, the pose changed the layout, the
+/// layout changed the size, and near a threshold the two never settled.
+@MainActor
+@Suite("Build 289 pose hysteresis")
+struct DuoPoseHysteresisTests {
+
+    private func geometry(height: CGFloat, foldY: CGFloat) -> DuoReservedGeometry {
+        DuoReservedGeometry(
+            division: CGRect(x: 0, y: foldY, width: 800, height: 8),
+            bounds: CGSize(width: 800, height: height)
+        )
+    }
+
+    @Test("Engaging needs a clear deck, leaving tolerates wobble")
+    func hysteresisBand() {
+        let engaged = geometry(height: 1000, foldY: 520)
+        // A fold that drifted up to 30% would fail the entry rule (needs 40%) but
+        // must still hold an already-engaged pose (needs only 25%).
+        let wobbled = geometry(height: 1000, foldY: 300)
+        #expect(!DuoLaptopMode.isLaptopPose(wobbled), "did not qualify for entry")
+        #expect(DuoLaptopMode.stillLaptopPose(wobbled), "but must not drop out")
+    }
+
+    @Test("A disengaged pose does not enter on a marginal fold")
+    func noPrematureEntry() {
+        let marginal = geometry(height: 1000, foldY: 300)
+        #expect(DuoLaptopMode.nextPose(current: .none, candidate: marginal) == .none)
+        // Repeated calls stay put rather than alternating.
+        var pose = DuoReservedGeometry.none
+        for _ in 0..<20 { pose = DuoLaptopMode.nextPose(current: pose, candidate: marginal) }
+        #expect(pose == .none)
+    }
+
+    @Test("An engaged pose settles instead of flipping")
+    func engagedPoseSettles() {
+        let engaged = geometry(height: 1000, foldY: 520)
+        var pose = DuoReservedGeometry.none
+        // First pass engages.
+        pose = DuoLaptopMode.nextPose(current: pose, candidate: engaged)
+        #expect(pose == engaged)
+        // Every later pass keeps it, which is what stops the layout loop.
+        for _ in 0..<50 {
+            pose = DuoLaptopMode.nextPose(current: pose, candidate: engaged)
+            #expect(pose == engaged)
+        }
+    }
+
+    @Test("Losing the fold drops the deck")
+    func flatDropsTheDeck() {
+        var pose = geometry(height: 1000, foldY: 520)
+        // Unfolded: no division at all.
+        let flat = DuoReservedGeometry(bounds: CGSize(width: 800, height: 1000))
+        pose = DuoLaptopMode.nextPose(current: pose, candidate: flat)
+        #expect(pose == .none)
+    }
+}
