@@ -12,6 +12,7 @@ import XCTest
 /// A simulator cannot report a fold, so this cannot reproduce the crash. It CAN answer
 /// the question the crash depends on: how big is the tree the chat screen produces, and
 /// does forcing a full layout on it cost time that scales with that size.
+@MainActor
 final class FoldLayoutCostUITests: XCTestCase {
 
     override func setUp() {
