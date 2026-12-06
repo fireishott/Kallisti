@@ -282,21 +282,12 @@ struct ChatScreen: View {
                         isEnabled: chatStore.connectionStatus == .connected
                             || chatStore.connectionStatus == .degraded
                     )
-                }
-                // Build 312: laptop mode removed from the composer.
-                //
-                // `DuoLaptopSplit` measured reserved regions in a background
-                // GeometryReader and reshaped the composer whenever the system
-                // reported a fold. That is the ONE thing the chat screen did that
-                // Settings did not, and it fired on exactly the reported cases:
-                // only when folding outside-to-inside, because that is the fold
-                // that reports a division at all. The inner screen went black
-                // because the reshape never produced a frame.
-                //
-                // The feature is withdrawn rather than tuned. It was never
-                // verified on a real fold - a simulator cannot report one - and it
-                // has been implicated in every inward crash since 283.
                 } // end rich-mode ChatInputBar gate (Build 128.78)
+                // Build 312: laptop mode withdrawn. DuoLaptopSplit measured
+                // reserved regions in a background GeometryReader and reshaped the
+                // composer whenever the system reported a fold - which is only the
+                // outside-to-inside transition, exactly the reported crash, and the
+                // one thing Chat did that Settings did not.
 
                 // Build 128.76: clarify card. When the agent parks the turn
                 // on a clarify question, show an answerable card above the
