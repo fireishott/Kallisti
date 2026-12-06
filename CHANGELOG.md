@@ -12,6 +12,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 301
+
+- **`ChatScreen` no longer depends on the size class.** It read
+  `horizontalSizeClass` inside `compactModelName`, purely to pick a character budget
+  for a label:
+
+  ```swift
+  let limit = DeviceClass.isPhone && !DuoLayoutWidth.isWide(horizontalSizeClass) ? 12 : 16
+  ```
+
+  An environment read in a body creates a dependency for that **entire** view. On a
+  Duo the size class changes on every fold and unfold, so each fold invalidated all of
+  `ChatScreen` - transcript, bubbles, toolbar, composer - to re-truncate one label.
+  That is a cost proportional to how much the body renders, which is exactly the
+  behaviour every report shows: 9-13s, scaling with the screen, and unmoved by fixes
+  aimed at individual children.
+
+  A label does not need to reflow with the pane, so it uses a single budget and the
+  function has no environment dependency. The rest of the chat surface was audited for
+  trait reads; the only one left is in `AttachmentPickerSheet`, which is a modal and
+  not part of the transcript.
+- Recorded for honesty: 300 removed two finished-thought scroll views per answered
+  turn and cost nothing measurable, so that theory was wrong.
+
 ### Build 300
 
 - **A finished reasoning block no longer owns a `UIScrollView`.** Every answered turn
