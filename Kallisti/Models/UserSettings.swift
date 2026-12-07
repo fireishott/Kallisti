@@ -610,6 +610,7 @@ struct UserSettings: Codable, Hashable, Sendable {
     /// proven on hardware before it becomes the default.
     var laptopModeEnabled: Bool
 
+    var showReasoning: Bool
     var useStreaming: Bool
     var reasoningEffort: ReasoningEffort
     /// Build 128.74: chat rendering mode. Rich = current bubble/markdown
@@ -665,6 +666,7 @@ struct UserSettings: Codable, Hashable, Sendable {
         enterToSend: Bool = false,
         longPressToQueue: Bool = true,
         autoCloseSidebarOnSelection: Bool = true,
+        showReasoning: Bool = true,
         showReasoning: Bool = true,
         laptopModeEnabled: Bool = false,
         useStreaming: Bool = true,
