@@ -94,32 +94,42 @@ struct ShorterPayloadDoesNotReplaceTests {
     }
 }
 
-// MARK: - The guard's contract
+// MARK: - The rule that was wrong
 
-/// The load path's rule, stated as a unit.
+/// `serverIsBehind` is the decision that let a new chat's first message vanish.
 ///
-/// `loadConversationInBackground` reads the client through a protocol, and the mock
-/// ignores what a test sets on it, so the guard is exercised here directly rather than
-/// through that path. What the guard decides is: a payload carrying FEWER rows than are
-/// already on screen is behind, so only its title is taken.
+/// It used to be `serverRows < screenRows && sendPhase != .idle`. The phase returns to
+/// idle as soon as a send settles, so for the one case that mattered - a chat created
+/// seconds ago, whose message was just sent, whose conversation the daemon has not created
+/// yet - the guard was switched off and an empty payload replaced the screen.
 @MainActor
 @Suite("A behind payload only contributes a title")
 struct BehindPayloadRuleTests {
 
-    @Test("Fewer rows than on screen means behind")
-    func fewerRowsIsBehind() {
-        let screenRows = 1
-        for serverRows in 0..<screenRows {
-            #expect(serverRows < screenRows, "a payload with \(serverRows) rows is behind")
-        }
+    @Test("An empty payload against a sent message is behind")
+    func emptyAgainstSentIsBehind() {
+        // The reported shape: one row on screen, nothing from the daemon.
+        #expect(ChatStore.serverIsBehind(serverRows: 0, screenRows: 1))
     }
 
-    @Test("Equal or more rows is not behind")
-    func enoughRowsIsNotBehind() {
-        // The guard must not freeze a transcript: once the daemon catches up the load is
-        // allowed through and the server's rows render.
-        for serverRows in 1...3 {
-            #expect(!(serverRows < 1), "a payload with \(serverRows) rows must be applied")
-        }
+    @Test("A partial payload is behind until it catches up")
+    func partialIsBehind() {
+        #expect(ChatStore.serverIsBehind(serverRows: 1, screenRows: 3))
+        #expect(ChatStore.serverIsBehind(serverRows: 2, screenRows: 3))
+    }
+
+    @Test("A caught-up payload is applied")
+    func caughtUpIsApplied() {
+        #expect(!ChatStore.serverIsBehind(serverRows: 1, screenRows: 1))
+        #expect(!ChatStore.serverIsBehind(serverRows: 4, screenRows: 1))
+    }
+
+    @Test("A behind payload still may improve the title")
+    func titleStillTaken() {
+        let named = Conversation(id: UUID(), title: "Debugging the fold", messages: [])
+        #expect(ChatStore.titleWorthTaking(from: named) == "Debugging the fold")
+        // A placeholder title is not an improvement over anything.
+        #expect(ChatStore.titleWorthTaking(from: Conversation(id: UUID(), title: "New Chat", messages: [])) == nil)
+        #expect(ChatStore.titleWorthTaking(from: Conversation(id: UUID(), title: "", messages: [])) == nil)
     }
 }
