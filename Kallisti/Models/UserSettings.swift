@@ -711,6 +711,7 @@ struct UserSettings: Codable, Hashable, Sendable {
         self.longPressToQueue = longPressToQueue
         self.autoCloseSidebarOnSelection = autoCloseSidebarOnSelection
         self.showReasoning = showReasoning
+        self.laptopModeEnabled = laptopModeEnabled
         self.useStreaming = useStreaming
         self.reasoningEffort = reasoningEffort
         self.chatDisplayMode = chatDisplayMode
