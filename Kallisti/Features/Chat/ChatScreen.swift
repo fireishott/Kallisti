@@ -76,6 +76,8 @@ struct ChatScreen: View {
     /// Build 316: laptop-mode pointer, normalised 0...1 over the display half.
     @State private var laptopPointer = CGPoint(x: 0.5, y: 0.5)
     @State private var laptopPointerVisible = false
+    /// Whether the fold has handed input to the deck, which hides the inline composer.
+    @State private var laptopDeckEngaged = false
 
     /// Whether an explicit compress is in flight.
     @State private var isCompressing = false
@@ -212,10 +214,16 @@ struct ChatScreen: View {
                     // could never engage, which is why the toggle changed nothing. Here
                     // the measured pane is the transcript's, which really is the display
                     // half, and the deck sits below it in place of the composer.
-                    if settingsStore.settings.laptopModeEnabled {
-                        DuoLaptopSplit {
-                            messageList
-                        } deck: {
+                    // Build 322: always mounted, no setting.
+                    //
+                    // The split is a no-op when there is no fold - the deck sits at zero
+                    // height - so the only thing the toggle ever controlled was whether a
+                    // half-folded Duo showed a deck. Removing it means laptop mode is
+                    // simply how a folded Duo behaves, which is what the toggle was
+                    // already doing in practice.
+                    DuoLaptopSplit(
+                        display: { messageList },
+                        deck: {
                             DuoLaptopDeck(
                                 text: messageTextBinding,
                                 onSend: { sendMessage() },
@@ -223,16 +231,21 @@ struct ChatScreen: View {
                                 pointerVisible: $laptopPointerVisible,
                                 onTap: { scrollToBottom() }
                             )
+                        },
+                        // The deck being present is not the same as it being in use: it
+                        // lives in the tree at zero height so a fold never rebuilds the
+                        // view tree. Only suppress the inline composer while the deck is
+                        // actually showing, or an unfolded Duo loses its input field.
+                        onPoseChange: { engaged in
+                            laptopDeckEngaged = engaged
                         }
-                        .duoLaptopKeyboardCommands(
-                            onSend: { sendMessage() },
-                            onEscape: { laptopPointerVisible = false },
-                            onScrollUp: { scrollToTop() },
-                            onScrollDown: { scrollToBottom() }
-                        )
-                    } else {
-                        messageList
-                    }
+                    )
+                    .duoLaptopKeyboardCommands(
+                        onSend: { sendMessage() },
+                        onEscape: { laptopPointerVisible = false },
+                        onScrollUp: { scrollToTop() },
+                        onScrollDown: { scrollToBottom() }
+                    )
                 }
                 // Build 128.50: queue status bar - shows held/queued state and
                 // a Hold/Release toggle so queued messages don't silently fire
@@ -280,7 +293,7 @@ struct ChatScreen: View {
                     // measured pane really is the display.
                     // With the deck active the composer lives there instead, so the
                     // inline one is not drawn twice.
-                    if !settingsStore.settings.laptopModeEnabled {
+                    if !laptopDeckEngaged {
                         composerField
                     }
                 } // end rich-mode ChatInputBar gate (Build 128.78)

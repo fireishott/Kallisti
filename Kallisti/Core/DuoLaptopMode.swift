@@ -99,6 +99,15 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
     /// that wraps the content.
     @State private var pose: DuoReservedGeometry = .none
 
+    /// Called when the deck takes over, so the caller can stop drawing its own composer.
+    ///
+    /// Necessary because the deck is ALWAYS in the tree - it is zero height when there is
+    /// no fold, which is what keeps a fold from rebuilding the view tree. Without this the
+    /// caller cannot tell "deck present but empty" from "deck active", and hiding the
+    /// inline composer unconditionally would leave an unfolded Duo with no input field at
+    /// all.
+    var onPoseChange: ((Bool) -> Void)? = nil
+
     var body: some View {
         // Build 306: the view tree is ALWAYS the same shape.
         //
@@ -145,7 +154,10 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
         .background {
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { update(proxy) }
+                    .onAppear {
+                        update(proxy)
+                        onPoseChange?(activeDivision != nil)
+                    }
                     .onChange(of: proxy.size) { _, _ in update(proxy) }
             }
         }

@@ -2260,19 +2260,7 @@ struct SettingsScreen: View {
                     isOn: showReasoningBinding
                 )
 
-                sectionDivider
 
-                // Build 316: opt-in, because laptop mode was implicated in the fold
-                // crash for thirty builds on correlation alone - 312 removed it and the
-                // crash persisted, and 315 fixed the crash by removing ViewThatFits from
-                // the toolbar. Off by default so trying it cannot strand anyone.
-                settingsToggle(
-                    icon: "laptopcomputer",
-                    iconColor: Design.Colors.foreground,
-                    title: "Laptop Mode on Duo",
-                    subtitle: "Trackpad and keyboard on the lower half when the phone is half-folded",
-                    isOn: laptopModeBinding
-                )
 
                 sectionDivider
 
@@ -3569,13 +3557,6 @@ struct SettingsScreen: View {
         Binding(
             get: { settingsStore.settings.autoCloseSidebarOnSelection },
             set: { settingsStore.settings.autoCloseSidebarOnSelection = $0 }
-        )
-    }
-
-    private var laptopModeBinding: Binding<Bool> {
-        Binding(
-            get: { settingsStore.settings.laptopModeEnabled },
-            set: { settingsStore.settings.laptopModeEnabled = $0 }
         )
     }
 
