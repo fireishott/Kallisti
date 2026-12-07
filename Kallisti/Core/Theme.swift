@@ -442,16 +442,39 @@ struct ChatWallpaperBackground: View {
     /// left only the dark field, which read as a faded/blank wallpaper.
     @ViewBuilder
     private var defaultBackground: some View {
-        // Build 303: `.default` draws a flat colour, not a full-screen image.
+        // Build 318: the artwork is back. 303 replaced it with a flat colour while
+        // chasing the fold crash, and 315 proved that crash was `ViewThatFits` in the
+        // toolbar - so removing the wallpaper was collateral damage, not a fix. The
+        // report is exactly what that looked like: a black page where the wallpaper
+        // used to be.
         //
-        // It is the out-of-box value, so this is the path almost every session
-        // takes - and it was rendering `KallistiWallpaper` as a full-screen
-        // `Image` behind everything, in a ZStack, under `.ignoresSafeArea()`.
-        // A background that cannot visibly change does not need to be a
-        // re-rasterised full-screen layer; the gradient it was approximating is
-        // cheaper as a colour.
-        Design.Colors.background
+        // It is drawn WITHOUT the two things that made it expensive in 265/302:
+        //
+        //   - no `GeometryReader`: a full-screen reader re-measured on every layout
+        //     pass and re-rasterised its child at screen size behind everything.
+        //   - no unconstrained `scaledToFill`: with neither a frame nor a clip that
+        //     negotiates its own size and never settles (the 302 regression).
+        //
+        // `Color.clear.overlay` gives the image a definite size from the colour
+        // underneath, and `clipped()` keeps the overflow away from the parent. The
+        // image is cached by `cachedWallpaperImage`, so this costs one decode.
+        Color.clear
+            .overlay {
+                if let image = cachedWallpaperImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                }
+            }
+            .clipped()
             .ignoresSafeArea()
+            // Load once per colour scheme. This task was removed along with the image
+            // in 303, which is the other half of why the default went black: even with
+            // the view restored, nothing populated `cachedWallpaperImage`.
+            .task(id: colorScheme) {
+                let name = colorScheme == .dark ? "KallistiWallpaper" : "KallistiWallpaperLight"
+                cachedWallpaperImage = await ChatWallpaperImageCache.image(named: name)
+            }
     }
 
     @ViewBuilder
