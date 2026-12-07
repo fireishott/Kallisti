@@ -711,22 +711,19 @@ struct ChatScreen: View {
         }
 
         ToolbarItem(placement: .topBarTrailing) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Design.Spacing.sm) {
-                    catchUpButton
-                    canvasButton
-                    approvalsButton
+            // Build 315: width, not measurement. See `principalStatus`.
+            HStack(spacing: Design.Spacing.sm) {
+                catchUpButton
+                canvasButton
+                approvalsButton
+                if horizontalSizeClass == .regular {
                     GlassCircleButton(icon: "gearshape", accessibilityLabel: "Open settings") {
                         router.switchToTab(.settings)
                     }
                 }
-                HStack(spacing: Design.Spacing.sm) {
-                    catchUpButton
-                    canvasButton
-                    approvalsButton
-                }
             }
         }
+
     }
 
     /// The status area, adaptive in one place.
@@ -735,27 +732,28 @@ struct ChatScreen: View {
     /// fits, so a Duo with the inner display open lands on the same full
     /// arrangement an iPad does - without either toolbar being rebuilt.
     private var principalStatus: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Design.Spacing.sm) {
-                profileChip
-                modelStatusChip
-                sessionTimerChip
-            }
-            HStack(spacing: Design.Spacing.sm) {
-                modelStatusChip
-                sessionTimerChip
-            }
-            compactStatusControl
-            // Never nothing: a fallback-less fit is what emptied the bar before.
-            HStack(spacing: Design.Spacing.xs) {
-                Circle()
-                    .fill(connectionIndicatorColor)
-                    .frame(width: 6, height: 6)
-                Text(compactModelName(pillLabel))
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .minimumScaleFactor(0.7)
+        // Build 315: chosen by available width, not by `ViewThatFits`.
+        //
+        // A `ViewThatFits` MEASURES every alternative on every layout pass. That is
+        // the recursion in the fold report:
+        //
+        //   SwiftUICore 0x9cc94 <-> 0x778f4   (repeating)
+        //   SwiftUICore CoreViewSetGeometry
+        //
+        // - SwiftUI re-entering geometry resolution while the window changes size, which
+        // is why it only happens folding outside-to-inside. Settings uses no
+        // `ViewThatFits` at all and has never crashed; Chat had nine.
+        //
+        // A width comparison picks the same arrangement without measuring anything.
+        Group {
+            if horizontalSizeClass == .regular {
+                HStack(spacing: Design.Spacing.sm) {
+                    profileChip
+                    modelStatusChip
+                    sessionTimerChip
+                }
+            } else {
+                compactStatusControl
             }
         }
     }
@@ -1539,9 +1537,8 @@ struct ChatScreen: View {
         //
         // Setting `-KallistiFlatTranscript NO` restores the real transcript.
         if UserDefaults.standard.bool(forKey: "KallistiFlatTranscript") { return true }
-        if ProcessInfo.processInfo.environment["KallistiFlatTranscript"] == "NO" { return false }
-        if ProcessInfo.processInfo.arguments.contains("-KallistiFullTranscript") { return false }
-        return true
+        if ProcessInfo.processInfo.environment["KallistiFlatTranscript"] == "YES" { return true }
+        return ProcessInfo.processInfo.arguments.contains("-KallistiFlatTranscript")
     }
 
     @ViewBuilder
