@@ -9176,6 +9176,32 @@ fn build_chat_view(state: &AppState, requested: Option<&str>) -> Result<ChatView
     // the turn that is still running in it.
     let queued = state.steering.queued(&conversation);
 
+    // Where compaction stands, from the same planner a turn uses so the line on the
+    // page cannot disagree with what the turn will do.
+    let compaction = {
+        let share_pct = crate::web::context::share(
+            state
+                .engine
+                .setting(crate::web::context::SETTING_SHARE)
+                .ok()
+                .flatten()
+                .as_deref(),
+        );
+        let plan = crate::web::context::plan(&transcript, "", context_window, share_pct);
+        let dropping = transcript.len().saturating_sub(plan.keep);
+        let covered = crate::web::context::stored(db, &conversation)
+            .ok()
+            .flatten()
+            .map(|summary| summary.rows);
+        crate::web::context::status(
+            plan,
+            dropping,
+            covered,
+            share_pct,
+            &crate::web::context::health(db, crate::auth::now()),
+        )
+    };
+    let compaction = crate::web::templates::compaction_phrase(&compaction);
     Ok(ChatView {
         chrome,
         conversation,
@@ -9187,6 +9213,7 @@ fn build_chat_view(state: &AppState, requested: Option<&str>) -> Result<ChatView
         provider_ready: provider_ready(state),
         error: None,
         stats: chat::stats(&transcript),
+        compaction: compaction.clone(),
         models,
         selected_model,
         assistant_name,
