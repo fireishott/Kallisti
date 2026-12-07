@@ -9086,6 +9086,18 @@ fn session_line(view: &ChatView) -> Markup {
                 span .dot { "·" }
                 span .compaction { (compaction) }
             }
+            @if view.provider_ready {
+                // The manual path sits beside the status that motivates it, and it is
+                // always offered: the automatic trigger is a share of the window, so on a
+                // large-window model a typed conversation may reach neither the trigger
+                // nor the phrase above, and this is the only way to compact early.
+                form .compact-now method="post" action=(crate::admin::ROUTE_CHAT_COMPRESS) {
+                    input type="hidden" name="conversation" value=(view.conversation);
+                    button type="submit" title="summarise the settled history now" {
+                        "compress now"
+                    }
+                }
+            }
         }
     }
 }

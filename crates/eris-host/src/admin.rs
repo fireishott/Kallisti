@@ -165,6 +165,9 @@ pub const ROUTE_CHAT_ANSWER: &str = "/dashboard/chat/answer";
 /// `POST /dashboard/chat/clear` - empty the transcript.
 pub const ROUTE_CHAT_CLEAR: &str = "/dashboard/chat/clear";
 
+/// `POST /dashboard/chat/compress` - summarise the settled history now.
+pub const ROUTE_CHAT_COMPRESS: &str = "/dashboard/chat/compress";
+
 /// `GET /dashboard/chat/{id}` - one conversation.
 pub const ROUTE_CHAT_ID: &str = "/dashboard/chat/{id}";
 
