@@ -797,7 +797,7 @@ struct ErisTurnState: Decodable, Equatable, Sendable {
 ///
 /// Every field is optional because an older daemon does not send the block at all, and
 /// a client must render exactly what it did before rather than inventing a zero.
-struct CompactionStatus: Decodable, Equatable {
+struct CompactionStatus: Codable, Hashable {
     /// Estimated tokens the next turn would carry, after the planner's trim.
     let estimateTokens: Int?
     /// The budget those tokens are measured against, when the window is known.
