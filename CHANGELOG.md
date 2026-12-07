@@ -1792,7 +1792,7 @@ Versions follow the daemon's own `VERSION`, with a build number that moves on ev
 ship without changing the version. Entries describe behaviour that a user can
 observe; commit history carries the detail.
 
-## 1.11.0
+## 1.11.0 - build 231
 
 - **Context compaction ran only if a summariser had been pinned, and a default install
   had none.** Auxiliary roles answer `None` when unpinned, and every caller reads `None`
