@@ -207,7 +207,34 @@ struct ChatScreen: View {
                     // resize, ESC all ride the socket. No themed skin.
                     TUITerminalScreen()
                 } else {
-                    messageList
+                    // Build 317: laptop mode wraps the TRANSCRIPT, not the composer.
+                    //
+                    // The split measures the pane it is placed in, and requires 200pt on
+                    // both halves. Around a composer that was impossible - the feature
+                    // could never engage, which is why the toggle changed nothing. Here
+                    // the measured pane is the transcript's, which really is the display
+                    // half, and the deck sits below it in place of the composer.
+                    if settingsStore.settings.laptopModeEnabled {
+                        DuoLaptopSplit {
+                            messageList
+                        } deck: {
+                            DuoLaptopDeck(
+                                text: messageTextBinding,
+                                onSend: { sendMessage() },
+                                pointer: $laptopPointer,
+                                pointerVisible: $laptopPointerVisible,
+                                onTap: { scrollToBottom() }
+                            )
+                        }
+                        .duoLaptopKeyboardCommands(
+                            onSend: { sendMessage() },
+                            onEscape: { laptopPointerVisible = false },
+                            onScrollUp: { scrollToTop() },
+                            onScrollDown: { scrollToBottom() }
+                        )
+                    } else {
+                        messageList
+                    }
                 }
                 // Build 128.50: queue status bar - shows held/queued state and
                 // a Hold/Release toggle so queued messages don't silently fire
@@ -243,25 +270,19 @@ struct ChatScreen: View {
                     // It is behind a setting defaulting OFF so it can be tried on
                     // hardware without risking another cycle: if the fold is stable with
                     // it on, it can become the default.
-                    if settingsStore.settings.laptopModeEnabled {
-                        DuoLaptopSplit {
-                            composerField
-                        } deck: {
-                            DuoLaptopDeck(
-                                text: messageTextBinding,
-                                onSend: { sendMessage() },
-                                pointer: $laptopPointer,
-                                pointerVisible: $laptopPointerVisible,
-                                onTap: { scrollToBottom() }
-                            )
-                        }
-                        .duoLaptopKeyboardCommands(
-                            onSend: { sendMessage() },
-                            onEscape: { laptopPointerVisible = false },
-                            onScrollUp: { scrollToTop() },
-                            onScrollDown: { scrollToBottom() }
-                        )
-                    } else {
+                    // Build 317: laptop mode does NOT wrap the composer.
+                    //
+                    // 316 wrapped only this composer, and DuoLaptopSplit measures its
+                    // own content to find the fold. A composer is 60-120pt tall, while
+                    // `isLaptopPose` requires 200pt on both halves - so the feature was
+                    // mathematically incapable of ever engaging, which is exactly the
+                    // reported "no difference with the toggle on or off".
+                    //
+                    // It wraps the whole chat surface instead, at `body`, where the
+                    // measured pane really is the display.
+                    // With the deck active the composer lives there instead, so the
+                    // inline one is not drawn twice.
+                    if !settingsStore.settings.laptopModeEnabled {
                         composerField
                     }
                 } // end rich-mode ChatInputBar gate (Build 128.78)
