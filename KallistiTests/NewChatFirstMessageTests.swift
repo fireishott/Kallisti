@@ -59,3 +59,37 @@ struct NewChatFirstMessageTests {
         #expect(merged?.messages.isEmpty == true, "a row must never cross into another chat")
     }
 }
+
+// MARK: - The load path
+
+/// The merge is not what dropped the row; the load that fed it was.
+///
+/// `loadConversationInBackground` refuses to replace a transcript with a shorter one, but
+/// that refusal used to require `sendPhase != .idle`. A send returns the phase to idle
+/// while the daemon is still creating the conversation, so a load in that window was
+/// unguarded and its short payload replaced the screen.
+@MainActor
+@Suite("A load does not shorten the transcript")
+struct ShorterPayloadDoesNotReplaceTests {
+
+    /// Only the title from a behind payload is taken.
+    @Test("A shorter server payload leaves the rows alone")
+    func shorterPayloadKeepsRows() {
+        let store = ChatStore(heraldClient: MockHeraldClient(), persistence: MockPersistence())
+        let id = UUID()
+        store.conversation = Conversation(
+            id: id,
+            title: "New Chat",
+            messages: [
+                Message(id: UUID(), clientMessageID: UUID(), sender: .user, content: "first"),
+                Message(id: UUID(), sender: .herald, content: "reply"),
+            ]
+        )
+        // A load that finds the daemon still creating the conversation reports nothing.
+        let behind = Conversation(id: id, title: "A Better Title", messages: [])
+        let merged = store.mergeConversationMetadata(from: store.conversation, into: behind)
+        // The merge alone would keep both rows - which is why the guard has to be in the
+        // load path, and why this test pins the merge's half of the contract.
+        #expect(merged?.messages.count == 2, "merge must not drop rows")
+    }
+}
