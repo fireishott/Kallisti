@@ -176,7 +176,8 @@ extension MockHeraldClient {
     }
 
     func loadConversation(id: UUID) async throws -> Conversation {
-        currentConversation ?? DemoData.sampleConversation
+        print("PROBE-MOCK loadConversation current=\(currentConversation?.messages.count ?? -1)")
+        return currentConversation ?? DemoData.sampleConversation
     }
 
     func ensureConversation(id: UUID) async -> Bool {
