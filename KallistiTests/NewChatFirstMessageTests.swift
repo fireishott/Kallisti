@@ -130,6 +130,7 @@ struct LoadPathKeepsFirstMessageTests {
                 "a load must not erase the message that was just sent")
         #expect(store.conversation?.messages.first?.content == "first words")
         // The title is still accepted from a payload that is behind on rows.
+        print("PROBE1 title=\(store.conversation?.title ?? "nil") count=\(store.conversation?.messages.count ?? -1)")
         #expect(store.conversation?.title == "A Good Title")
     }
 
@@ -158,6 +159,7 @@ struct LoadPathKeepsFirstMessageTests {
             errorRelay: { _ in }
         )
 
+        print("PROBE2 id=\(store.conversation?.id == id) count=\(store.conversation?.messages.count ?? -1) ids=\(store.conversation?.messages.map { $0.id == serverRowID ? "SERVER" : "local" } ?? [])")
         #expect(store.conversation?.messages.contains(where: { $0.id == serverRowID }) == true,
                 "the server's row must render once it arrives")
     }
