@@ -600,7 +600,16 @@ struct UserSettings: Codable, Hashable, Sendable {
     var enterToSend: Bool
     var longPressToQueue: Bool
     var autoCloseSidebarOnSelection: Bool
-    var showReasoning: Bool
+    /// Whether a half-folded Duo shows the laptop deck (trackpad and keyboard on the
+    /// lower half) instead of the inline composer.
+    ///
+    /// Defaults OFF. Laptop mode shipped in 283 and was implicated in the fold crash for
+    /// thirty builds - wrongly, as it turned out: 312 removed it entirely and the crash
+    /// persisted, and 315 fixed the crash by removing `ViewThatFits` from the toolbar.
+    /// It is opt-in so it cannot cost anyone a build cycle again, and so it can be
+    /// proven on hardware before it becomes the default.
+    var laptopModeEnabled: Bool
+
     var useStreaming: Bool
     var reasoningEffort: ReasoningEffort
     /// Build 128.74: chat rendering mode. Rich = current bubble/markdown
@@ -657,6 +666,7 @@ struct UserSettings: Codable, Hashable, Sendable {
         longPressToQueue: Bool = true,
         autoCloseSidebarOnSelection: Bool = true,
         showReasoning: Bool = true,
+        laptopModeEnabled: Bool = false,
         useStreaming: Bool = true,
         reasoningEffort: ReasoningEffort = .medium,
         chatDisplayMode: ChatDisplayMode = .rich,

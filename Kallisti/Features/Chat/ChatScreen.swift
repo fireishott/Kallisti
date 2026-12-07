@@ -230,69 +230,37 @@ struct ChatScreen: View {
                 // Build 128.78: in TUI mode the terminal view owns input - the iOS
                 // composer is hidden entirely.
                 if settingsStore.settings.chatDisplayMode == .rich {
-                        ChatInputBar(
-                        text: messageTextBinding,
-                        pendingAttachments: $pendingAttachments,
-                        uploadPhases: chatStore.uploadPhases,
-                        // A picked file starts uploading immediately: the chip can only
-                        // show a spinner while something is actually in flight.
-                        onAttachmentsChanged: { picked in
-                            for attachment in picked where chatStore.uploadPhases[attachment.id] == nil {
-                                Task {
-                                    await chatStore.uploadPicked(
-                                        attachment,
-                                        conversationID: chatStore.conversation?.id
-                                    )
-                                }
-                            }
-                        },
-                        isStreaming: chatStore.isStreaming || chatStore.isServerTurnActive,
-                        isFocused: $isComposerFocused,
-                        onSend: sendMessage,
-                        onStop: { chatStore.cancelStreaming() },
-                        onQueueNext: {
-                            // Build 31: enqueue a message to send after the active
-                            // turn finishes.  Freeze the draft now so later edits
-                            // don't change the queued text.
-                            // Build 33 WSB: the queue is durable — the outbox owns
-                            // the text before the composer is cleared, and the
-                            // submit phase runs immediately (it no-ops while a job
-                            // is active and the FIFO chain picks the item up after).
-                            let frozenText = chatStore.loadDraft(for: chatStore.conversation?.id ?? UUID())
-                            let frozenAttachments = pendingAttachments
-                            let conversationID = chatStore.conversation?.id
-                            Task {
-                                guard chatStore.queueNextMessage(text: frozenText, attachments: frozenAttachments) != nil else { return }
-                                if let cid = conversationID { chatStore.clearDraft(for: cid) }
-                                pendingAttachments = []
-                                await chatStore.submitNextEligible(for: conversationID)
-                            }
-                        },
-                        onAttach: { activeChatSheet = .attachments },
-                        onSlashCommand: handleSlashCommand,
-                        onPasteImage: { image in
-                            handleAttachmentResult(.image(image))
-                        },
-                        // Build 127: composer is read-only while the host is not
-                        // online (connecting / reconnecting / unreachable). Kills
-                        // the "keyboard still up and typing on the connecting
-                        // screen" bug.
-                        // Build 128.73: gate on the LIVE socket status, not the
-                        // hostStore probe. hostInfo() can fail or go stale on its
-                        // own (connector restart, refresh gap) and flip
-                        // connectionState offline while the WS is genuinely up -
-                        // the loading screen dismissed but the composer stayed
-                        // locked, so the keyboard never came up. .connected /
-                        // .degraded = socket is alive; everything else read-only.
-                        isEnabled: chatStore.connectionStatus == .connected
-                            || chatStore.connectionStatus == .degraded
-                    )
+                    // Build 316: laptop mode, opt-in.
+                    //
+                    // 312 removed this and the crash persisted; 315 fixed the crash by
+                    // removing ViewThatFits from the toolbar. So this was never the
+                    // cause - it was blamed for thirty builds on correlation.
+                    //
+                    // It is behind a setting defaulting OFF so it can be tried on
+                    // hardware without risking another cycle: if the fold is stable with
+                    // it on, it can become the default.
+                    if settingsStore.settings.laptopModeEnabled {
+                        DuoLaptopSplit {
+                            composerField
+                        } deck: {
+                            DuoLaptopDeck(
+                                text: messageTextBinding,
+                                onSend: { sendMessage() },
+                                pointer: $laptopPointer,
+                                pointerVisible: $laptopPointerVisible,
+                                onTap: { scrollToBottom() }
+                            )
+                        }
+                        .duoLaptopKeyboardCommands(
+                            onSend: { sendMessage() },
+                            onEscape: { laptopPointerVisible = false },
+                            onScrollUp: { scrollToTop() },
+                            onScrollDown: { scrollToBottom() }
+                        )
+                    } else {
+                        composerField
+                    }
                 } // end rich-mode ChatInputBar gate (Build 128.78)
-                // Build 312: laptop mode withdrawn. DuoLaptopSplit measured
-                // reserved regions in a background GeometryReader and reshaped the
-                // composer whenever the system reported a fold - which is only the
-                // outside-to-inside transition, exactly the reported crash, and the
-                // one thing Chat did that Settings did not.
 
                 // Build 128.76: clarify card. When the agent parks the turn
                 // on a clarify question, show an answerable card above the
@@ -1547,6 +1515,68 @@ struct ChatScreen: View {
     }
 
     @ViewBuilder
+
+    /// The inline composer. Extracted so laptop mode can wrap the same view.
+    private var composerField: some View {
+        ChatInputBar(
+                    text: messageTextBinding,
+                    pendingAttachments: $pendingAttachments,
+                    uploadPhases: chatStore.uploadPhases,
+                    // A picked file starts uploading immediately: the chip can only
+                    // show a spinner while something is actually in flight.
+                    onAttachmentsChanged: { picked in
+                        for attachment in picked where chatStore.uploadPhases[attachment.id] == nil {
+                            Task {
+                                await chatStore.uploadPicked(
+                                    attachment,
+                                    conversationID: chatStore.conversation?.id
+                                )
+                            }
+                        }
+                    },
+                    isStreaming: chatStore.isStreaming || chatStore.isServerTurnActive,
+                    isFocused: $isComposerFocused,
+                    onSend: sendMessage,
+                    onStop: { chatStore.cancelStreaming() },
+                    onQueueNext: {
+                        // Build 31: enqueue a message to send after the active
+                        // turn finishes.  Freeze the draft now so later edits
+                        // don't change the queued text.
+                        // Build 33 WSB: the queue is durable — the outbox owns
+                        // the text before the composer is cleared, and the
+                        // submit phase runs immediately (it no-ops while a job
+                        // is active and the FIFO chain picks the item up after).
+                        let frozenText = chatStore.loadDraft(for: chatStore.conversation?.id ?? UUID())
+                        let frozenAttachments = pendingAttachments
+                        let conversationID = chatStore.conversation?.id
+                        Task {
+                            guard chatStore.queueNextMessage(text: frozenText, attachments: frozenAttachments) != nil else { return }
+                            if let cid = conversationID { chatStore.clearDraft(for: cid) }
+                            pendingAttachments = []
+                            await chatStore.submitNextEligible(for: conversationID)
+                        }
+                    },
+                    onAttach: { activeChatSheet = .attachments },
+                    onSlashCommand: handleSlashCommand,
+                    onPasteImage: { image in
+                        handleAttachmentResult(.image(image))
+                    },
+                    // Build 127: composer is read-only while the host is not
+                    // online (connecting / reconnecting / unreachable). Kills
+                    // the "keyboard still up and typing on the connecting
+                    // screen" bug.
+                    // Build 128.73: gate on the LIVE socket status, not the
+                    // hostStore probe. hostInfo() can fail or go stale on its
+                    // own (connector restart, refresh gap) and flip
+                    // connectionState offline while the WS is genuinely up -
+                    // the loading screen dismissed but the composer stayed
+                    // locked, so the keyboard never came up. .connected /
+                    // .degraded = socket is alive; everything else read-only.
+                    isEnabled: chatStore.connectionStatus == .connected
+                        || chatStore.connectionStatus == .degraded
+                )
+    }
+
     private var messageList: some View {
         if Self.isTranscriptFlattened {
             // Deliberately the cheapest possible content: one Text in the same
