@@ -133,29 +133,22 @@ struct ChatScreen: View {
         scrollAnchored {
             ZStack {
             if settingsStore.settings.chatDisplayMode == .rich {
-                // Build 308: `.default` is a plain colour, so it is drawn as one.
+                // Build 318: the wallpaper is drawn for every style again.
                 //
-                // `ChatWallpaperBackground` holds two `@State` images, is mounted
-                // unconditionally, and sits at the root of the ZStack with
-                // `.ignoresSafeArea()` - so it is a full-screen layer that exists on
-                // every layout pass, behind everything. That is defensible for a
-                // photo, and it is the one thing Chat has that Settings does not.
-                // Reported symptom matches exactly: folding to the inner screen is
-                // smooth on Settings and crashes on Chat.
+                // 308 short-circuited `.default` to a flat colour while chasing the
+                // fold crash, and 315 proved that crash was `ViewThatFits` in the
+                // toolbar - so this shortcut was collateral damage. It is also the
+                // reason the default chat background went black: the artwork is
+                // `KallistiWallpaper`, and nothing was drawing it.
                 //
-                // For `.default` there is no image to hold and no shape to measure,
-                // so no view is inserted at all. Custom wallpapers keep the full
-                // component.
-                if settingsStore.settings.chatWallpaper == .default {
-                    Design.Colors.background
-                        .ignoresSafeArea()
-                } else {
-                    ChatWallpaperBackground(
-                        wallpaper: settingsStore.settings.chatWallpaper,
-                        tint: themeManager.preset.accent
-                    )
-                    .ignoresSafeArea()
-                }
+                // `ChatWallpaperBackground` is cheap now: it measures nothing, it holds
+                // one cached image, and `defaultBackground` gives that image a definite
+                // size with `Color.clear.overlay` plus a clip.
+                ChatWallpaperBackground(
+                    wallpaper: settingsStore.settings.chatWallpaper,
+                    tint: themeManager.preset.accent
+                )
+                .ignoresSafeArea()
 
                 // Scrim: Herald messages render as plain text with no bubble background,
                 // and user bubbles use a near-transparent surface tint (Design.Colors.surface),
