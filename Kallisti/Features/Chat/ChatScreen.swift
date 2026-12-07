@@ -706,19 +706,21 @@ struct ChatScreen: View {
             }
         }
 
-        ToolbarItem(placement: .topBarTrailing) {
-            // Build 315: width, not measurement. See `principalStatus`.
-            HStack(spacing: Design.Spacing.sm) {
-                catchUpButton
-                canvasButton
-                approvalsButton
-                if horizontalSizeClass == .regular {
-                    GlassCircleButton(icon: "gearshape", accessibilityLabel: "Open settings") {
-                        router.switchToTab(.settings)
-                    }
-                }
-            }
-        }
+        // Build 321: one toolbar item per control, not four in one.
+        //
+        // All four lived in a single `.topBarTrailing` item. The bar sizes its glass per
+        // ITEM, so one item holding four controls got a single capsule stretched behind
+        // the whole row - which is the rounded background that appeared behind the
+        // refresh control and did not line up with it - and when the row was wider than
+        // the bar had room for, the last control (the settings gear) was clipped at the
+        // screen edge.
+        //
+        // A separate item per control lets the bar size each one, keeps every control
+        // inside the screen, and gives each its own glass. Settings stays reachable from
+        // the tab bar, so it is not offered here on a compact width.
+        ToolbarItem(placement: .topBarTrailing) { catchUpButton }
+        ToolbarItem(placement: .topBarTrailing) { canvasButton }
+        ToolbarItem(placement: .topBarTrailing) { approvalsButton }
 
     }
 
