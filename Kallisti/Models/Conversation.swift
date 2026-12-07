@@ -42,7 +42,8 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
         latestUsage: TokenUsage? = nil,
         contextPercent: Double? = nil,
         sessionKey: String? = nil,
-        model: String? = nil
+        model: String? = nil,
+        compaction: CompactionStatus? = nil
     ) {
         self.id = id
         self.title = title
@@ -52,6 +53,7 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
         self.contextPercent = contextPercent
         self.sessionKey = sessionKey
         self.model = model
+        self.compaction = compaction
     }
 
     var lastMessage: Message? {
