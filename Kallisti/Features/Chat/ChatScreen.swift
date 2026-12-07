@@ -24,6 +24,11 @@ struct ChatScreen: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(ThemeManager.self) private var themeManager
     @Environment(\.scenePhase) private var scenePhase
+    // Build 315: read by the TOOLBAR only. A size-class read invalidates the view that
+    // declares it, which is why 301 removed the transcript's copy - it was re-truncating
+    // a label here and re-laying out the whole screen. The toolbar needs it, and the
+    // toolbar is not the transcript.
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(TabRouter.self) private var router
     @Environment(HeraldCanvasStore.self) private var canvasStore
     @Environment(SessionListStore.self) private var sessionListStore
