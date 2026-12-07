@@ -30,6 +30,14 @@ const CONTEXT_LENGTH_MARKERS: &[&str] = &[
     "too many tokens",
     "exceeds the maximum",
     "number of tokens exceeds",
+    // A model served with a small window answers this way, and the wording is not the
+    // OpenAI one. Without these the reply fell through to `upstream`, so an overflow
+    // reached the operator as an anonymous 400 with a Retry button that could only fail
+    // again - when the actual remedy is to summarise the history.
+    "exceeds the available context size",
+    "exceed_context_size",
+    "exceeds the context size",
+    "available context size",
 ];
 
 /// Whether a body describes a prompt that does not fit.

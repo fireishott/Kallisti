@@ -1812,6 +1812,14 @@ struct ChatScreen: View {
                                 onStartNewSession: {
                                     Task { await performClear() }
                                 },
+                                onCompressNow: { failed in
+                                    // Summarise, then retry the turn that overflowed. The
+                                    // conversation is intact; only the prompt was too big.
+                                    Task {
+                                        await compressNow()
+                                        await chatStore.retryMessage(failed)
+                                    }
+                                },
                                 onDelete: { msg in
                                     chatStore.deleteMessage(msg)
                                 },

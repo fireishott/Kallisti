@@ -278,10 +278,17 @@ pub fn plan(transcript: &[Message], answering: &str, window: Option<u64>, share_
 
 /// What one message costs, body and tool records together.
 ///
-/// Tool output is counted twice over: it is in the body the loop streamed and
-/// again in the records the transcript keeps, and the records are what actually
-/// gets sent back because the body is prose. Counting the larger of the two is
-/// the conservative reading and costs nothing.
+/// This took the LARGER of the body and the tool records, on the reasoning that tool
+/// output appears in both and counting it twice would overstate the message. The
+/// reasoning is wrong in the direction that matters: a message with prose AND tool
+/// output sends both, so the cost is their sum, and taking the larger under-counted the
+/// window by however much prose the turn carried.
+///
+/// That under-count is what let a conversation reach a provider refusal while the app
+/// still reported it at 42% of the window. The budget is a ceiling, so overstating is
+/// recoverable and understating is not: the estimate is used to decide when to summarise,
+/// and a summary that runs slightly early costs one call while a summary that never runs
+/// costs the turn.
 fn estimate_of(message: &Message) -> u64 {
     let body = estimate(&message.body);
     let tools: u64 = message
@@ -289,7 +296,7 @@ fn estimate_of(message: &Message) -> u64 {
         .iter()
         .map(|record| estimate(&record.arguments) + estimate(&record.output))
         .sum();
-    body.max(tools)
+    body.saturating_add(tools)
 }
 
 /// The rows a plan leaves outside the window, oldest first.
