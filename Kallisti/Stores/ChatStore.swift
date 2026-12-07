@@ -3715,6 +3715,7 @@ final class ChatStore {
     ) async {
         // 1) ensureConversation (server-side session binding)
         let established = await heraldClient.ensureConversation(id: sessionID)
+        print("PROBE-A established=\(established) convID=\(String(describing: conversation?.id)) session=\(sessionID)")
         // Identity check #1: did the user switch away while we were awaiting?
         guard conversation?.id == sessionID else { return }
         if !established {
@@ -3737,6 +3738,7 @@ final class ChatStore {
             return
         }
         // Identity / generation check #3: refuse to overwrite a newer selection.
+        print("PROBE-B gen=\(conversationGeneration) captured=\(capturedGeneration) refreshed=\(refreshed.messages.count) local=\(conversation?.messages.count ?? -1)")
         guard conversation?.id == sessionID,
               conversationGeneration == capturedGeneration else { return }
 
