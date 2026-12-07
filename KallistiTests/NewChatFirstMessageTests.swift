@@ -93,3 +93,72 @@ struct ShorterPayloadDoesNotReplaceTests {
         #expect(merged?.messages.count == 2, "merge must not drop rows")
     }
 }
+
+// MARK: - Through the real load path
+
+/// The guard actually under test.
+///
+/// These drive `loadConversationInBackground` itself rather than the merge, because the
+/// defect was in the load: a shorter payload was allowed through whenever the send phase
+/// happened to be idle, which is exactly the window a brand-new chat sits in.
+@MainActor
+@Suite("Load path keeps a new chat's first message")
+struct LoadPathKeepsFirstMessageTests {
+
+    private func makeStore(_ mock: MockHeraldClient) -> ChatStore {
+        ChatStore(heraldClient: mock, persistence: MockPersistence())
+    }
+
+    @Test("A behind payload does not erase the sent message")
+    func behindPayloadKeepsSentMessage() async {
+        let mock = MockHeraldClient()
+        let store = makeStore(mock)
+        let id = UUID()
+        let sent = Message(id: UUID(), clientMessageID: UUID(), sender: .user, content: "first words")
+        store.conversation = Conversation(id: id, title: "New Chat", messages: [sent])
+
+        // The daemon is still creating the conversation: it reports no rows yet.
+        mock.currentConversation = Conversation(id: id, title: "A Good Title", messages: [])
+
+        await store.loadConversationInBackground(
+            id: id,
+            capturedGeneration: 0,
+            errorRelay: { _ in }
+        )
+
+        #expect(store.conversation?.messages.count == 1,
+                "a load must not erase the message that was just sent")
+        #expect(store.conversation?.messages.first?.content == "first words")
+        // The title is still accepted from a payload that is behind on rows.
+        #expect(store.conversation?.title == "A Good Title")
+    }
+
+    @Test("A payload with the row is accepted normally")
+    func completePayloadIsApplied() async {
+        // The other half: the guard must not freeze a transcript forever. A payload that
+        // does contain the row renders it, with the server's own id.
+        let mock = MockHeraldClient()
+        let store = makeStore(mock)
+        let id = UUID()
+        store.conversation = Conversation(
+            id: id,
+            title: "New Chat",
+            messages: [Message(id: UUID(), clientMessageID: UUID(), sender: .user, content: "first words")]
+        )
+        let serverRowID = UUID()
+        mock.currentConversation = Conversation(
+            id: id,
+            title: "New Chat",
+            messages: [Message(id: serverRowID, sender: .user, content: "first words")]
+        )
+
+        await store.loadConversationInBackground(
+            id: id,
+            capturedGeneration: 0,
+            errorRelay: { _ in }
+        )
+
+        #expect(store.conversation?.messages.contains(where: { $0.id == serverRowID }) == true,
+                "the server's row must render once it arrives")
+    }
+}
