@@ -293,6 +293,10 @@ pub const ROUTE_CONVERSATION: &str = "/v1/conversations/{id}";
 /// `POST /v1/conversations/{id}/clear` - drop that conversation's messages.
 pub const ROUTE_CONVERSATION_CLEAR: &str = "/v1/conversations/{id}/clear";
 
+/// Summarise this conversation now, instead of waiting for the planner to decide the
+/// window is full.
+pub const ROUTE_CONVERSATION_COMPRESS: &str = "/v1/conversations/{id}/compress";
+
 /// `GET /v1/settings` and `POST /v1/settings` - the operator-facing settings,
 /// behind the `admin` scope.
 pub const ROUTE_SETTINGS: &str = "/v1/settings";
@@ -1322,6 +1326,10 @@ pub fn router(service: DeviceService) -> Router {
         )
         .route(ROUTE_CONVERSATION_CLEAR, post(handlers::clear_conversation))
         .route(
+            ROUTE_CONVERSATION_COMPRESS,
+            post(handlers::compress_conversation),
+        )
+        .route(
             ROUTE_SETTINGS,
             get(handlers::settings).post(handlers::update_settings),
         )
@@ -1575,6 +1583,7 @@ mod tests {
             ROUTE_CONVERSATIONS,
             ROUTE_CONVERSATION,
             ROUTE_CONVERSATION_CLEAR,
+            ROUTE_CONVERSATION_COMPRESS,
             ROUTE_SETTINGS,
             ROUTE_FULL_ACCESS,
             ROUTE_APPROVALS,

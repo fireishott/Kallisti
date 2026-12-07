@@ -762,6 +762,19 @@ final class ErisHeraldClient: HeraldClientProtocol {
         return conversation
     }
 
+    /// Summarise a conversation now, on the operator's request.
+    ///
+    /// The daemon's verdict is returned rather than swallowed: a refusal carries the
+    /// reason the operator needs (nothing to summarise, already covered, the summariser
+    /// is down), and no reason is the least useful thing this could report.
+    func compressConversation(id: UUID) async throws -> ErisCompressResult {
+        guard let client = await pairedClient() else { throw ErisHeraldError.notConnected }
+        guard let conversationID = conversationIDByLocalID[id] else {
+            throw ErisHeraldError.notConnected
+        }
+        return try await client.compressConversation(id: conversationID)
+    }
+
     func ensureConversation(id: UUID) async -> Bool {
         if conversationIDByLocalID[id] != nil { return true }
         guard let client = await pairedClient() else { return false }

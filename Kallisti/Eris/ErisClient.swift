@@ -64,6 +64,9 @@ enum ErisRoute: Equatable, Sendable {
     case diagnostics
     /// `POST /v1/conversations/{id}/clear` - drop that conversation's messages.
     case clearConversation(conversationID: String)
+    /// `POST /v1/conversations/{id}/compress` - summarise now instead of waiting for
+    /// the planner to decide the window is full.
+    case compressConversation(conversationID: String)
     /// `GET /v1/settings` - the operator-facing settings snapshot.
     case settings
     /// `POST /v1/settings` - change a subset of those settings.
@@ -155,6 +158,8 @@ enum ErisRoute: Equatable, Sendable {
             return "/v1/diagnostics"
         case .clearConversation(let conversationID):
             return "/v1/conversations/\(Self.segment(conversationID))/clear"
+        case .compressConversation(let conversationID):
+            return "/v1/conversations/\(Self.segment(conversationID))/compress"
         case .settings, .updateSettings:
             return "/v1/settings"
         case .projects:
@@ -762,6 +767,16 @@ actor ErisClient {
     func clearConversation(id: String) async throws -> Int {
         let data = try await send(route: .clearConversation(conversationID: id), form: nil)
         return try decode(ErisClearResult.self, from: data).cleared
+    }
+
+    /// `POST /v1/conversations/{id}/compress` - summarise the settled history now.
+    ///
+    /// Returns the daemon's own verdict rather than a bare success: a refusal has a
+    /// reason (nothing to summarise, already covered, the summariser is down) and the
+    /// operator deserves to be told which, not shown a spinner that ends in nothing.
+    func compressConversation(id: String) async throws -> ErisCompressResult {
+        let data = try await send(route: .compressConversation(conversationID: id), form: nil)
+        return try decode(ErisCompressResult.self, from: data)
     }
 
     /// `GET /v1/projects` - the project list, so `project_id` can be shown as a

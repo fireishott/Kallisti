@@ -130,6 +130,75 @@ pub struct Plan {
     pub over: bool,
 }
 
+/// What the client needs to tell an operator where compaction stands.
+///
+/// Every field is a fact the planner already holds; none of it required new
+/// measurement. The point is that compaction is otherwise invisible until it happens:
+/// a window fills quietly, history is trimmed quietly, and the only way to know was to
+/// read the audit log afterwards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    /// Estimated tokens the next turn would carry, after the planner's trim.
+    pub estimate: u64,
+    /// The budget those tokens are measured against, when the model's window is known.
+    pub budget: Option<u64>,
+    /// Percentage of the budget in use, 0-100, when the budget is known.
+    pub used_pct: Option<u8>,
+    /// The percentage at which compaction fires.
+    pub trigger_pct: u8,
+    /// Settled messages the next turn would carry.
+    pub keep: usize,
+    /// Settled messages the planner would drop, which is what a summary replaces.
+    pub dropping: usize,
+    /// How many settled rows the stored summary already covers, if any.
+    pub covered: Option<usize>,
+    /// Whether the estimate passed the budget even at the minimum window.
+    pub over: bool,
+    /// Whether the breaker would refuse a compaction right now.
+    pub held: bool,
+    /// Why it is held, when it is.
+    pub held_reason: Option<String>,
+    /// Whether a compaction would run on the next turn.
+    pub will_compact: bool,
+}
+
+/// Build the status for one conversation.
+///
+/// `will_compact` is the honest answer rather than a threshold comparison: it is true
+/// only when a summary would actually be produced, which also requires settled rows
+/// worth summarising and a breaker that is not holding. A client that showed a
+/// countdown without this would promise a compaction that then did not happen.
+#[must_use]
+pub fn status(
+    plan: Plan,
+    dropping: usize,
+    covered: Option<usize>,
+    trigger_pct: u8,
+    health: &Health,
+) -> Status {
+    let used_pct = plan.budget.filter(|budget| *budget > 0).map(|budget| {
+        let used = plan.estimate.saturating_mul(100) / budget;
+        u8::try_from(used.min(100)).unwrap_or(100)
+    });
+    Status {
+        estimate: plan.estimate,
+        budget: plan.budget,
+        used_pct,
+        trigger_pct,
+        keep: plan.keep,
+        dropping,
+        covered,
+        over: plan.over,
+        held: !health.allowed(),
+        held_reason: if health.allowed() {
+            None
+        } else {
+            Some(health.reason().to_owned())
+        },
+        will_compact: health.allowed() && dropping > 0,
+    }
+}
+
 /// Read the configured trigger.
 ///
 /// A row that is not a number, or a number outside 10..=95, is treated as unset
@@ -915,6 +984,61 @@ mod tests {
             health(&db, now).allowed(),
             "a provider that answered is not a provider that is down"
         );
+    }
+
+    #[test]
+    fn status_reports_progress_toward_the_trigger() {
+        // The client shows a countdown from exactly these numbers, so a mismatch here
+        // is a countdown that promises a compaction the turn will not do.
+        let plan = Plan {
+            keep: 20,
+            estimate: 70_000,
+            budget: Some(100_000),
+            over: false,
+        };
+        let health = Health::Clear;
+        let status = status(plan, 4, Some(12), 80, &health);
+        assert_eq!(status.used_pct, Some(70));
+        assert_eq!(status.trigger_pct, 80);
+        assert_eq!(status.dropping, 4);
+        assert_eq!(status.covered, Some(12));
+        // 70% is under the 80% trigger, but four rows are already outside the window,
+        // so a compaction would run.
+        assert!(status.will_compact);
+        assert!(!status.held);
+    }
+
+    #[test]
+    fn status_is_honest_when_the_breaker_holds() {
+        // A countdown that ignores the breaker would tick down to a compaction that
+        // never happens.
+        let plan = Plan {
+            keep: 4,
+            estimate: 99_000,
+            budget: Some(100_000),
+            over: true,
+        };
+        let status = status(plan, 30, None, 80, &Health::Thrashing);
+        assert!(status.held);
+        assert!(!status.will_compact, "a held breaker will not compact");
+        assert_eq!(status.held_reason.as_deref(), Some("thrashing"));
+        assert_eq!(status.used_pct, Some(99));
+        assert!(status.over);
+    }
+
+    #[test]
+    fn status_without_a_known_window_says_so() {
+        // A model whose window nobody resolved cannot show a percentage, and must not
+        // invent one.
+        let plan = Plan {
+            keep: 24,
+            estimate: 1_234,
+            budget: None,
+            over: false,
+        };
+        let status = status(plan, 0, None, 80, &Health::Clear);
+        assert_eq!(status.used_pct, None);
+        assert!(!status.will_compact, "nothing is being dropped");
     }
 
     #[test]

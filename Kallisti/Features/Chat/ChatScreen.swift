@@ -77,6 +77,11 @@ struct ChatScreen: View {
     @State private var laptopPointer = CGPoint(x: 0.5, y: 0.5)
     @State private var laptopPointerVisible = false
 
+    /// Whether an explicit compress is in flight.
+    @State private var isCompressing = false
+    /// What the daemon said about the last explicit compress, when it refused.
+    @State private var compressionNotice: String?
+
     /// Backed by ChatStore so the draft survives view recreation during reconnects.
     private var messageTextBinding: Binding<String> {
         Binding(
@@ -1160,6 +1165,107 @@ struct ChatScreen: View {
 
     // MARK: - Popover: Context Window X of Y (%)
 
+    /// Where compaction stands, and the option to run it now.
+    ///
+    /// Compaction was previously invisible: the window filled, history was trimmed, and
+    /// the only record was an audit row written afterwards. These figures come from the
+    /// daemon's own planner - the same one a turn uses - so the countdown cannot promise
+    /// a compaction the turn will not perform.
+    @ViewBuilder
+    private var compactionSection: some View {
+        if let status = chatStore.conversation?.compaction {
+            VStack(alignment: .leading, spacing: Design.Spacing.xs) {
+                Text("Compaction")
+                    .brandEyebrow()
+
+                if status.isHolding {
+                    // The breaker is refusing. Say so plainly: a countdown that ignored
+                    // this would tick down to nothing.
+                    Label {
+                        Text(status.heldReason == "thrashing"
+                            ? "Paused after summaries that did not shrink the window"
+                            : "Paused while the summariser cools down")
+                            .font(Design.Typography.caption)
+                    } icon: {
+                        Image(systemName: "pause.circle")
+                    }
+                    .foregroundStyle(Design.Colors.secondaryForeground)
+                } else if let used = status.usedPercent, let trigger = status.triggerPercent {
+                    Text(used >= trigger
+                        ? "Past the \(trigger)% trigger. The next turn summarises."
+                        : "\(trigger - used)% until the window triggers a summary.")
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                } else {
+                    Text("The next turn carries \(status.keep ?? 0) settled messages.")
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                }
+
+                if let covered = status.covered, covered > 0 {
+                    Text("A summary already covers \(covered) earlier messages.")
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                }
+                if status.over == true {
+                    Text("This conversation is past the window even at its smallest size.")
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.warning)
+                }
+
+                Button {
+                    Task { await compressNow() }
+                } label: {
+                    HStack(spacing: Design.Spacing.xs) {
+                        if isCompressing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        }
+                        Text(isCompressing ? "Summarising..." : "Compress now")
+                    }
+                    .font(Design.Typography.callout)
+                }
+                .buttonStyle(.plain)
+                .disabled(isCompressing || status.isHolding)
+
+                if let notice = compressionNotice {
+                    Text(notice)
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                }
+            }
+        }
+    }
+
+    /// Ask the daemon to summarise now.
+    ///
+    /// The trigger is a share of the model's window, so on a large-window model a normal
+    /// conversation may never reach it. This is the only way to trade verbatim history
+    /// for a summary early, which is why it is an explicit action rather than a setting.
+    @MainActor
+    private func compressNow() async {
+        guard let id = chatStore.conversation?.id, !isCompressing else { return }
+        isCompressing = true
+        compressionNotice = nil
+        defer { isCompressing = false }
+        do {
+            let result = try await chatStore.compressConversation(id: id)
+            if result.ok {
+                compressionNotice = nil
+                // Reload so the new status reflects the summary that now exists.
+                await chatStore.reloadCurrentConversation()
+            } else {
+                // Every refusal names a reason. Showing "nothing happened" would be the
+                // least useful answer this action could give.
+                compressionNotice = result.message
+                    ?? (result.reason == "nothing" ? "Nothing to summarise yet." : "Compression did not run.")
+            }
+        } catch {
+            compressionNotice = error.localizedDescription
+        }
+    }
+
     private var contextPopoverContent: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.md) {
             HStack(spacing: Design.Spacing.xs) {
@@ -1272,6 +1378,10 @@ struct ChatScreen: View {
                     .font(Design.Typography.caption)
                     .foregroundStyle(Design.Colors.secondaryForeground)
             }
+
+            Divider()
+
+            compactionSection
 
             Divider()
 
