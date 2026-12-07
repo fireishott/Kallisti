@@ -1794,6 +1794,30 @@ observe; commit history carries the detail.
 
 ## 1.11.0
 
+- **Context compaction ran only if a summariser had been pinned, and a default install
+  had none.** Auxiliary roles answer `None` when unpinned, and every caller reads `None`
+  as switched off. That is correct for roles that duplicate work the turn already did -
+  naming a conversation, reading an image the model will see anyway - because a second
+  request with no answer behind it is only cost. It is wrong for compression, which never
+  runs on an ordinary turn: it runs when the window is already full, and its output is
+  the only thing keeping the oldest turns from being dropped with no record. An
+  unconfigured install therefore behaved as though compaction did not exist.
+
+  Compression is now exempt from the pin requirement; the other five roles keep the old
+  behaviour, so nothing that runs per-turn gained a call.
+
+- **Two unhelpful summaries could disable compaction permanently.** The thrash breaker
+  refused compression at its limit, and the only thing that cleared the counter was a
+  compaction that succeeded - which the refusal prevented. The one escape was
+  `reset_health`, which runs only when the role's model is changed. A conversation that
+  produced two useless summaries early on lost compaction for the life of the install,
+  with nothing said about it. A successful compaction now clears the thrash count, which
+  is what it always should have done: working is proof the role can work.
+
+  Both are observable in the audit trail as `chat.compression`, which records
+  `dropped=`, `covered=` and `summary_chars=`, or the breaker's reason when it is
+  holding.
+
 - **A dead harness token is refused instead of hanging the delegate.** A turn called
   `delegate_to_harness` and the call took six minutes forty-six seconds to come back
   as `{"exit_code":143,"stdout":"","stderr":""}` with no reason in it. The stored
