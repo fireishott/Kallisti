@@ -822,11 +822,16 @@ struct ChatScreen: View {
             }
         }
         .buttonStyle(.plain)
-        .frame(
-            width: Design.Size.glassCircleButton,
-            height: Design.Size.glassCircleButton
-        )
-        .contentShape(Circle())
+        // Build 320: no fixed frame.
+        //
+        // This declared a 40x40 square inside a toolbar item, and the system draws its
+        // own glass capsule behind a toolbar control. Two shapes were laid out over each
+        // other and did not coincide, which is the stray rounded background appearing
+        // behind the refresh control, offset from it.
+        //
+        // A bare icon lets the toolbar own the control's size and its glass, so there is
+        // one shape instead of two. The touch target is still the icon's own generous
+        // toolbar hit area, which is what every other item in this bar uses.
         .accessibilityLabel("Catch up to latest messages")
     }
 
