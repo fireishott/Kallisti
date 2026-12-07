@@ -100,6 +100,11 @@ final class MockHeraldClient: HeraldClientProtocol {
         return conversation
     }
 
+    /// Explicit compaction. Not supported on this client, which stays as it was.
+    func compressConversation(id: UUID) async throws -> ErisCompressResult {
+        ErisCompressResult(ok: false, reason: "unsupported", message: "Compression is not available on this connection.", covered: nil, summaryChars: nil)
+    }
+
     func clearConversation() async throws -> Conversation {
         let fresh = Conversation(title: "Kallisti")
         currentConversation = fresh
