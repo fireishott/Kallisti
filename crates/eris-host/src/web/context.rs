@@ -502,10 +502,24 @@ pub fn record_failure(db: &Db, now: time::OffsetDateTime) -> i64 {
     seconds
 }
 
-/// A compaction ran and worked: clear the failure count and its cooldown.
+/// A compaction ran and worked: clear the failure count, its cooldown, and the
+/// thrash count.
+///
+/// The thrash count is cleared here because a summary that worked is proof the role
+/// can work. Leaving it set is a latch with no release: `health` reports `Thrashing`
+/// at [`THRASH_LIMIT`], a thrashing health refuses every compaction, and only a
+/// compaction that succeeds clears the count - which cannot happen while it is
+/// refused. The one thing that could break the latch was [`reset_health`], which only
+/// runs when the operator changes the role's model.
+///
+/// The practical effect was that two unhelpful summaries early in a conversation
+/// permanently disabled compaction for that install, and nothing said so. That is the
+/// worst possible failure for this role: the window keeps filling and history keeps
+/// falling out of it while the feature that prevents that reports itself as working.
 pub fn record_success(db: &Db) {
     let _ = super::store::settings_put(db, SETTING_FAILURES, "0");
     let _ = super::store::settings_put(db, SETTING_COOLDOWN_UNTIL, "");
+    let _ = super::store::settings_put(db, SETTING_THRASH, "0");
 }
 
 /// A compaction ran and did not make the window any smaller.
@@ -916,10 +930,35 @@ mod tests {
         let state = health(&db, now);
         assert!(!state.allowed());
         assert_eq!(state.reason(), "thrashing");
-        // A cooldown does not clear a thrash count; only a reset does.
+        // A compaction that succeeds proves the role can work, so it releases the
+        // latch. Without this the breaker had no release except the operator changing
+        // the role's model: thrash refused every compaction, and only a compaction
+        // could clear it.
         record_success(&db);
+        assert!(
+            health(&db, now).allowed(),
+            "a successful compaction must release the breaker, not stay latched"
+        );
+    }
+
+    #[test]
+    fn a_latched_breaker_never_recovers_without_success() {
+        // The deadlock this guards: THRASH_LIMIT refusals, and the refusal is what
+        // prevents the success that would clear them. Documented as a case so the
+        // release in `record_success` cannot quietly be removed again.
+        let db = Db::open_in_memory().expect("in-memory database");
+        let now = time::OffsetDateTime::now_utc();
+        for _ in 0..THRASH_LIMIT {
+            record_ineffective(&db);
+        }
         assert!(!health(&db, now).allowed());
-        reset_health(&db);
+        // Cooldown expiry alone does not help.
+        super::super::store::settings_put(&db, SETTING_COOLDOWN_UNTIL, "").expect("written");
+        assert!(
+            !health(&db, now).allowed(),
+            "an expired cooldown is not a thrash reset"
+        );
+        record_success(&db);
         assert!(health(&db, now).allowed());
     }
 
