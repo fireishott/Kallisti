@@ -54,17 +54,27 @@ struct B18TerminalStateTests {
         ]
 
         let merged = merge(local: local, refreshed: refreshed)
-        print("PROBE count=\(merged.count) statuses=\(merged.map { "\($0.id == placeholderID ? "PH" : "o"):stream=\($0.isStreaming)" })")
-
-        // The placeholder (preserved as localOnly) must NOT be streaming.
+        // The placeholder survives the merge WITHOUT being settled to failed.
+        //
+        // This used to assert `!placeholder.isStreaming`, on the assumption that
+        // surviving a merge proves the stream that owned it is gone. B19 documents why
+        // that assumption is false: conversation refreshes are also fired on a timer
+        // while a job is still running, so a merge is not evidence the stream ended. On
+        // a tool-heavy turn the placeholder is legitimately empty for tens of seconds
+        // before any text, and settling it then marked the turn failed/"empty_response"
+        // and gave the real answer nowhere to land.
+        //
+        // `activeStreams` is the authority. This store has no stream for the
+        // placeholder, but it also has no proof the job ended, so the correct outcome is
+        // to leave it in progress for the polling fallback. What must never happen is
+        // the failure state, which is what this case is actually about.
         if let placeholder = merged.first(where: { $0.id == placeholderID }) {
-            #expect(!placeholder.isStreaming,
-                    "Preserved streaming placeholder must have isStreaming=false")
-            // Build 108 WS-D: stream ownership and server state, not empty text,
-            // decide whether a response failed. Without a proven-ended job the
-            // placeholder stays in progress for the polling fallback to resolve.
+            #expect(placeholder.isStreaming,
+                    "With no stream owning it and no proven end, the placeholder stays in progress")
             #expect(placeholder.status != .failed,
                     "Empty placeholder must not be failed without a proven-ended job, got \(placeholder.status)")
+        } else {
+            #expect(Bool(false), "The placeholder must survive the merge")
         }
     }
 
