@@ -136,6 +136,19 @@ struct DuoLaptopSplit<Display: View, Deck: View>: View {
             .allowsHitTesting(activeDivision != nil)
             .clipped()
         }
+        // Build 317: the split had NO probe at all, so `pose` stayed `.none` and the
+        // deck was always zero height. That is why the toggle changed nothing.
+        //
+        // This measures the pane the split is placed in - not its own content - and the
+        // split must therefore be applied to a view that fills the pane. The chat screen
+        // applies it around the transcript, which is the display half.
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { update(proxy) }
+                    .onChange(of: proxy.size) { _, _ in update(proxy) }
+            }
+        }
     }
 
     /// The division to lay out against, or nil when this is not a laptop pose.
