@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 318
+
+- **The default wallpaper is back.** 303 replaced the artwork with a flat colour while
+  chasing the fold crash; 315 proved that crash was `ViewThatFits` in the toolbar, so
+  removing the wallpaper was collateral damage. The visible result was the reported black
+  page. Restored **without** the two things that made it expensive in the first place: no
+  full-screen `GeometryReader`, and no unconstrained `scaledToFill` - a definite size from
+  `Color.clear.overlay` plus `clipped()` instead. The `.task` that loads the image (also
+  deleted in 303) is restored with it.
+- **Laptop mode could never engage - two structural mistakes, both mine.**
+  "No difference with the toggle on or off" was literally true:
+
+  1. `DuoLaptopSplit` had **no probe at all**. It was removed during one of the crash
+     edits, so the pose stayed `.none`, the division was always nil, and the deck was
+     permanently zero height.
+  2. Even with a probe it wrapped the **composer** - 60-120pt tall - while the pose rule
+     requires 200pt on both halves. It could not qualify on any fold position.
+
+  The split now wraps the **transcript**, which really is the display half, and has a
+  working probe. The inline composer is suppressed while the deck is active so the field
+  is not drawn twice. Three tests pin the composer-sized pane as un-engageable.
+
 ### Build 316
 
 - **Laptop mode is back, and it is opt-in.** 315 fixed the fold crash by removing
