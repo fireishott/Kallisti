@@ -54,6 +54,7 @@ struct B18TerminalStateTests {
         ]
 
         let merged = merge(local: local, refreshed: refreshed)
+        print("PROBE merged.count=\(merged.count) ids=\(merged.map { $0.id == placeholderID ? "PLACEHOLDER(stream=\($0.isStreaming))" : "other" })")
 
         // The placeholder (preserved as localOnly) must NOT be streaming.
         if let placeholder = merged.first(where: { $0.id == placeholderID }) {
