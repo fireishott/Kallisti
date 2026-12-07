@@ -73,6 +73,10 @@ struct ChatScreen: View {
     /// Used to suppress overlays that can only be valid while a fetch is in flight.
     @State private var isForegroundActive = true
 
+    /// Build 316: laptop-mode pointer, normalised 0...1 over the display half.
+    @State private var laptopPointer = CGPoint(x: 0.5, y: 0.5)
+    @State private var laptopPointerVisible = false
+
     /// Backed by ChatStore so the draft survives view recreation during reconnects.
     private var messageTextBinding: Binding<String> {
         Binding(
