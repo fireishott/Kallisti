@@ -389,6 +389,13 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
     /// Optional so a daemon that does not send the object still decodes.
     let totals: ErisConversationTotals?
 
+    /// Where compaction stands, when the daemon reports it.
+    ///
+    /// Additive: an older daemon omits the block and every client renders what it did
+    /// before. Present, it is what lets the chat say how full the window is, when a
+    /// summary will replace history, and whether the summariser is currently held off.
+    let compaction: CompactionStatus?
+
     init(
         id: String,
         title: String,
@@ -396,7 +403,8 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
         truncated: Bool,
         hasMore: Bool? = nil,
         totals: ErisConversationTotals? = nil,
-        model: String? = nil
+        model: String? = nil,
+        compaction: CompactionStatus? = nil
     ) {
         self.id = id
         self.title = title
@@ -405,6 +413,7 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
         self.hasMore = hasMore
         self.totals = totals
         self.model = model
+        self.compaction = compaction
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -415,6 +424,7 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
         case hasMore = "has_more"
         case totals
         case model
+        case compaction
     }
 
     init(from decoder: any Decoder) throws {
@@ -432,7 +442,8 @@ struct ErisConversationDetail: Equatable, Sendable, Decodable {
             truncated: try container.decodeIfPresent(Bool.self, forKey: .truncated) ?? false,
             hasMore: try container.decodeIfPresent(Bool.self, forKey: .hasMore),
             totals: try container.decodeIfPresent(ErisConversationTotals.self, forKey: .totals),
-            model: try container.decodeIfPresent(String.self, forKey: .model)
+            model: try container.decodeIfPresent(String.self, forKey: .model),
+            compaction: try container.decodeIfPresent(CompactionStatus.self, forKey: .compaction)
         )
     }
 
@@ -774,5 +785,107 @@ struct ErisTurnState: Decodable, Equatable, Sendable {
         case jobID = "job_id"
         case state
         case conversationID = "conversation_id"
+    }
+}
+
+/// Where context compaction stands for a conversation.
+///
+/// Compaction is otherwise invisible: the window fills quietly, the planner trims
+/// history quietly, and the only record was an audit row written afterwards. These are
+/// facts the daemon's planner already computed for the turn it is about to run, so a
+/// countdown derived from them cannot disagree with what the turn will actually do.
+///
+/// Every field is optional because an older daemon does not send the block at all, and
+/// a client must render exactly what it did before rather than inventing a zero.
+struct CompactionStatus: Decodable, Equatable {
+    /// Estimated tokens the next turn would carry, after the planner's trim.
+    let estimateTokens: Int?
+    /// The budget those tokens are measured against, when the window is known.
+    let budgetTokens: Int?
+    /// Percentage of the budget in use, 0-100.
+    let usedPercent: Int?
+    /// The percentage at which compaction fires.
+    let triggerPercent: Int?
+    /// Settled messages the next turn would carry.
+    let keep: Int?
+    /// Settled messages the planner would drop, which is what a summary replaces.
+    let dropping: Int?
+    /// How many settled rows the stored summary already covers.
+    let covered: Int?
+    /// Whether the estimate passed the budget even at the minimum window.
+    let over: Bool?
+    /// Whether the breaker would refuse a compaction right now.
+    let held: Bool?
+    /// Why it is held, when it is.
+    let heldReason: String?
+    /// Whether a compaction would run on the next turn.
+    let willCompact: Bool?
+
+    /// How far past the trigger the window is, 0 when it is not near it.
+    ///
+    /// The daemon decides; this only reports. A client that recomputed the decision from
+    /// `usedPercent` alone would guess at the breaker and at whether anything is
+    /// droppable.
+    var isHolding: Bool { held == true }
+    /// True when there is a summary to show and history behind it.
+    var hasSummary: Bool { (covered ?? 0) > 0 }
+
+    private enum CodingKeys: String, CodingKey {
+        case estimateTokens = "estimate_tokens"
+        case budgetTokens = "budget_tokens"
+        case usedPercent = "used_pct"
+        case triggerPercent = "trigger_pct"
+        case keep
+        case dropping
+        case covered
+        case over
+        case held
+        case heldReason = "held_reason"
+        case willCompact = "will_compact"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func int(_ key: CodingKeys) -> Int? {
+            (try? container.decodeIfPresent(Int.self, forKey: key)) ?? nil
+        }
+        func bool(_ key: CodingKeys) -> Bool? {
+            (try? container.decodeIfPresent(Bool.self, forKey: key)) ?? nil
+        }
+        estimateTokens = int(.estimateTokens)
+        budgetTokens = int(.budgetTokens)
+        usedPercent = int(.usedPercent)
+        triggerPercent = int(.triggerPercent)
+        keep = int(.keep)
+        dropping = int(.dropping)
+        covered = int(.covered)
+        over = bool(.over)
+        held = bool(.held)
+        heldReason = (try? container.decodeIfPresent(String.self, forKey: .heldReason)) ?? nil
+        willCompact = bool(.willCompact)
+    }
+}
+
+/// The daemon's answer to an explicit compress request.
+///
+/// `ok` false is not an error: every refusal names a reason, because "nothing
+/// happened" with no explanation is the least useful thing this call could return.
+struct ErisCompressResult: Decodable {
+    let ok: Bool
+    /// Machine-readable reason when `ok` is false.
+    let reason: String?
+    /// Sentence for the operator.
+    let message: String?
+    /// Settled rows the new summary covers.
+    let covered: Int?
+    /// How long the summary is.
+    let summaryChars: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case ok
+        case reason
+        case message
+        case covered
+        case summaryChars = "summary_chars"
     }
 }

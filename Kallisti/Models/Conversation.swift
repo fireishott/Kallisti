@@ -7,6 +7,13 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
     var lastActivity: Date
     var latestUsage: TokenUsage?
     var contextPercent: Double?
+
+    /// Where compaction stands, when the daemon reported it.
+    ///
+    /// Held on the conversation rather than derived in the view: it describes this
+    /// conversation's window, and the view has no way to know the daemon's trigger,
+    /// its breaker state, or how many rows the planner would drop.
+    var compaction: CompactionStatus?
     /// Build 128.45: the native gateway session_id this conversation's
     /// messages actually live under. Persisted with the cache so a merge can
     /// detect when a local conversation has been re-pointed at a DIFFERENT

@@ -1520,6 +1520,35 @@ pub async fn conversation(
     // stdout, and a phone that cannot finish reading it opens the chat blank.
     // Both bounds are reported, so a client can say what it is not showing
     // instead of quietly answering from a partial transcript.
+    // The compaction status the client shows. Built from the same planner a real turn
+    // uses, so a countdown cannot disagree with what the turn will do.
+    let compaction = {
+        let settings = |key: &str| crate::web::store::settings_get(db, key).ok().flatten();
+        let window = totals.context_window.filter(|value| *value > 0);
+        let share_pct =
+            crate::web::context::share(settings(crate::web::context::SETTING_SHARE).as_deref());
+        let plan = crate::web::context::plan(&messages, &conversation_id, window, share_pct);
+        let dropping = messages.len().saturating_sub(plan.keep);
+        let covered = crate::web::context::stored(db, &conversation_id)
+            .ok()
+            .flatten()
+            .map(|summary| summary.rows);
+        let health = crate::web::context::health(db, crate::auth::now());
+        let status = crate::web::context::status(plan, dropping, covered, share_pct, &health);
+        serde_json::json!({
+            "estimate_tokens": status.estimate,
+            "budget_tokens": status.budget,
+            "used_pct": status.used_pct,
+            "trigger_pct": status.trigger_pct,
+            "keep": status.keep,
+            "dropping": status.dropping,
+            "covered": status.covered,
+            "over": status.over,
+            "held": status.held,
+            "held_reason": status.held_reason,
+            "will_compact": status.will_compact,
+        })
+    };
     let bounded = chat::bound_transcript(
         messages,
         chat::TRANSCRIPT_BYTE_BUDGET,
@@ -1673,6 +1702,13 @@ pub async fn conversation(
             "skills_created": learned.created,
             "skills_appended": learned.appended,
         },
+        // Where compaction stands for this conversation.
+        //
+        // Additive: a client that does not read it renders exactly what it did before.
+        // A client that does can say how full the window is, what the trigger is, and
+        // whether the next turn would summarise - which until now was only visible in
+        // the audit log after the fact.
+        "compaction": compaction,
         "truncated": truncated || bounded.omitted > 0,
         // Whether an older page exists, so a client can decide to ask for one
         // before it renders a top-of-list that claims to be the beginning.
@@ -1692,6 +1728,136 @@ pub async fn conversation(
 /// so a device clear and a browser clear cannot leave the transcript in two
 /// different states. The conversation row stays: clearing a conversation is not
 /// deleting it.
+/// `POST /v1/conversations/{id}/compress` - summarise now, without waiting for a turn.
+///
+/// Compaction normally happens inside a turn, when the planner decides the window is
+/// full. This lets an operator ask for it explicitly, which matters because the trigger
+/// is a share of the model's window: on a 1M-token model the default 80% may never be
+/// reached in a conversation someone actually types, so "compress now" is the only way
+/// to trade verbatim history for a summary early.
+///
+/// It runs the same summary call the turn would, stores the same record, and reports
+/// what it produced. A refusal is a refusal with a reason rather than a no-op: the
+/// breaker, an unconfigured role, and a conversation with nothing settled all answer
+/// differently so the client can say which.
+pub async fn compress_conversation(
+    State(service): State<DeviceService>,
+    Path(conversation_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match authenticate(&service, &headers) {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = require_scope(&token, Scope::Sessions) {
+        return error.into_response();
+    }
+    let db = service.engine().db();
+    match chat::conversation(db, &conversation_id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return DeviceError::conversation_not_found().into_response(),
+        Err(error) => {
+            return DeviceError::db_unavailable(format!("cannot read the conversation: {error}"))
+                .into_response();
+        }
+    }
+
+    // The role has to resolve before anything is read: an unconfigured summariser is a
+    // different answer from a conversation with nothing to summarise.
+    let compression = match chat::aux_pinned_config(service.engine(), "compression") {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            return axum::Json(serde_json::json!({
+                "ok": false,
+                "reason": "no_model",
+                "message": "no summariser is configured for compression",
+            }))
+            .into_response();
+        }
+        Err(error) => {
+            return DeviceError::db_unavailable(format!(
+                "cannot resolve the compression role: {error}"
+            ))
+            .into_response();
+        }
+    };
+
+    let now = crate::auth::now();
+    let health = crate::web::context::health(db, now);
+    if !health.allowed() {
+        return axum::Json(serde_json::json!({
+            "ok": false,
+            "reason": "held",
+            "message": health.reason(),
+        }))
+        .into_response();
+    }
+
+    let messages = match chat::load_page(db, &conversation_id, None, CONVERSATION_MESSAGE_LIMIT) {
+        Ok((read, _)) => read,
+        Err(error) => {
+            return DeviceError::db_unavailable(format!("cannot read the messages: {error}"))
+                .into_response();
+        }
+    };
+    let carried = crate::web::context::stored(db, &conversation_id)
+        .ok()
+        .flatten();
+    // Everything settled is fair game for an explicit request: the point is to
+    // summarise the history the operator is worried about, not only the slice a turn
+    // would have trimmed.
+    let dropped = chat::dropped(&messages, "");
+    if dropped.is_empty() {
+        return axum::Json(serde_json::json!({
+            "ok": false,
+            "reason": "nothing",
+            "message": "there is no settled history to summarise yet",
+        }))
+        .into_response();
+    }
+
+    match crate::web::context::compress(&compression, &dropped, carried.as_ref()) {
+        crate::web::context::Outcome::Fresh(summary) => {
+            crate::web::context::record_success(db);
+            if let Err(error) = crate::web::context::store(db, &conversation_id, &summary) {
+                return DeviceError::db_unavailable(format!("cannot store the summary: {error}"))
+                    .into_response();
+            }
+            let _ = service.engine().auth().audit(
+                token.device_id(),
+                "chat.compression",
+                Some(&format!(
+                    "explicit; dropped={}; covered={}; summary_chars={}",
+                    dropped.len(),
+                    summary.rows,
+                    summary.text.len()
+                )),
+            );
+            axum::Json(serde_json::json!({
+                "ok": true,
+                "covered": summary.rows,
+                "summary_chars": summary.text.len(),
+            }))
+            .into_response()
+        }
+        crate::web::context::Outcome::NothingNew => axum::Json(serde_json::json!({
+            "ok": false,
+            "reason": "nothing_new",
+            "message": "the existing summary already covers this history",
+        }))
+        .into_response(),
+        crate::web::context::Outcome::Failed => {
+            let waited = crate::web::context::record_failure(db, now);
+            axum::Json(serde_json::json!({
+                "ok": false,
+                "reason": "failed",
+                "message": format!("the summariser did not answer; cooling down {waited}s"),
+            }))
+            .into_response()
+        }
+    }
+}
+
 pub async fn clear_conversation(
     State(service): State<DeviceService>,
     Path(conversation_id): Path<String>,

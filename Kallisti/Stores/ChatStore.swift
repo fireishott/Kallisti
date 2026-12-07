@@ -3523,6 +3523,40 @@ final class ChatStore {
         cacheModifiedConversation()
     }
 
+    /// Summarise the current conversation now, on the operator's request.
+    ///
+    /// Distinct from the automatic path, which only runs when the planner decides the
+    /// window is full. On a model with a large window that may never happen in a
+    /// conversation someone types, so this is the only way to compact early.
+    ///
+    /// Returns the daemon's verdict rather than throwing on a refusal: "nothing to
+    /// summarise" and "the summariser is down" are answers the caller shows, not errors.
+    @discardableResult
+    func compressConversation(id: UUID) async throws -> ErisCompressResult {
+        guard conversation?.id == id else {
+            throw ErisError.decoding("no conversation to compress")
+        }
+        let result = try await heraldClient.compressConversation(id: id)
+        if result.ok {
+            // The status block is derived from stored state, so it only reflects the new
+            // summary once the conversation is read again. The generation bump inside
+            // `loadConversation` is what keeps a concurrent poll from undoing it.
+            await refreshForCompaction(id: id)
+        }
+        return result
+    }
+
+    /// Re-read a conversation so its compaction status reflects a summary just stored.
+    private func refreshForCompaction(id: UUID) async {
+        do {
+            let refreshed = try await heraldClient.loadConversation(id: id)
+            conversation = mergeConversationMetadata(from: conversation, into: refreshed)
+        } catch {
+            // A failed refresh is not a failed compression: the summary is stored, and
+            // the status is corrected on the next load.
+        }
+    }
+
     func clearConversation() async throws {
         streamingTask?.cancel()
         streamingTask = nil
