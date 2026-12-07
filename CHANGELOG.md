@@ -12,6 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 316
+
+- **Laptop mode is back, and it is opt-in.** 315 fixed the fold crash by removing
+  `ViewThatFits` from the chat toolbar. That clears laptop mode entirely: 312 removed it
+  and the crash persisted, so it was blamed for thirty builds on **correlation alone**.
+  It was never the cause.
+- Settings gains **Laptop Mode on Duo**, defaulting **OFF**, with a subtitle that says
+  what it does. With it on and the phone half-folded, the composer moves to the deck with
+  a trackpad in front of it and `cmd-Return` / escape / `cmd-up` / `cmd-down` live.
+- Off by default is deliberate: a simulator cannot report a fold, so this has still never
+  been exercised on hardware. The toggle is the release valve - if a fold is unstable with
+  it on, turning it off restores the inline composer immediately instead of waiting for a
+  build.
+
 ### Build 315
 
 - **The measurement was decisive, just not as predicted: flattening the transcript made
