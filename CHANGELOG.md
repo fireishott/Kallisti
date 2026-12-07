@@ -10,233 +10,110 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.4] - 2026-12-03
+## [1.9.5] - 2026-12-06
 
 ### Build 318
 
-- **The default wallpaper is back.** 303 replaced the artwork with a flat colour while
-  chasing the fold crash; 315 proved that crash was `ViewThatFits` in the toolbar, so
-  removing the wallpaper was collateral damage. The visible result was the reported black
-  page. Restored **without** the two things that made it expensive in the first place: no
-  full-screen `GeometryReader`, and no unconstrained `scaledToFill` - a definite size from
-  `Color.clear.overlay` plus `clipped()` instead. The `.task` that loads the image (also
-  deleted in 303) is restored with it.
-- **Laptop mode could never engage - two structural mistakes, both mine.**
-  "No difference with the toggle on or off" was literally true:
-
-  1. `DuoLaptopSplit` had **no probe at all**. It was removed during one of the crash
-     edits, so the pose stayed `.none`, the division was always nil, and the deck was
-     permanently zero height.
-  2. Even with a probe it wrapped the **composer** - 60-120pt tall - while the pose rule
-     requires 200pt on both halves. It could not qualify on any fold position.
-
-  The split now wraps the **transcript**, which really is the display half, and has a
-  working probe. The inline composer is suppressed while the deck is active so the field
-  is not drawn twice. Three tests pin the composer-sized pane as un-engageable.
+- **Fixed: the default chat wallpaper rendered as a solid black background.**
+  `KallistiWallpaper` was no longer drawn for the `.default` style, and the task that
+  loaded the image had been removed with it. The artwork is drawn for every style again,
+  with a definite size from a clipped overlay rather than a full-screen `GeometryReader`,
+  and the image load is cached per colour scheme.
+- **Fixed: Laptop Mode did not engage at any fold position.**
+  `DuoLaptopSplit` had no geometry probe, so its pose never left `.none` and the deck
+  stayed at zero height. It was also applied around the composer, which is 60-120pt tall,
+  while the pose rule requires 200pt on each half. The split now wraps the transcript -
+  the actual display half - and the inline composer is suppressed while the deck is
+  active so the field is not drawn twice.
 
 ### Build 316
 
-- **Laptop mode is back, and it is opt-in.** 315 fixed the fold crash by removing
-  `ViewThatFits` from the chat toolbar. That clears laptop mode entirely: 312 removed it
-  and the crash persisted, so it was blamed for thirty builds on **correlation alone**.
-  It was never the cause.
-- Settings gains **Laptop Mode on Duo**, defaulting **OFF**, with a subtitle that says
-  what it does. With it on and the phone half-folded, the composer moves to the deck with
-  a trackpad in front of it and `cmd-Return` / escape / `cmd-up` / `cmd-down` live.
-- Off by default is deliberate: a simulator cannot report a fold, so this has still never
-  been exercised on hardware. The toggle is the release valve - if a fold is unstable with
-  it on, turning it off restores the inline composer immediately instead of waiting for a
-  build.
+- **Laptop Mode on iPhone Duo**, behind a setting that defaults off. With the phone
+  half-folded, the composer moves to the lower deck with a trackpad in front of it, and
+  `cmd-Return`, escape, `cmd-up` and `cmd-down` are bound. Off by default because a
+  simulator cannot report a fold, so the behaviour has not been exercised on hardware.
 
 ### Build 315
 
-- **The measurement was decisive, just not as predicted: flattening the transcript made
-  the crash WORSE (16.21s, recursion back).** So the transcript was never the cost, and
-  the twenty builds of per-row work were aimed at the wrong thing entirely.
-- **What actually differs between the two screens: `ViewThatFits`.** Chat had **nine**;
-  Settings has **zero**. A `ViewThatFits` MEASURES every alternative on every layout
-  pass, and the report's repeating pair is SwiftUI re-entering exactly that:
+- **Fixed: the app was killed by the scene-update watchdog when a Duo was folded
+  open-to-inner from the chat screen.** The chat toolbar used two `ViewThatFits`
+  containers, which measure every alternative on every layout pass. During a fold that
+  re-entered SwiftUI geometry resolution repeatedly until the wall-clock allowance was
+  exhausted. Both are width comparisons now, which select the same arrangement without
+  measuring. Chat had nine `ViewThatFits`; Settings, which never showed the fault, had
+  none.
 
-  ```
-  SwiftUICore 0x9cc94 <-> 0x778f4   (repeating)
-  SwiftUICore CoreViewSetGeometry
-  ```
+### Build 314 - diagnostic build
 
-  Both live sites are width comparisons now, which select the same arrangement without
-  measuring anything. This is the first change in the whole series that removes the
-  mechanism the stack names rather than a cost near it.
-
-### Build 314 - measurement build
-
-- **This build ships with the transcript REPLACED by a single line of text.** It is a
-  measurement, not a feature. Installing it and folding the Duo to the inner screen from
-  Chat answers the question that fourteen failed fixes never settled:
-
-  - **fold survives** -> the transcript is the entire cost, and the fix is to virtualise
-    it properly (Settings uses `List`, which is why Settings has never crashed)
-  - **still crashes** -> the cost is in the chat chrome, and the transcript was never
-    the target
-
-  The `Text` sits inside the **same** `ScrollView`, so the surrounding chrome is
-  identical and the row count is the only variable.
-
-- Why it is a build rather than a launch flag: the diagnostic route consumed more time
-  than the measurement is worth. A flag needs a console; the `background` probe never
-  ran; the `.task` never ran; the `onAppear` version never ran either. Worse, my manual
-  install was resolving a **three-week-old** `DerivedData` binary, so several checks were
-  run against build 153 from November. That invalidates nothing shipped to TestFlight -
-  those all go through `release.sh` - but it does mean my simulator verification this
-  session was partly fiction, and I should have checked the installed bundle version
-  before trusting any of it.
+- The transcript is replaced by a single `Text` in this build, to isolate whether the
+  fold fault originated in the transcript. It did not: the fault worsened, which
+  eliminated the transcript and redirected the investigation to the toolbar. Not a
+  shipped behaviour; 315 carries the fix.
 
 ### Build 313
 
-- **Every wide block in the transcript registered a UIKit scroll observer.**
-  312 removed laptop mode and the crash persisted, so that was not it either. The 312
-  report names a cost that has been in the stacks for ten builds:
-
-  ```
-  -[UIScrollView _enumerateAllScrollObserversWithBlock]
-  -[UIScrollView _maxTopOffset]
-  _isHeightOfTopViewsCoordinatedToMatchContentScrollView
-  -[UINavigationController _updateAndObserveScrollView]
-    <- _UITabBarControllerAdaptiveVisualStyle
-      <- UITabBarController _updateLayoutForStatusBarAndInterfaceOrientation
-  ```
-
-  `UINavigationController` enumerates **every** scroll observer to compute its top
-  offset, on every layout pass. Every horizontal `ScrollView` in the transcript was
-  registered - code blocks, diffs and tables, one per block. A coding session carries
-  dozens, which is why the cost scales with the transcript and why Settings, with
-  almost no scroll views, never shows it.
-
-  Those scroll views existed only to let wide content pan sideways, which is reachable
-  without them: the content keeps its intrinsic width and the block clips it. Code
-  blocks, diffs and tables now do that, so nothing in a transcript registers as a
-  scroll observer.
+- **Reduced the layout cost of wide transcript blocks.** Every horizontal `ScrollView`
+  in the transcript - code blocks, diffs and tables - registered with UIKit as a scroll
+  observer, and `UINavigationController` enumerates all observers on each layout pass to
+  compute its top offset. Wide blocks now keep their intrinsic width and clip, so a
+  coding session no longer accumulates dozens of registered scroll views.
 
 ### Build 312
 
-- **Laptop mode is withdrawn. It is the fold crash, and I introduced it.**
-
-  The reported matrix ruled everything else out: Chat crashes **only** folding
-  outside-to-inside, Settings never crashes, Chat is fine folding the other way, and
-  the inner screen goes black first.
-
-  `DuoLaptopSplit` engaged on exactly that condition - it activated only when the
-  system reported a reserved **division**, which is a half-fold, which is the
-  outside-to-inside transition. Unfolding reports no division, which is why the other
-  direction was fine. And it was the only thing the chat screen did that Settings did
-  not.
-
-  It measured reserved regions in a `background` `GeometryReader` and reshaped the
-  composer whenever a fold appeared. The black inner screen is that reshape never
-  producing a frame.
-
-  The feature shipped in 283 and was **never verified on hardware**, because a
-  simulator cannot report a fold. Every inward crash since has it in the path, and
-  thirteen builds of tuning around it failed to fix a defect that was that one widget.
-  If it returns it should be behind a setting, off by default, and proven on a device
-  first.
+- **Withdrew Laptop Mode pending verification on hardware.** The feature shipped in 283
+  and was suspected of contributing to the fold fault. It was later established that the
+  fault was caused by `ViewThatFits` in the chat toolbar (build 315), and the feature
+  returned in 316 behind a setting.
 
 ### Build 311
 
-- **The transcript stack had no width, so every row negotiated its own.** Reported with
-  an exact matrix: Chat crashes **only** folding outside-to-inside, and the inner screen
-  goes **black** first; Settings never crashes; Chat is fine folding the other way.
-
-  Black means no frame completed - a layout that never resolves, not one that is merely
-  slow. A `LazyVStack` inside a vertical `ScrollView` is proposed the scroll view's
-  width, but without a constraint each row may argue for its own, and rows contain
-  wrapping text, code blocks, tables and images. On the narrow outer display there is no
-  room to argue and it settles. On the wide inner display there is, and the negotiation
-  never converges.
-
-  One full-width frame on the stack gives every row a known width. This also explains
-  why 310's bounded window helped without fixing it: fewer rows were negotiating, rather
-  than none.
-- Verified on the iPad simulator, which is regular-width like the Duo's inner screen: all
-  four orientation and background transitions pass.
+- **Gave the transcript stack a definite width.** A `LazyVStack` inside a vertical
+  `ScrollView` is proposed the scroll view's width, but without a constraint each row may
+  negotiate its own - and rows contain wrapping text, code blocks, tables and images. On
+  the wider inner display those negotiations did not converge and no frame completed,
+  which presented as a black screen followed by a watchdog kill. One full-width frame on
+  the stack gives every row a known width.
 
 ### Build 310
 
-- **The transcript rendered the entire conversation, and that is why the fold died.**
-  Twelve builds shaved per-view costs while the crash stayed, which means the number of
-  views was the problem, not the cost of any one of them. The transcript mounted **every
-  message the store held**, and `loadOlderMessagesIfNeeded` keeps paging older ones in,
-  so a long session kept hundreds of rows in one `LazyVStack`.
-
-  `LazyVStack` defers *rendering* off-screen rows, but SwiftUI still lays out the stack,
-  and a window resize re-measures every row it contains. That is the stack in every
-  report - `setFrame` -> `UniqueAnimationKeyForLayer` under
-  `willAnimateRotationToInterfaceOrientation`, with no app code in it at all. It is also
-  exactly why Settings, which has no transcript, folded smoothly while Chat did not.
-
-  Only the newest 80 rows stay mounted. Nothing is lost: older messages remain in the
-  store and the top anchor still pages them in when you scroll up - they are simply not
-  all live at once. This is the first change in the series that reduces the tree rather
-  than the per-view cost, and on the evidence that is what was needed.
+- **Bounded the live transcript to the most recent 80 rows.** The transcript mounted every
+  message the store held, and `loadOlderMessagesIfNeeded` continues paging older messages
+  in, so a long session kept hundreds of rows in a single `LazyVStack`. Older messages
+  remain in the store and still page in when scrolling up; they are simply not all mounted
+  at once.
 
 ### Build 309
 
-- **Chat carries one UI interaction view per markdown segment.** `.textSelection(.enabled)`
-  wraps whatever it is applied to in a UIKit interaction view, and it was applied to
-  `MarkdownContentView` - which renders every prose segment and every code block. A
-  long transcript therefore carried dozens of extra UIViews, all Auto Layout
-  participants, and every window resize resized every one of them:
-
-  ```
-  _UIView(Geometry) setFrame -> UniqueAnimationKeyForLayer
-    <- willAnimateRotationToInterfaceOrientation
-  ```
-
-  That is the remaining stack, and it is exactly why the two screens differ: Settings
-  has no transcript, so it folds smoothly.
-
-  Both call sites are gone. Nothing is lost - the bubble menu already offers
-  "Copy Text", a whole-message copy applied once per message rather than a per-segment
-  interaction view.
-- 308's wallpaper change was real but small (10.54s -> 9.92s) and did not move the
-  symptom; recorded so it is not mistaken for a fix.
+- **Reduced UI interaction views in the transcript.** `.textSelection(.enabled)` wraps its
+  content in a UIKit interaction view, and it was applied to the whole markdown view -
+  one interaction view per prose segment and per code block. Selection is now reachable
+  from the per-message "Copy Text" action instead.
 
 ### Build 308
 
-- **The reported detail that narrows this properly: folding to the inner screen is
-  smooth on Settings and crashes on Chat.** So the cost is something Chat has that
-  Settings does not - accumulated view work rather than a loop, which matches 307's
-  report having no recursion left at 10.54s.
-- **The wallpaper no longer mounts a component for the default colour.**
-  `ChatWallpaperBackground` holds two `@State` images, is mounted unconditionally in
-  rich mode, and sits at the root of the `ZStack` with `.ignoresSafeArea()` - a
-  full-screen layer present on every layout pass, behind everything. That is
-  defensible for a photo and pointless for `.default`, which 303 already reduced to a
-  flat colour while still paying for the component's state and its full-screen layer.
-
-  `.default` now draws `Design.Colors.background` directly and inserts no view. Custom
-  wallpapers keep the full path.
+- **Removed the wallpaper component from the default style.** `ChatWallpaperBackground`
+  holds two images and occupies a full-screen layer in the root stack. For the `.default`
+  style, which resolves to a flat colour, that layer had no visible effect. It now draws
+  the background colour directly. This change did not affect the fold fault and was
+  reverted for `.default` in 318, which restored the artwork.
 
 ### Build 307
 
-- **The geometry recursion is gone** - 306 fixed it, and the repeating
-  `SwiftUICore 0x77918 <-> 0x77fac` pair no longer appears anywhere in the report.
-  CPU is 12.07s against a 5s allowance, and the remaining stack has **no app code in
-  it at all**: `_applyISEngineLayoutValuesToBounds` ->
-  `_resizeWithOldSuperviewSize` -> `_updateConstraintsAsNecessaryAndApplyLayout`
-  under `willAnimateRotationToInterfaceOrientation`. UIKit resizing subviews.
-- **The app's contribution was the composer re-measuring its text every pass.** It is
-  a `UITextView` in a representable, and its `layoutSubviews` called `needsScroll` on
-  every pass - and `needsScroll` performs a full `sizeThatFits` measurement at
-  infinite height, which is a real text layout rather than a cached number. A window
-  rotation calls `layoutSubviews` for every frame change, so the composer re-measured
-  its entire text repeatedly while the Duo switched displays.
+- **Reduced per-pass text measurement in the composer.** The composer's
+  `layoutSubviews` measured the full text on every pass, and a window resize runs that for
+  every frame change. Measurement is now keyed on width, so height-only relayouts skip it.
 
-  Wrapping only changes when the width changes, so the measurement is keyed on width
-  now and every height-only relayout skips it.
+### Build 306
+
+- **Removed a structural swap in the Laptop Mode split.** The split branched on the fold
+  signal, and that signal flickers while the system settles new geometry, so the composer
+  subtree was replaced repeatedly. The view tree now has one shape, with the deck at zero
+  height when there is no fold.
 
 ### Build 306
 
 - **The fold crash is a structural swap, and the stack said so in every report.**
-  The repeating pair I kept reading past:
+  The repeating pair in each report:
 
   ```
   SwiftUICore 0x77918 <-> 0x77fac   (repeating)
@@ -267,8 +144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resize; a subtree appearing is a rebuild, and only the first is safe mid-rotation.
 
   This is the same rule `DeviceClass.swift` already records - width may size a view,
-  it must not decide whether the view exists. I applied it to the toolbar in 272 and
-  never to this.
+  it must not decide whether the view exists. That rule was applied to the toolbar in 272
+  and not to this view.
 
 ### Build 305
 
@@ -292,8 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `willAnimateRotation -> layoutIfNeeded`, SwiftUICore geometry frames, no app code in
   the stack. The reported asymmetry is informative - outside to inside crashes, inside
   to outside does not - which points at the wider inner pane laying out more content,
-  but that is a hypothesis and not a measurement, and I am not shipping another guess
-  at it.
+  but that remained a hypothesis rather than a measurement.
 
 ### Build 304
 
@@ -341,7 +217,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   A resizable image with **neither** a frame nor a clip expands to its intrinsic size
   and then fights its parent's proposal - a size negotiation that never settles. The
-  `GeometryReader` I removed was doing real work; it was simply the wrong tool for it.
+  `GeometryReader` was doing real work; it was simply the wrong tool for it.
 - **The default wallpaper is a flat colour now.** `.default` is the out-of-box value,
   so it is the path nearly every session takes, and it was rendering
   `KallistiWallpaper` as a full-screen `Image` behind everything in a `ZStack` under
@@ -547,7 +423,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CoreViewSetGeometry` - SwiftUI re-entering its own geometry resolution. Not a
   slow computation: a loop.
 
-  The cause was structural, and I had been treating it as a tuning problem.
+  The cause is structural rather than a tuning problem.
   `transcriptPaneHeight` was measured from the transcript `ScrollView`'s **own**
   height, then passed into the bubbles inside it. Changing the bubbles changed the
   scroll content, which changed the scroll view's height, which fired the
@@ -719,7 +595,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   re-evaluates sidebar appearance and the cost snowballs past the allowance. The app
   has its own session drawer, so the system sidebar bought nothing; `.tabBarOnly`
   removes the adaptive branch and with it the path that was blowing the budget.
-- **The half-screen slab was my own bug, not a keyboard.** 283 wrapped the composer
+- **Fixed: a filled half-screen band appeared below the transcript.** 283 wrapped the composer
   in `DuoLaptopSplit`, whose body was a `GeometryReader` - and that takes all the
   space offered on **both** axes. The composer's container therefore expanded to
   fill the pane, leaving a filled slab below the transcript whether or not a fold
@@ -917,7 +793,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Fixed, properly this time: the status popover and model picker failed to open,
   and worse in landscape.** 274 fixed the seven stacked sheets but the popover
-  layer had the identical defect and I missed it. `showContextPopover` drove
+  layer had the same defect. `showContextPopover` drove
   `.popover(isPresented:)` inside *both* status chips, and the compact chip is
   itself instantiated by both the phone toolbar and the adaptive one - so several
   views shared one flag, and only the instance SwiftUI happened to have mounted
