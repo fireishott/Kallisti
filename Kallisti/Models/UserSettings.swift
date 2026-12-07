@@ -667,7 +667,6 @@ struct UserSettings: Codable, Hashable, Sendable {
         longPressToQueue: Bool = true,
         autoCloseSidebarOnSelection: Bool = true,
         showReasoning: Bool = true,
-        showReasoning: Bool = true,
         laptopModeEnabled: Bool = false,
         useStreaming: Bool = true,
         reasoningEffort: ReasoningEffort = .medium,
