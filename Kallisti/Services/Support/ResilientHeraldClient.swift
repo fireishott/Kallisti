@@ -63,13 +63,14 @@ final class ResilientHeraldClient: HeraldClientProtocol {
         return conversation
     }
 
-    /// Explicit compaction. Not supported on this client, which stays as it was.
-    func compressConversation(id: UUID) async throws -> ErisCompressResult {
-        ErisCompressResult(ok: false, reason: "unsupported", message: "Compression is not available on this connection.", covered: nil, summaryChars: nil)
-    }
-
     func clearConversation() async throws -> Conversation {
         try await primary.clearConversation()
+    }
+
+    /// Forwarded, not stubbed: this wrapper is the client the app actually holds, so a
+    /// stub here would make compaction unreachable everywhere while looking wired.
+    func compressConversation(id: UUID) async throws -> ErisCompressResult {
+        try await primary.compressConversation(id: id)
     }
 
     func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation {

@@ -2827,6 +2827,10 @@ a.attached-chip:hover { color: var(--text); border-color: var(--platinum); }
 
 /* The conversation totals ride inside the last reply, under a hairline, instead
    of floating over the wallpaper in a bar of their own. */
+.compact-now{display:inline;margin:0}
+.compact-now button{background:none;border:0;padding:0 0 0 .25rem;font:inherit;color:inherit;opacity:.75;cursor:pointer;text-decoration:underline}
+.compact-now button:hover{opacity:1}
+
 .meta-session {
   display: flex;
   flex-wrap: wrap;

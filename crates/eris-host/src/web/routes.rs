@@ -28,24 +28,25 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use crate::admin::{
     AppState, ROUTE_ACCOUNTS_CONNECT, ROUTE_ACCOUNTS_DISCONNECT, ROUTE_ACCOUNTS_REGISTER,
     ROUTE_ACCOUNTS_VERIFY, ROUTE_ACTIVITY, ROUTE_BACKUPS, ROUTE_BACKUPS_CREATE,
-    ROUTE_BACKUPS_RESTORE, ROUTE_CHAT, ROUTE_CHAT_ANSWER, ROUTE_CHAT_CLEAR, ROUTE_CHAT_DELETE,
-    ROUTE_CHAT_FILE, ROUTE_CHAT_ID, ROUTE_CHAT_LIVE, ROUTE_CHAT_MODE, ROUTE_CHAT_NEW,
-    ROUTE_CHAT_SEND, ROUTE_CHAT_SESSIONS, ROUTE_CHAT_SORT, ROUTE_CHAT_WORKSPACE, ROUTE_DASHBOARD,
-    ROUTE_DASHBOARD_PROCESS_KILL, ROUTE_DEVICE_REMOVE, ROUTE_DEVICES, ROUTE_ENV, ROUTE_ENV_DELETE,
-    ROUTE_JOB_CANCEL, ROUTE_LEARNING, ROUTE_LEARNING_CURATOR, ROUTE_LEARNING_SAVE,
-    ROUTE_LEARNING_SKILL, ROUTE_LOGIN, ROUTE_LOGOUT, ROUTE_PROJECTS, ROUTE_PROJECTS_ASSIGN,
-    ROUTE_ROSTER, ROUTE_ROSTER_DELETE, ROUTE_ROSTER_SAVE, ROUTE_ROSTER_TOGGLE, ROUTE_SEARCH,
-    ROUTE_SECURITY, ROUTE_SESSION, ROUTE_SESSIONS, ROUTE_SETTINGS, ROUTE_SETTINGS_AUX,
-    ROUTE_SETTINGS_DELIVERY, ROUTE_SETTINGS_DEVICE, ROUTE_SETTINGS_FULL_ACCESS,
-    ROUTE_SETTINGS_GOAL, ROUTE_SETTINGS_GREETING, ROUTE_SETTINGS_HARNESS_COMPLETE,
-    ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START, ROUTE_SETTINGS_JOBS,
-    ROUTE_SETTINGS_LEARNING, ROUTE_SETTINGS_MCP, ROUTE_SETTINGS_MEMORY, ROUTE_SETTINGS_PERMISSIONS,
-    ROUTE_SETTINGS_PERSONA, ROUTE_SETTINGS_PROVIDER, ROUTE_SETTINGS_PROVIDERS,
-    ROUTE_SETTINGS_PROVIDERS_ADD, ROUTE_SETTINGS_PROVIDERS_DELETE, ROUTE_SETTINGS_PROVIDERS_EDIT,
-    ROUTE_SETTINGS_PROVIDERS_PROBE, ROUTE_SETTINGS_PUSH, ROUTE_SETTINGS_QUOTA,
-    ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART, ROUTE_SETTINGS_SCHEDULES,
-    ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS, ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD,
-    ROUTE_SETTINGS_STREAMING, ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
+    ROUTE_BACKUPS_RESTORE, ROUTE_CHAT, ROUTE_CHAT_ANSWER, ROUTE_CHAT_CLEAR, ROUTE_CHAT_COMPRESS,
+    ROUTE_CHAT_DELETE, ROUTE_CHAT_FILE, ROUTE_CHAT_ID, ROUTE_CHAT_LIVE, ROUTE_CHAT_MODE,
+    ROUTE_CHAT_NEW, ROUTE_CHAT_SEND, ROUTE_CHAT_SESSIONS, ROUTE_CHAT_SORT, ROUTE_CHAT_WORKSPACE,
+    ROUTE_DASHBOARD, ROUTE_DASHBOARD_PROCESS_KILL, ROUTE_DEVICE_REMOVE, ROUTE_DEVICES, ROUTE_ENV,
+    ROUTE_ENV_DELETE, ROUTE_JOB_CANCEL, ROUTE_LEARNING, ROUTE_LEARNING_CURATOR,
+    ROUTE_LEARNING_SAVE, ROUTE_LEARNING_SKILL, ROUTE_LOGIN, ROUTE_LOGOUT, ROUTE_PROJECTS,
+    ROUTE_PROJECTS_ASSIGN, ROUTE_ROSTER, ROUTE_ROSTER_DELETE, ROUTE_ROSTER_SAVE,
+    ROUTE_ROSTER_TOGGLE, ROUTE_SEARCH, ROUTE_SECURITY, ROUTE_SESSION, ROUTE_SESSIONS,
+    ROUTE_SETTINGS, ROUTE_SETTINGS_AUX, ROUTE_SETTINGS_DELIVERY, ROUTE_SETTINGS_DEVICE,
+    ROUTE_SETTINGS_FULL_ACCESS, ROUTE_SETTINGS_GOAL, ROUTE_SETTINGS_GREETING,
+    ROUTE_SETTINGS_HARNESS_COMPLETE, ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START,
+    ROUTE_SETTINGS_JOBS, ROUTE_SETTINGS_LEARNING, ROUTE_SETTINGS_MCP, ROUTE_SETTINGS_MEMORY,
+    ROUTE_SETTINGS_PERMISSIONS, ROUTE_SETTINGS_PERSONA, ROUTE_SETTINGS_PROVIDER,
+    ROUTE_SETTINGS_PROVIDERS, ROUTE_SETTINGS_PROVIDERS_ADD, ROUTE_SETTINGS_PROVIDERS_DELETE,
+    ROUTE_SETTINGS_PROVIDERS_EDIT, ROUTE_SETTINGS_PROVIDERS_PROBE, ROUTE_SETTINGS_PUSH,
+    ROUTE_SETTINGS_QUOTA, ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART,
+    ROUTE_SETTINGS_SCHEDULES, ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS,
+    ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD, ROUTE_SETTINGS_STREAMING,
+    ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
     ROUTE_SETTINGS_UPDATE_APPLY, ROUTE_SETTINGS_UPDATE_CHECK, ROUTE_SETTINGS_UPDATE_PROGRESS,
     ROUTE_SETTINGS_WORKSPACE, ROUTE_SIDEBAR, ROUTE_SKILLS, ROUTE_SKILLS_DELETE,
     ROUTE_SKILLS_RESTORE, ROUTE_SKILLS_SAVE, ROUTE_TRIGGERS, ROUTE_TRIGGERS_DELETE,
@@ -232,6 +233,7 @@ pub fn dashboard_routes() -> axum::Router<AppState> {
             post(chat_send).layer(DefaultBodyLimit::max(CHAT_BODY_BYTES)),
         )
         .route(ROUTE_CHAT_CLEAR, post(chat_clear))
+        .route(ROUTE_CHAT_COMPRESS, post(chat_compress))
         .route(ROUTE_CHAT_ANSWER, post(chat_answer))
         .route(ROUTE_CHAT_MODE, post(chat_mode))
         .route(ROUTE_CHAT_NEW, post(chat_new))
@@ -11363,6 +11365,113 @@ async fn chat_clear(
             see_other(ROUTE_CHAT)
         }
         Err(error) => refusal(FormError::new(None, "chat_clear_failed", error.to_string())),
+    }
+}
+
+/// `POST /dashboard/chat/compress` - summarise the settled history now.
+///
+/// The automatic trigger is a share of the model's window, so on a large-window model a
+/// conversation someone actually types may never reach it. This is the manual path, and
+/// it exists because otherwise the only way to compact early was to change the global
+/// trigger for every conversation.
+async fn chat_compress(
+    State(state): State<AppState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    if !session_valid(&state, &headers) {
+        return no_dashboard_session(&headers, &request_id.0);
+    }
+    let fields = match read_fields(&headers, body).await {
+        Ok(fields) => fields,
+        Err(error) => return refusal(error),
+    };
+    let db = state.engine.db();
+    let conversation = match chat::resolve_conversation(db, Some(field(&fields, "conversation"))) {
+        Ok(conversation) => conversation,
+        Err(error) => {
+            return refusal(FormError::new(None, "chat_unreadable", error.to_string()));
+        }
+    };
+    let now = crate::auth::now();
+    let health = crate::web::context::health(db, now);
+    if !health.allowed() {
+        return refusal(FormError::new(
+            None,
+            "compression_held",
+            health.reason().to_owned(),
+        ));
+    }
+    let compression = match chat::aux_pinned_config(&state.engine, "compression") {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            return refusal(FormError::new(
+                None,
+                "compression_unconfigured",
+                "no summariser is configured for compression".to_owned(),
+            ));
+        }
+        Err(error) => {
+            return refusal(FormError::new(
+                None,
+                "compression_failed",
+                error.to_string(),
+            ));
+        }
+    };
+    let transcript = match chat::load(db, &conversation) {
+        Ok(transcript) => transcript,
+        Err(error) => return refusal(FormError::new(None, "chat_unreadable", error.to_string())),
+    };
+    let dropped = chat::dropped(&transcript, "");
+    if dropped.is_empty() {
+        return refusal(FormError::new(
+            None,
+            "compression_nothing",
+            "there is no settled history to summarise yet".to_owned(),
+        ));
+    }
+    let carried = crate::web::context::stored(db, &conversation)
+        .ok()
+        .flatten();
+    match crate::web::context::compress(&compression, &dropped, carried.as_ref()) {
+        crate::web::context::Outcome::Fresh(summary) => {
+            crate::web::context::record_success(db);
+            if let Err(error) = crate::web::context::store(db, &conversation, &summary) {
+                return refusal(FormError::new(
+                    None,
+                    "compression_failed",
+                    error.to_string(),
+                ));
+            }
+            if let Err(error) = state.engine.auth().audit(
+                "loopback",
+                "chat.compression",
+                Some(&format!(
+                    "explicit; dropped={}; covered={}; summary_chars={}",
+                    dropped.len(),
+                    summary.rows,
+                    summary.text.len()
+                )),
+            ) {
+                return audit_failure(&request_id.0, "chat.compression", error);
+            }
+            see_other(ROUTE_CHAT)
+        }
+        crate::web::context::Outcome::NothingNew => refusal(FormError::new(
+            None,
+            "compression_nothing_new",
+            "the existing summary already covers this history".to_owned(),
+        )),
+        crate::web::context::Outcome::Failed => {
+            let waited = crate::web::context::record_failure(db, now);
+            refusal(FormError::new(
+                None,
+                "compression_failed",
+                format!("the summariser did not answer; cooling down {waited}s"),
+            ))
+        }
     }
 }
 
