@@ -2436,8 +2436,14 @@ final class NativeKallistiClient: HeraldClientProtocol {
     }
 
     /// Strip the hermes home directory prefix from an absolute path.
+    /// Strip the daemon's data directory from an absolute media path.
+    ///
+    /// The directory is `~/.kallisti`, and the older spellings are still accepted
+    /// because a MEDIA directive written by an older daemon can still be sitting in a
+    /// transcript this build is asked to render. Missing the current name is what made
+    /// every image in a historical transcript come back as a raw `MEDIA:` line.
     private nonisolated static func stripDaemonPrefix(_ path: String) -> String? {
-        let patterns = ["/.hermes/", "/hermes/", "/.hermes-mobile/"]
+        let patterns = ["/.kallisti/", "/.hermes/", "/hermes/", "/.hermes-mobile/"]
         for prefix in patterns {
             if let range = path.range(of: prefix) {
                 return String(path[range.upperBound...])
