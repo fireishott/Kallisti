@@ -205,7 +205,8 @@ enum ErisRoute: Equatable, Sendable {
              .healthLatest, .location, .inbox, .notes, .noteDetail, .talkReadiness,
              .models, .aux:
             return "GET"
-        case .pair, .tokenRefresh, .turns, .cancel, .createConversation, .clearConversation, .updateSettings, .rpc, .updateApply,
+        case .pair, .tokenRefresh, .turns, .cancel, .createConversation, .clearConversation,
+             .compressConversation, .updateSettings, .rpc, .updateApply,
              .uploadAttachment,
              .decideApproval, .sensorLocation, .sensorHealth, .inboxAction, .createNote,
              .setModel, .setAux:
