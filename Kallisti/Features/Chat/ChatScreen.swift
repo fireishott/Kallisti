@@ -1252,9 +1252,9 @@ struct ChatScreen: View {
         do {
             let result = try await chatStore.compressConversation(id: id)
             if result.ok {
-                compressionNotice = nil
-                // Reload so the new status reflects the summary that now exists.
-                await chatStore.reloadCurrentConversation()
+                // The store already re-read the conversation, so the status block now
+                // reflects the summary that exists.
+                compressionNotice = result.covered.map { "Summarised \($0) earlier messages." }
             } else {
                 // Every refusal names a reason. Showing "nothing happened" would be the
                 // least useful answer this action could give.
