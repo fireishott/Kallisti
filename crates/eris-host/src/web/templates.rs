@@ -8752,6 +8752,12 @@ pub struct ChatView {
     pub version: String,
     /// The configured model, shown as a chip so the answer has a return address.
     pub model: String,
+    /// Where compaction stands, already worded for the session line.
+    ///
+    /// A pre-rendered string rather than the status struct: the session line is a row of
+    /// short facts, and every branch of "what does this mean" belongs next to the numbers
+    /// rather than in the template.
+    pub compaction: Option<String>,
     /// The conversation this page shows.
     pub conversation: String,
     /// Its name, for the heading and the delete confirmation.
@@ -9076,7 +9082,38 @@ fn session_line(view: &ChatView) -> Markup {
             span { (cache) }
             span .dot { "·" }
             span { (context) }
+            @if let Some(compaction) = &view.compaction {
+                span .dot { "·" }
+                span .compaction { (compaction) }
+            }
         }
+    }
+}
+
+/// One short phrase for where compaction stands, for the session line.
+///
+/// The session line already carries five facts; this has to say the useful thing in a
+/// few words or it should say nothing at all. Nothing is drawn when no summary will ever
+/// come from this conversation, because "compaction: never" on a young chat is noise.
+#[must_use]
+pub fn compaction_phrase(status: &crate::web::context::Status) -> Option<String> {
+    if status.held {
+        return Some(match status.held_reason.as_deref() {
+            Some("thrashing") => "compaction paused".to_owned(),
+            _ => "compaction cooling down".to_owned(),
+        });
+    }
+    if status.over {
+        return Some("over window".to_owned());
+    }
+    if status.dropping > 0 {
+        return Some(format!("{} to summarise", status.dropping));
+    }
+    match (status.used_pct, status.trigger_pct) {
+        (Some(used), trigger) if used + 10 >= trigger => {
+            Some(format!("{}% to compaction", trigger.saturating_sub(used)))
+        }
+        _ => None,
     }
 }
 
@@ -12733,8 +12770,64 @@ mod tests {
 
     /// A view holding exactly the lines a test passes, so the transcript can be
     /// rendered and read as HTML rather than only reasoned about in the source.
+    #[test]
+    fn compaction_phrase_says_the_useful_thing() {
+        use crate::web::context::Status;
+        let base = Status {
+            estimate: 0,
+            budget: Some(100_000),
+            used_pct: Some(20),
+            trigger_pct: 80,
+            keep: 10,
+            dropping: 0,
+            covered: None,
+            over: false,
+            held: false,
+            held_reason: None,
+            will_compact: false,
+        };
+        // A young conversation says nothing rather than "never".
+        assert_eq!(compaction_phrase(&base), None);
+
+        // Close to the trigger, say how close.
+        let near = Status {
+            used_pct: Some(75),
+            ..base.clone()
+        };
+        assert_eq!(
+            compaction_phrase(&near).as_deref(),
+            Some("5% to compaction")
+        );
+
+        // Rows already outside the window: a countdown is the wrong word for it.
+        let pending = Status {
+            dropping: 6,
+            will_compact: true,
+            ..base.clone()
+        };
+        assert_eq!(
+            compaction_phrase(&pending).as_deref(),
+            Some("6 to summarise")
+        );
+
+        // The breaker is holding, which a countdown would hide.
+        let held = Status {
+            held: true,
+            held_reason: Some("thrashing".to_owned()),
+            ..base.clone()
+        };
+        assert_eq!(
+            compaction_phrase(&held).as_deref(),
+            Some("compaction paused")
+        );
+
+        let over = Status { over: true, ..base };
+        assert_eq!(compaction_phrase(&over).as_deref(), Some("over window"));
+    }
+
     fn a_view(messages: Vec<ChatLine>) -> crate::web::templates::ChatView {
         crate::web::templates::ChatView {
+            compaction: None,
             chrome: super::Chrome::default(),
             state: crate::db::SetupState::Ready,
             version: "1.4.10".to_owned(),
