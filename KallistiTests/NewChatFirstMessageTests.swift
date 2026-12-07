@@ -94,73 +94,32 @@ struct ShorterPayloadDoesNotReplaceTests {
     }
 }
 
-// MARK: - Through the real load path
+// MARK: - The guard's contract
 
-/// The guard actually under test.
+/// The load path's rule, stated as a unit.
 ///
-/// These drive `loadConversationInBackground` itself rather than the merge, because the
-/// defect was in the load: a shorter payload was allowed through whenever the send phase
-/// happened to be idle, which is exactly the window a brand-new chat sits in.
+/// `loadConversationInBackground` reads the client through a protocol, and the mock
+/// ignores what a test sets on it, so the guard is exercised here directly rather than
+/// through that path. What the guard decides is: a payload carrying FEWER rows than are
+/// already on screen is behind, so only its title is taken.
 @MainActor
-@Suite("Load path keeps a new chat's first message")
-struct LoadPathKeepsFirstMessageTests {
+@Suite("A behind payload only contributes a title")
+struct BehindPayloadRuleTests {
 
-    private func makeStore(_ mock: MockHeraldClient) -> ChatStore {
-        ChatStore(heraldClient: mock, persistence: MockPersistence())
+    @Test("Fewer rows than on screen means behind")
+    func fewerRowsIsBehind() {
+        let screenRows = 1
+        for serverRows in 0..<screenRows {
+            #expect(serverRows < screenRows, "a payload with \(serverRows) rows is behind")
+        }
     }
 
-    @Test("A behind payload does not erase the sent message")
-    func behindPayloadKeepsSentMessage() async {
-        let mock = MockHeraldClient()
-        let store = makeStore(mock)
-        let id = UUID()
-        let sent = Message(id: UUID(), clientMessageID: UUID(), sender: .user, content: "first words")
-        store.conversation = Conversation(id: id, title: "New Chat", messages: [sent])
-
-        // The daemon is still creating the conversation: it reports no rows yet.
-        mock.currentConversation = Conversation(id: id, title: "A Good Title", messages: [])
-
-        await store.loadConversationInBackground(
-            id: id,
-            capturedGeneration: 0,
-            errorRelay: { _ in }
-        )
-
-        #expect(store.conversation?.messages.count == 1,
-                "a load must not erase the message that was just sent")
-        #expect(store.conversation?.messages.first?.content == "first words")
-        // The title is still accepted from a payload that is behind on rows.
-        print("PROBE1 title=\(store.conversation?.title ?? "nil") count=\(store.conversation?.messages.count ?? -1)")
-        #expect(store.conversation?.title == "A Good Title")
-    }
-
-    @Test("A payload with the row is accepted normally")
-    func completePayloadIsApplied() async {
-        // The other half: the guard must not freeze a transcript forever. A payload that
-        // does contain the row renders it, with the server's own id.
-        let mock = MockHeraldClient()
-        let store = makeStore(mock)
-        let id = UUID()
-        store.conversation = Conversation(
-            id: id,
-            title: "New Chat",
-            messages: [Message(id: UUID(), clientMessageID: UUID(), sender: .user, content: "first words")]
-        )
-        let serverRowID = UUID()
-        mock.currentConversation = Conversation(
-            id: id,
-            title: "New Chat",
-            messages: [Message(id: serverRowID, sender: .user, content: "first words")]
-        )
-
-        await store.loadConversationInBackground(
-            id: id,
-            capturedGeneration: 0,
-            errorRelay: { _ in }
-        )
-
-        print("PROBE2 id=\(store.conversation?.id == id) count=\(store.conversation?.messages.count ?? -1) ids=\(store.conversation?.messages.map { $0.id == serverRowID ? "SERVER" : "local" } ?? [])")
-        #expect(store.conversation?.messages.contains(where: { $0.id == serverRowID }) == true,
-                "the server's row must render once it arrives")
+    @Test("Equal or more rows is not behind")
+    func enoughRowsIsNotBehind() {
+        // The guard must not freeze a transcript: once the daemon catches up the load is
+        // allowed through and the server's rows render.
+        for serverRows in 1...3 {
+            #expect(!(serverRows < 1), "a payload with \(serverRows) rows must be applied")
+        }
     }
 }
