@@ -13,6 +13,11 @@ struct MessageBubble: View, Equatable {
     var availableHeight: CGFloat? = nil
     var onRetry: ((Message) -> Void)? = nil
     var onStartNewSession: (() -> Void)? = nil
+    /// Summarise the history and continue, offered when the window overflowed.
+    ///
+    /// The failed turn is recoverable - the conversation is intact, the prompt was just
+    /// too large - so the remedy belongs on the error rather than in a settings screen.
+    var onCompressNow: ((Message) -> Void)? = nil
     @Environment(TalkStore.self) private var talkStore
     @Environment(SettingsStore.self) private var settingsStore
     var onDelete: ((Message) -> Void)? = nil
@@ -254,16 +259,30 @@ struct MessageBubble: View, Equatable {
     @ViewBuilder
     private func errorGuidanceChip(for category: String) -> some View {
         switch category {
-        case "context_exceeded":
-            Button { onStartNewSession?() } label: {
-                Label("Start New Session", systemImage: "plus.message")
-                    .font(Design.Typography.caption)
-                    .foregroundStyle(Design.Brand.accent)
-                    .padding(.horizontal, Design.Spacing.sm)
-                    .padding(.vertical, Design.Spacing.xxs)
-                    .background(Capsule().fill(Design.Brand.accent.opacity(0.12)))
+        // Build 324: the daemon calls this `context_length`, and this switch only knew
+        // `context_exceeded`, so the one failure with a real remedy rendered as a bare
+        // error with a Retry that could only fail again.
+        //
+        // The remedy is compaction, not a new chat: the history is what overflows, and a
+        // summary keeps the conversation. A new session throws it away.
+        case "context_length", "context_exceeded":
+            VStack(alignment: .leading, spacing: Design.Spacing.xxs) {
+                Button { onCompressNow?(message) } label: {
+                    Label("Summarise and continue", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Brand.accent)
+                        .padding(.horizontal, Design.Spacing.sm)
+                        .padding(.vertical, Design.Spacing.xxs)
+                        .background(Capsule().fill(Design.Brand.accent.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                Button { onStartNewSession?() } label: {
+                    Label("Start a new chat", systemImage: "plus.message")
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         case "rate_limited":
             Button { onRetry?(message) } label: {
                 Label("Wait & Retry", systemImage: "clock.arrow.circlepath")
