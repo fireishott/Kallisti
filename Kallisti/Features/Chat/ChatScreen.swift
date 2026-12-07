@@ -1582,6 +1582,13 @@ struct ChatScreen: View {
     }
 
     private var messageList: some View {
+        // `@ViewBuilder` is required: the two branches have different concrete types,
+        // and without it Swift infers `some View` from the first and rejects the second.
+        _messageListContent
+    }
+
+    @ViewBuilder
+    private var _messageListContent: some View {
         if Self.isTranscriptFlattened {
             // Deliberately the cheapest possible content: one Text in the same
             // ScrollView, so the surrounding chrome is identical and only the row count
