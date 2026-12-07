@@ -746,7 +746,10 @@ final class ErisHeraldClient: HeraldClientProtocol {
             // The daemon's own answer for what THIS chat runs on. Carrying it is
             // what lets the picker show this chat's model instead of whichever
             // model was picked last somewhere else.
-            model: Self.nonEmpty(detail.model)
+            model: Self.nonEmpty(detail.model),
+            // The daemon computed these for the turn it is about to run, so the
+            // countdown in the chip cannot promise a compaction the turn will not do.
+            compaction: detail.compaction
         )
         currentConversation = conversation
         return conversation

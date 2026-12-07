@@ -851,10 +851,7 @@ final class LiveHeraldClient: HeraldClientProtocol {
             messages: relayConversation.messages.map(mapMessage),
             lastActivity: relayConversation.updatedAt,
             latestUsage: relayConversation.latestUsage,
-            contextPercent: relayConversation.latestContext?.percentUsed,
-            // Straight from the daemon: it computed these for the turn it is about to
-            // run, so the chip cannot show a countdown the turn will not honour.
-            compaction: relayConversation.compaction
+            contextPercent: relayConversation.latestContext?.percentUsed
         )
     }
 
