@@ -3748,9 +3748,21 @@ final class ChatStore {
         // truncated payload would visibly push the user message to the
         // top of the thread. Skip the message merge and just refresh
         // metadata if the server is behind and a stream is live.
-        let _serverCount78 = refreshed.messages.count
-        let _localCount78 = conversation?.messages.count ?? 0
-        if _serverCount78 < _localCount78 && self.sendPhase != .idle {
+        let serverCount = refreshed.messages.count
+        let localCount = conversation?.messages.count ?? 0
+        // Build 323: the guard is the SERVER BEING BEHIND, not the send phase.
+        //
+        // This used to require `sendPhase != .idle`, so the protection switched itself
+        // off the moment a send settled. A brand-new chat is exactly that case: the
+        // message is sent, the phase returns to idle while the daemon is still creating
+        // the conversation, and a load that lands in that window returns a short or empty
+        // history. The merge then replaced the transcript with it and the operator's own
+        // message vanished until they left the chat and came back.
+        //
+        // A server that reports fewer rows than are already on screen is behind,
+        // whatever the send phase says. Refreshing only the title keeps the row and
+        // leaves the next load - by then the daemon has caught up - to reconcile.
+        if serverCount < localCount {
             if !refreshed.title.isEmpty && refreshed.title != "New Chat" {
                 conversation?.title = refreshed.title
             }
