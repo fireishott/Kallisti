@@ -1868,6 +1868,22 @@ final class NativeKallistiClient: HeraldClientProtocol {
         }
     }
 
+    /// Explicit compaction is not reachable over the native gateway transport.
+    ///
+    /// That transport speaks `session.*` methods to the gateway, and the compaction
+    /// endpoints are daemon conversation routes it does not proxy. Reporting that plainly
+    /// is the honest answer: a silent no-op would leave an operator believing a summary
+    /// was written when nothing happened.
+    func compressConversation(id: UUID) async throws -> ErisCompressResult {
+        ErisCompressResult(
+            ok: false,
+            reason: "unsupported",
+            message: "Connect through the daemon to compress a conversation.",
+            covered: nil,
+            summaryChars: nil
+        )
+    }
+
     func clearConversation() async throws -> Conversation {
         let conv = Conversation(title: "New Chat")
         currentConversation = conv
