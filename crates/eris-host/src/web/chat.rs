@@ -1002,12 +1002,32 @@ pub fn name_from_first_message(db: &Db, id: &str, text: &str) -> Result<(), DbEr
     })
 }
 
-/// The configuration an auxiliary role resolves to, when the operator pinned it.
+/// Roles that must resolve even when the operator has not pinned a model.
 ///
-/// `None` means the role is left on the primary model, and a role on the primary
-/// is a no-op by design: paying a second request to re-derive what the primary
-/// already produced would be a cost with no answer behind it. Pinning a model is
-/// the switch that turns a role on, and the settings page says so on the row.
+/// Most auxiliary roles duplicate work the turn already did - naming a conversation,
+/// reading an image the model will see anyway - so leaving them unpinned is a
+/// deliberate saving and `None` is the right answer.
+///
+/// Compression is not that kind of role. It never runs on an ordinary turn: it runs
+/// when the window is already full, and its output is the only thing standing between
+/// a long conversation and its oldest turns being dropped with no record. An
+/// unconfigured install therefore behaved as if compaction did not exist - the window
+/// filled, history fell out of it, and nothing said so.
+#[must_use]
+pub fn required_unpinned(role: &str) -> bool {
+    matches!(role, "compression")
+}
+
+/// The configuration an auxiliary role resolves to.
+///
+/// `None` means the role is left on the primary model, and for most roles that is a
+/// no-op by design: paying a second request to re-derive what the primary already
+/// produced is a cost with no answer behind it. Pinning a model is the switch that turns
+/// those roles on, and the settings page says so on the row.
+///
+/// `compression` is exempt, via [`required_unpinned`]: it must resolve even when
+/// unpinned, because a role that only ever runs when the window is already full is not a
+/// duplicate of the turn - it is what keeps the transcript inside the model's window.
 ///
 /// # Errors
 ///
@@ -1017,7 +1037,7 @@ pub fn aux_pinned_config(
     role: &str,
 ) -> Result<Option<TurnConfig>, OnboardingError> {
     let stored_model = engine.setting(&crate::aux::setting_key(role))?;
-    if crate::aux::inherits(stored_model.as_deref()) {
+    if crate::aux::inherits(stored_model.as_deref()) && !required_unpinned(role) {
         return Ok(None);
     }
 
@@ -6333,6 +6353,31 @@ fn skills_are_counted_inside_the_tool_total() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compression_resolves_even_when_unpinned() {
+        // The defect this guards: an unpinned role used to answer `None`, and every
+        // caller reads `None` as "switched off". Compression is the one role whose
+        // absence is invisible - it only runs when the window is already full, so an
+        // unconfigured install silently never compacted and history fell out of the
+        // window with no summary in its place.
+        assert!(required_unpinned("compression"));
+
+        // Every other role keeps the old behaviour: pinning is the switch, because a
+        // second request that duplicates the turn is a cost with no answer behind it.
+        for role in [
+            "title_generation",
+            "vision",
+            "web_extract",
+            "approval",
+            "image",
+        ] {
+            assert!(
+                !required_unpinned(role),
+                "{role} must stay opt-in so it cannot add a call to every turn"
+            );
+        }
+    }
 
     fn db() -> Db {
         Db::open_in_memory().expect("in-memory database")
