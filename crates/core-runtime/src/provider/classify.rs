@@ -345,6 +345,20 @@ pub fn protocol(detail: impl Into<String>) -> LlmError {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_reported_overflow_wording_is_a_context_length() {
+        // The literal body from the report: a model served with a 64k window refusing a
+        // 66k prompt. Recognising it is what separates "summarise and continue" from an
+        // anonymous 400 with a Retry that can only fail again.
+        let body = r#"{"error":{"message":"Request (66376 tokens) exceeds the available context size (65536 tokens), try increasing it","type":"exceed_context_size_error","code":400}}"#;
+        assert!(is_context_length_body(body));
+        assert!(matches!(
+            classify_http(400, body, None),
+            LlmError::ContextLength { .. }
+        ));
+    }
+
     use super::*;
 
     #[test]

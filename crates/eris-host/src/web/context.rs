@@ -792,6 +792,26 @@ pub fn compress(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_message_with_prose_and_tools_costs_both() {
+        // The under-count that let a conversation overflow while the app still reported
+        // it at 42%: this took the larger of the two, so a message carrying both prose and
+        // tool output was charged for one of them.
+        //
+        // Four characters per token, so 400 chars of prose is 100 tokens and 800 chars of
+        // tool output is 200. The message costs 300, not 200.
+        let mut message = message("m1", Role::Assistant, &"p".repeat(400));
+        message.tools = vec![crate::web::chat::ToolRecord {
+            name: "shell".to_owned(),
+            arguments: String::new(),
+            output: "o".repeat(800),
+            is_error: false,
+            asked: None,
+        }];
+        assert_eq!(estimate_of(&message), 300);
+    }
+
     use super::*;
 
     fn message(id: &str, role: Role, body: &str) -> Message {
