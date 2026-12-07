@@ -686,6 +686,11 @@ struct StalledQueueDrainTests {
             currentConversation ?? Conversation(id: id, title: "New Chat")
         }
         func clearConversation() async throws -> Conversation { Conversation(title: "New Chat") }
+
+        /// Explicit compaction is inert here: this double only models the calls it needs.
+        func compressConversation(id: UUID) async throws -> ErisCompressResult {
+            ErisCompressResult(ok: false, reason: "unsupported", message: nil, covered: nil, summaryChars: nil)
+        }
         func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation { Conversation(title: "New Chat") }
         func listSessions(limit: Int, offset: Int, allDevices: Bool) async throws -> SessionListResponse {
             SessionListResponse(sessions: [], total: 0)
@@ -1011,6 +1016,11 @@ struct GhostRoundTests {
         func loadConversation() async -> Conversation { currentConversation ?? Conversation(title: "New Chat") }
         func loadConversation(id: UUID) async throws -> Conversation { currentConversation ?? Conversation(id: id, title: "New Chat") }
         func clearConversation() async throws -> Conversation { Conversation(title: "New Chat") }
+
+        /// Explicit compaction is inert here: this double only models the calls it needs.
+        func compressConversation(id: UUID) async throws -> ErisCompressResult {
+            ErisCompressResult(ok: false, reason: "unsupported", message: nil, covered: nil, summaryChars: nil)
+        }
         func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation { Conversation(title: "New Chat") }
         func listSessions(limit: Int, offset: Int, allDevices: Bool) async throws -> SessionListResponse {
             SessionListResponse(sessions: [], total: 0)
