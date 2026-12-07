@@ -12,6 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.4] - 2026-12-03
 
+### Build 315
+
+- **The measurement was decisive, just not as predicted: flattening the transcript made
+  the crash WORSE (16.21s, recursion back).** So the transcript was never the cost, and
+  the twenty builds of per-row work were aimed at the wrong thing entirely.
+- **What actually differs between the two screens: `ViewThatFits`.** Chat had **nine**;
+  Settings has **zero**. A `ViewThatFits` MEASURES every alternative on every layout
+  pass, and the report's repeating pair is SwiftUI re-entering exactly that:
+
+  ```
+  SwiftUICore 0x9cc94 <-> 0x778f4   (repeating)
+  SwiftUICore CoreViewSetGeometry
+  ```
+
+  Both live sites are width comparisons now, which select the same arrangement without
+  measuring anything. This is the first change in the whole series that removes the
+  mechanism the stack names rather than a cost near it.
+
 ### Build 314 - measurement build
 
 - **This build ships with the transcript REPLACED by a single line of text.** It is a
