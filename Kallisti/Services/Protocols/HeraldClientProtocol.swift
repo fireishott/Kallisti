@@ -71,6 +71,13 @@ protocol HeraldClientProtocol {
     func sendNoteMessageStreaming(text: String, attachments: [PendingAttachment], clientMessageID: UUID, conversationID: UUID, title: String, enrichmentModelName: String?, enrichmentProvider: String?) -> AsyncStream<StreamingUpdate>
     func loadConversation() async -> Conversation
     func clearConversation() async throws -> Conversation
+
+    /// Summarise a conversation now, on the operator's request.
+    ///
+    /// The automatic trigger is a share of the model's window, so on a large-window model
+    /// a conversation someone types may never reach it. A refusal comes back as a result
+    /// with a reason rather than an error, because "nothing to summarise" is an answer.
+    func compressConversation(id: UUID) async throws -> ErisCompressResult
     func injectVoiceTranscript(voiceSessionId: UUID) async throws -> Conversation
 
     // MARK: - Session Management
