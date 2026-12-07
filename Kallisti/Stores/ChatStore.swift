@@ -3657,6 +3657,26 @@ final class ChatStore {
     /// always has its question and its thinking bubble on screen. Called after
     /// every conversation merge; a no-op once the outbox item is terminal and
     /// the placeholder has settled.
+    /// Whether a loaded payload carries less than the screen already shows.
+    ///
+    /// Split out of the load path so the rule can be tested without a client: this is the
+    /// decision that was wrong for a brand-new chat, where the daemon reports no rows yet
+    /// and the operator's just-sent message was the only row on screen.
+    ///
+    /// Deliberately not conditioned on send state. It used to require `sendPhase != .idle`,
+    /// and the phase returns to idle as soon as a send settles - which is precisely the
+    /// window a new chat sits in, so the protection switched itself off when it was needed.
+    nonisolated static func serverIsBehind(serverRows: Int, screenRows: Int) -> Bool {
+        serverRows < screenRows
+    }
+
+    /// The title from a payload that is otherwise behind on rows, when it is worth taking.
+    nonisolated static func titleWorthTaking(from payload: Conversation) -> String? {
+        let title = payload.title
+        guard !title.isEmpty, title != "New Chat" else { return nil }
+        return title
+    }
+
     private func restoreInFlightRows() {
         guard var conv = conversation else { return }
         let conversationID = conv.id
@@ -3762,9 +3782,9 @@ final class ChatStore {
         // A server that reports fewer rows than are already on screen is behind,
         // whatever the send phase says. Refreshing only the title keeps the row and
         // leaves the next load - by then the daemon has caught up - to reconcile.
-        if serverCount < localCount {
-            if !refreshed.title.isEmpty && refreshed.title != "New Chat" {
-                conversation?.title = refreshed.title
+        if Self.serverIsBehind(serverRows: serverCount, screenRows: localCount) {
+            if let better = Self.titleWorthTaking(from: refreshed) {
+                conversation?.title = better
             }
             return
         }
