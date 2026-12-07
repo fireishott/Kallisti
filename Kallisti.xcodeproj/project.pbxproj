@@ -236,7 +236,6 @@
 		74CD0368E1821B15E4E63B96 /* WatchSpeechToText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30B14B6AA12F0CF3D2D1FEDF /* WatchSpeechToText.swift */; };
 		74DCCFDC5D6DE0DF22A140A6 /* AuxModelService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3FF4301D7B651A40F88218 /* AuxModelService.swift */; };
 		752204DF62DFA8A3D6A96036 /* LiveHeraldClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E5EF1B80CD8A20D9D4216DD /* LiveHeraldClient.swift */; };
-		752FC6330A58BABFE795B870 /* GlassCircleButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBAF94CBFA80C563A227E799 /* GlassCircleButton.swift */; };
 		75A071A08644291FD88F9428 /* WatchConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC09DFDE1AB1619DD561285A /* WatchConversationStore.swift */; };
 		75CF5FB2540037692659C9EA /* MockInboxService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09A880CF3B5C4C070C649E20 /* MockInboxService.swift */; };
 		76F02B1AF237FC7648E2288E /* ErisConversationTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 753A53B85440887A80275BB7 /* ErisConversationTypes.swift */; };
@@ -1045,7 +1044,6 @@
 		BA96B43F4D486D6A199F4AE5 /* ErisSensorTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErisSensorTypes.swift; sourceTree = "<group>"; };
 		BB6A5A0D2F21A1D97D86F5FF /* ErisHeraldClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErisHeraldClient.swift; sourceTree = "<group>"; };
 		BB9A04195A89B96392DB12D8 /* DaemonSetting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaemonSetting.swift; sourceTree = "<group>"; };
-		BBAF94CBFA80C563A227E799 /* GlassCircleButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassCircleButton.swift; sourceTree = "<group>"; };
 		BCCD237D6A76187CFE108EDB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BD31D67B87666ABF485C030C /* SlashCommandMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlashCommandMenu.swift; sourceTree = "<group>"; };
 		BE03D633540930C135BB8DAA /* NativeKallistiClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeKallistiClient.swift; sourceTree = "<group>"; };
@@ -1699,7 +1697,6 @@
 			isa = PBXGroup;
 			children = (
 				380B07A2355E552844AB47E5 /* DemoData.swift */,
-				BBAF94CBFA80C563A227E799 /* GlassCircleButton.swift */,
 				62BA5D85C8622F70CB2BBC68 /* SafariView.swift */,
 				8224409400AA77ADADBF5C65 /* StatusIndicator.swift */,
 			);
@@ -2922,7 +2919,6 @@
 				C8F99E368B070823CFFD8593 /* GatewayLogsScreen.swift in Sources */,
 				AD29822736C7F25538122A22 /* GatewayState.swift in Sources */,
 				E018451179A7A6178DAB4002 /* GatewayStatusScreen.swift in Sources */,
-				752FC6330A58BABFE795B870 /* GlassCircleButton.swift in Sources */,
 				97E8B3D1A18173BB351CF842 /* GlyphAtlas.swift in Sources */,
 				2E4B12DC3CE381E4F2DACF55 /* HandwritingRecognizing.swift in Sources */,
 				A03EA2788A3922CA559B9155 /* HangulInput.swift in Sources */,
