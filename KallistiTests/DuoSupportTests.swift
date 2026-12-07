@@ -307,3 +307,53 @@ struct DuoPoseHysteresisTests {
         #expect(pose == .none)
     }
 }
+
+// MARK: - Build 318: laptop mode must be able to engage at all
+
+/// "No difference with the toggle on or off" was literally true, and it took two
+/// structural mistakes to produce:
+///
+///   1. `DuoLaptopSplit` had no probe at all, so its pose stayed `.none` and the deck was
+///      permanently zero height.
+///   2. Even with a probe it wrapped the composer, which is 60-120pt tall - and the pose
+///      rule requires 200pt on both halves, so it could never qualify.
+///
+/// These cases pin the rule against a composer-sized pane, so the mistake cannot recur
+/// silently.
+@MainActor
+@Suite("Build 318 laptop engagement")
+struct DuoLaptopEngagementTests {
+
+    private func pane(height: CGFloat, foldY: CGFloat) -> DuoReservedGeometry {
+        DuoReservedGeometry(
+            division: CGRect(x: 0, y: foldY, width: 800, height: 8),
+            bounds: CGSize(width: 800, height: height)
+        )
+    }
+
+    @Test("A composer-sized pane can never be a laptop pose")
+    func composerPaneCannotEngage() {
+        // 90pt is a realistic composer height. This is exactly the configuration that
+        // shipped in 316 and did nothing.
+        #expect(!DuoLaptopMode.isLaptopPose(pane(height: 90, foldY: 45)))
+        #expect(!DuoLaptopMode.isLaptopPose(pane(height: 140, foldY: 70)))
+    }
+
+    @Test("A full-screen pane does engage")
+    func screenPaneEngages() {
+        // The transcript pane is what the split wraps now.
+        #expect(DuoLaptopMode.isLaptopPose(pane(height: 1000, foldY: 520)))
+    }
+
+    @Test("The deck has real height once engaged, and none before")
+    func deckHeightIsMeaningful() {
+        let engaged = pane(height: 1000, foldY: 520)
+        let division = DuoLaptopMode.isLaptopPose(engaged) ? engaged.division : nil
+        #expect(division != nil)
+        #expect((division?.minY ?? 0) >= 200, "the display half must be usable")
+        #expect(1000 - (division?.maxY ?? 1000) >= 200, "the deck must be usable")
+
+        let unfolded = DuoReservedGeometry(bounds: CGSize(width: 800, height: 1000))
+        #expect(!DuoLaptopMode.isLaptopPose(unfolded))
+    }
+}
