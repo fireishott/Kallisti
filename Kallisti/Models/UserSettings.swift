@@ -755,6 +755,7 @@ struct UserSettings: Codable, Hashable, Sendable {
         case longPressToQueue
         case autoCloseSidebarOnSelection
         case showReasoning
+        case laptopModeEnabled
         case useStreaming
         case reasoningEffort
         case chatDisplayMode
@@ -807,6 +808,9 @@ struct UserSettings: Codable, Hashable, Sendable {
         longPressToQueue = try container.decodeIfPresent(Bool.self, forKey: .longPressToQueue) ?? true
         autoCloseSidebarOnSelection = try container.decodeIfPresent(Bool.self, forKey: .autoCloseSidebarOnSelection) ?? true
         showReasoning = try container.decodeIfPresent(Bool.self, forKey: .showReasoning) ?? true
+        // Defaults OFF for existing installs too: laptop mode is not proven on
+        // hardware yet, and a silent opt-in would be the 283 mistake again.
+        laptopModeEnabled = try container.decodeIfPresent(Bool.self, forKey: .laptopModeEnabled) ?? false
         useStreaming = try container.decodeIfPresent(Bool.self, forKey: .useStreaming) ?? true
         reasoningEffort = try container.decodeIfPresent(ReasoningEffort.self, forKey: .reasoningEffort) ?? .medium
         chatDisplayMode = try container.decodeIfPresent(ChatDisplayMode.self, forKey: .chatDisplayMode) ?? .rich
