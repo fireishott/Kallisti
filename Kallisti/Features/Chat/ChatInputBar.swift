@@ -28,6 +28,13 @@ func createSpeechDictationService() -> (any SpeechDictationService)? {
 }
 
 struct ChatInputBar: View {
+    /// The attachment chip's side, in points.
+    ///
+    /// One number for the chip and for the progress bar inside it: the bar filled the
+    /// whole overlay when it was measured separately, which is how it ended up drawn wider
+    /// than the chip it belongs to.
+    private static let chipWidth: CGFloat = 64
+
     @Binding var text: String
     @Binding var pendingAttachments: [PendingAttachment]
     /// Per-file upload state, keyed by the attachment's id.
@@ -332,7 +339,7 @@ struct ChatInputBar: View {
                     .background(Design.Colors.surface)
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: Self.chipWidth, height: Self.chipWidth)
             .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.sm))
             .overlay(
                 RoundedRectangle(cornerRadius: Design.CornerRadius.sm)
@@ -343,10 +350,37 @@ struct ChatInputBar: View {
             // not. A count in the bubble could not say which picture was slow.
             .overlay {
                 switch uploadPhases[attachment.id] {
-                case .uploading:
+                case let .uploading(completed, total):
+                    // A determinate bar, not a spinner.
+                    //
+                    // The phase has carried byte counts since the transport learned to
+                    // report them, and this discarded them: a spinner says "something is
+                    // happening" and nothing about how long, so a 40 MB file and a stuck
+                    // request look identical. The percentage is the whole point of the
+                    // counts.
+                    let fraction = total > 0
+                        ? min(Double(completed) / Double(total), 1)
+                        : 0
                     ZStack {
-                        Color.black.opacity(0.45)
-                        ProgressView().tint(.white)
+                        Color.black.opacity(0.55)
+                        VStack(spacing: 6) {
+                            Text("\(Int(fraction * 100))%")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
+                            // The track is drawn even at zero, so the chip reads as
+                            // "starting" rather than as nothing happening.
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color.white.opacity(0.28))
+                                Capsule()
+                                    .fill(.white)
+                                    .frame(
+                                        width: max(Self.chipWidth * fraction, fraction > 0 ? 3 : 0)
+                                    )
+                            }
+                            .frame(width: Self.chipWidth, height: 4)
+                        }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.sm))
                 case .uploaded:
