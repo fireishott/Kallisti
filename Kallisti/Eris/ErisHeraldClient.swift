@@ -89,6 +89,16 @@ final class ErisHeraldClient: HeraldClientProtocol {
     /// Internal rather than private so the persistence can be tested: this map is
     /// the layer that decides whether a phone finds its own history, and an
     /// untested map is how it stayed in memory for three builds.
+    /// Record that a local chat id and a daemon conversation id are the same chat.
+    ///
+    /// Both directions, because the two are read independently: a load resolves local →
+    /// daemon, and the session list resolves daemon → local. Writing only one side is how
+    /// a freshly created chat ended up on screen under an id the map had never stored.
+    func bind(localID: UUID, to conversationID: String) {
+        localIDByConversationID[conversationID] = localID
+        conversationIDByLocalID[localID] = conversationID
+    }
+
     func boundConversationID(for localID: UUID) -> String? {
         conversationIDByLocalID[localID]
     }
@@ -833,10 +843,7 @@ final class ErisHeraldClient: HeraldClientProtocol {
         guard let client = await pairedClient() else { throw ErisHeraldError.notConnected }
         let created = try await client.createConversation()
         let localID = requestedID ?? localID(forConversation: created.id)
-        // Bind both directions now, so the very next load for this id resolves to the
-        // daemon's conversation instead of falling through to the stub.
-        localIDByConversationID[created.id] = localID
-        conversationIDByLocalID[localID] = created.id
+        bind(localID: localID, to: created.id)
         return SessionSummary(
             id: localID,
             title: created.title.isEmpty ? "New Chat" : created.title,
