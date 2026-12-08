@@ -1446,6 +1446,30 @@ fn truncate_bytes(bytes: &[u8], omitted: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_browser_tool_is_offered_and_reachable() {
+        // Registered in the offered set is not the same as reachable. The spec is what a
+        // model is told exists; the dispatch arm is what runs. A spec with no arm reads as
+        // a tool that silently does nothing.
+        let names: Vec<String> = super::specs(super::SandboxMode::Full)
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert!(
+            names.contains(&crate::reach::BROWSER.to_owned()),
+            "the browser tool must be offered"
+        );
+        // The refusal is the proof the arm exists: a missing arm cannot produce the
+        // tool's own words.
+        let refused = crate::reach::browser(&serde_json::json!({"action": "teleport"}));
+        let rendered = format!("{refused:?}");
+        assert!(
+            rendered.contains("is not a browser action"),
+            "the browser tool must reject an unknown action in its own words, got {rendered}"
+        );
+    }
+
     use std::fs;
     use std::path::{Path, PathBuf};
 
