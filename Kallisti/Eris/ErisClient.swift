@@ -582,7 +582,7 @@ actor ErisClient {
         fileName: String,
         mediaType: String,
         conversationID: String?,
-        progress: (@escaping @MainActor @Sendable (Int64, Int64) -> Void)? = nil
+        progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil
     ) async throws -> String {
         guard let progress else {
             return try await uploadAttachment(
