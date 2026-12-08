@@ -815,10 +815,28 @@ final class ErisHeraldClient: HeraldClientProtocol {
         }
     }
 
+    /// Create a conversation and bind it to the id the caller already installed.
+    ///
+    /// `requestedID` is not cosmetic. `createNewSession` mints a local UUID, installs an
+    /// empty conversation under it, and shows it to the operator before this call runs.
+    /// Deriving the id here instead - which `localID(forConversation:)` does for any
+    /// conversation the map has not seen - returned a DIFFERENT UUID, so the sidebar row
+    /// and the conversation on screen no longer shared an identity with the id map. The
+    /// background load that follows then asked for the installed id, found no binding,
+    /// and answered with an empty stub: the sent message and the running turn vanished
+    /// until the chat was left and re-opened.
     func createSession(title: String) async throws -> SessionSummary {
+        try await createSession(title: title, conversationID: nil)
+    }
+
+    func createSession(title: String, conversationID requestedID: UUID?) async throws -> SessionSummary {
         guard let client = await pairedClient() else { throw ErisHeraldError.notConnected }
         let created = try await client.createConversation()
-        let localID = localID(forConversation: created.id)
+        let localID = requestedID ?? localID(forConversation: created.id)
+        // Bind both directions now, so the very next load for this id resolves to the
+        // daemon's conversation instead of falling through to the stub.
+        localIDByConversationID[created.id] = localID
+        conversationIDByLocalID[localID] = created.id
         return SessionSummary(
             id: localID,
             title: created.title.isEmpty ? "New Chat" : created.title,
