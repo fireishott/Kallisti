@@ -5224,6 +5224,29 @@ pub type ToolExecute<'a> = dyn FnMut(
 /// A third attempt would buy the same truncation at the same byte.
 const MAX_TRUNCATED_TOOL_RETRIES: usize = 2;
 
+/// How many times one round is re-issued after the provider answers 5xx.
+///
+/// A `500 Compute error` is the provider saying "not now": the same request a moment later
+/// usually succeeds. It arrived as a terminal failure, so a single blip ended the whole
+/// turn and the operator had to notice and redo it by hand.
+///
+/// Two, not more. A provider that is genuinely down answers 5xx every time, and the round
+/// budget is the thing that pays for discovering it - retrying a handful of times covers a
+/// blip without spending a long-job allowance on a dead endpoint.
+const MAX_UPSTREAM_RETRIES: usize = 2;
+
+/// Whether a round failure is worth re-issuing unchanged.
+///
+/// Keyed on the stable kind the classifier assigned, not on the message text: a provider
+/// that words its 500 differently still classifies as `upstream`, and a rate limit is
+/// already retried by the transport layer rather than here.
+///
+/// Deliberately NOT `context_length` or `auth`. Those are answers, not blips - a longer
+/// prompt and a wrong key both fail identically on every attempt.
+fn upstream_failure_is_transient(failure: &TurnFailure) -> bool {
+    failure.0 == "upstream"
+}
+
 /// Consecutive rounds made only of calls this turn has already run before the
 /// loop takes the tools away.
 ///
@@ -5388,6 +5411,13 @@ pub fn drive_tool_loop(
     // round: the budget is a property of the failure, and a turn that spent both
     // on one round has already learned what replaying costs.
     let mut truncated_retries = 0usize;
+    // Re-issues of the CURRENT round after a provider 5xx.
+    //
+    // Outside the loop because the retry arm uses `continue 'turn`, which restarts the
+    // iteration: a counter declared inside would be reset by the very retry it is meant to
+    // count, and the guard would never fire. Reset explicitly when a round completes
+    // instead, so the budget belongs to one request rather than to the whole turn.
+    let mut upstream_retries = 0usize;
     let mut text = 'turn: loop {
         // The first boundary: nothing has been sent for this round yet, so a stop
         // here costs nothing and a steer joins the prompt before it is billed.
@@ -5534,9 +5564,25 @@ pub fn drive_tool_loop(
                         truncated_tool_nudge(truncated_retries),
                     ));
                 }
+                // A provider 5xx is worth one more attempt of the SAME round.
+                //
+                // Nothing has been emitted for this round yet - this arm runs before the
+                // completion is used - so replaying it cannot duplicate anything the
+                // operator has already seen. That is the condition that makes the retry
+                // honest, and it is why this lives here rather than around the turn.
+                Err(failure)
+                    if upstream_retries < MAX_UPSTREAM_RETRIES
+                        && upstream_failure_is_transient(&failure) =>
+                {
+                    upstream_retries += 1;
+                    continue 'turn;
+                }
                 Err(failure) => return Err(failure),
             }
         };
+
+        // This round completed, so the next one starts with its own retry allowance.
+        upstream_retries = 0;
 
         // A route that fails to lift calls into the structured array passes the
         // model's own markup through as content. Recover it: the calls the model
@@ -6352,6 +6398,27 @@ fn skills_are_counted_inside_the_tool_total() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_an_upstream_failure_is_worth_re_issuing() {
+        // The reported failure: `provider error: Compute error. [type=server_error]
+        // [code=500]`, which the classifier reduces to the stable kind `upstream`. It
+        // arrived terminal, so one blip ended the turn.
+        assert!(super::upstream_failure_is_transient(&(
+            "upstream".to_owned(),
+            "status 500: provider error: Compute error. [type=server_error] [code=500]".to_owned()
+        )));
+
+        // An answer, not a blip: the same prompt and the same key fail identically on
+        // every attempt, so retrying only spends the round budget.
+        for kind in ["context_length", "auth", "protocol", "rate_limit"] {
+            assert!(
+                !super::upstream_failure_is_transient(&(kind.to_owned(), String::new())),
+                "`{kind}` must not be retried by the round loop"
+            );
+        }
+    }
+
     use super::*;
 
     #[test]
