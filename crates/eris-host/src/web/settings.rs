@@ -1840,6 +1840,7 @@ const WEB_CONTROLS: &[(&str, &str)] = &[
         crate::tools::SETTING_GOAL_ROUNDS_CEILING,
         "goal_rounds_ceiling",
     ),
+    (crate::queue::SETTING_AUTO_ROUNDS, "auto_rounds"),
     (crate::subagents::SETTING_AGENTS_ENABLED, "agents_enabled"),
     (
         crate::tools::SETTING_TOOL_INDEX_ENABLED,

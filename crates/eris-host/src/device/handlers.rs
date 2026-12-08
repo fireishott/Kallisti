@@ -2729,6 +2729,16 @@ fn read_tool_rounds(engine: &SetupEngine) -> Result<String, DeviceError> {
     )
 }
 
+fn read_auto_rounds(engine: &SetupEngine) -> Result<String, DeviceError> {
+    Ok(crate::queue::auto_rounds(
+        row_of(engine, crate::queue::SETTING_AUTO_ROUNDS)?.as_deref(),
+        // The default shown for an unset row is the long-job cap, which is the number the
+        // label describes.
+        true,
+    )
+    .to_string())
+}
+
 fn read_goal_rounds_ceiling(engine: &SetupEngine) -> Result<String, DeviceError> {
     Ok(crate::tools::goal_rounds_ceiling(
         row_of(engine, crate::tools::SETTING_GOAL_ROUNDS_CEILING)?.as_deref(),
@@ -3112,6 +3122,19 @@ pub const SETTING_SPECS: &[SettingSpec] = &[
         row: crate::tools::SETTING_GOAL_ROUNDS_CEILING,
         writable: true,
         read: read_goal_rounds_ceiling,
+        normalize: None,
+    },
+    SettingSpec {
+        key: "auto_rounds",
+        label: "Long job continuations",
+        group: "models",
+        // How many turns a long job may carry itself through after one caps. Bounded by
+        // `queue::auto_rounds`' own reader, so the form and the daemon refuse the same
+        // numbers.
+        kind: SettingKind::Int(1, crate::queue::MAX_AUTO_ROUNDS_U32),
+        row: crate::queue::SETTING_AUTO_ROUNDS,
+        writable: true,
+        read: read_auto_rounds,
         normalize: None,
     },
     SettingSpec {
