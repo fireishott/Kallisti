@@ -566,6 +566,64 @@ actor ErisClient {
     /// The body is the file itself, not a multipart form: the daemon's route says
     /// so, and a phone has the bytes in hand. The two headers are the file's name
     /// and the conversation it belongs to.
+    /// Upload one file, reporting bytes as they leave.
+    ///
+    /// `URLSession.data(for:)` is a single opaque await: it produces no byte counts, so a
+    /// 40 MB photo and a 4 KB note look identical right up until they finish, and a file
+    /// that takes a minute reads as the app being unresponsive. This variant drives the
+    /// same request through a session whose delegate is told each chunk, which is the only
+    /// place that information exists.
+    ///
+    /// `progress` is called on the main actor with (sent, total). The total is `data.count`
+    /// rather than a server-advertised size: the body is what this client is sending, so
+    /// that is the number that can be trusted to be right.
+    func uploadAttachment(
+        data: Data,
+        fileName: String,
+        mediaType: String,
+        conversationID: String?,
+        progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil
+    ) async throws -> String {
+        guard let progress else {
+            return try await uploadAttachment(
+                data: data,
+                fileName: fileName,
+                mediaType: mediaType,
+                conversationID: conversationID
+            )
+        }
+        var request = try await authorizedRequest(
+            route: .uploadAttachment,
+            form: nil,
+            accept: "application/json"
+        )
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue(mediaType, forHTTPHeaderField: "Content-Type")
+        request.setValue(fileName, forHTTPHeaderField: "x-kallisti-filename")
+        if let conversationID, !conversationID.isEmpty {
+            request.setValue(conversationID, forHTTPHeaderField: "x-kallisti-conversation")
+        }
+        let total = Int64(data.count)
+        let reporter = UploadProgressReporter(total: total, progress: progress)
+        let uploadSession = URLSession(
+            configuration: session.configuration,
+            delegate: reporter,
+            delegateQueue: nil
+        )
+        defer { uploadSession.finishTasksAndInvalidate() }
+        let (body, response) = try await perform(request, on: uploadSession)
+        let status = Self.status(of: response)
+        guard (200..<300).contains(status) else {
+            throw Self.serverError(status: status, data: body)
+        }
+        struct Uploaded: Decodable {
+            struct Inner: Decodable { let id: String }
+            let attachment: Inner
+        }
+        return try decode(Uploaded.self, from: body).attachment.id
+    }
+
     func uploadAttachment(
         data: Data,
         fileName: String,
@@ -1155,6 +1213,14 @@ actor ErisClient {
     }
 
     private func perform(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await perform(request, on: session)
+    }
+
+    /// The same request on a chosen session, which is how an upload gets a delegate.
+    private func perform(
+        _ request: URLRequest,
+        on session: URLSession
+    ) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: request)
         } catch {
@@ -1237,5 +1303,45 @@ actor ErisClient {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+}
+
+/// Reports upload bytes as `URLSession` writes them.
+///
+/// `URLSession` tells a task delegate how much of the BODY it has sent through
+/// `didSendBodyData`, which is the only place a client can learn this: the async
+/// `data(for:)` surface returns nothing until it is finished. The delegate is therefore the
+/// mechanism, not an optimisation - without it a large upload has no progress to show.
+///
+/// Kept deliberately dumb: it forwards and does not accumulate. The caller owns the state
+/// and decides how often to redraw, because a SwiftUI body re-rendering per chunk would
+/// cost more than the progress is worth.
+final class UploadProgressReporter: NSObject, URLSessionTaskDelegate {
+    private let total: Int64
+    private let progress: @MainActor @Sendable (Int64, Int64) -> Void
+
+    init(total: Int64, progress: @MainActor @Sendable (Int64, Int64) -> Void) {
+        self.total = total
+        self.progress = progress
+    }
+
+    /// Sent bytes for one task.
+    ///
+    /// `totalBytesSent` is cumulative for that task, so this reports it directly rather
+    /// than adding anything up.
+    nonisolated func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        // The expected size the session knows can be -1 when the body was set without a
+        // length; the length this client actually attached is authoritative.
+        let expected = totalBytesExpectedToSend > 0 ? totalBytesExpectedToSend : total
+        let progress = self.progress
+        Task { @MainActor in
+            progress(totalBytesSent, expected)
+        }
     }
 }
