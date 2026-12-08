@@ -99,9 +99,12 @@ struct UploadFailureTests {
     @Test("A failure puts the reason on the chip and a retry can clear it")
     func failureIsVisibleAndRetryable() async {
         let attachment = PendingAttachment(
+            kind: .image,
             fileName: "photo.jpg",
             mimeType: "image/jpeg",
-            data: Data(repeating: 0, count: 32)
+            data: Data(repeating: 0, count: 32),
+            localStoragePath: nil,
+            thumbnailData: nil
         )
         // The phase is what the chip draws, so this is the contract that matters: failed
         // is a state the view can render, not a nil that clears it.
