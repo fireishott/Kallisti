@@ -686,23 +686,34 @@ final class ErisHeraldClient: HeraldClientProtocol {
         _ attachment: PendingAttachment,
         conversationID: UUID?,
         progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil
-    ) async -> String? {
-        if let done = uploadedAttachmentIDs[attachment.id] { return done }
-        guard let client = await pairedClient() else { return nil }
+    ) async -> UploadOutcome {
+        if let done = uploadedAttachmentIDs[attachment.id] { return .uploaded(done) }
+        guard let client = await pairedClient() else {
+            // A client with no connection is not a client without the capability: the
+            // upload was never attempted, and reporting it as a failure would put a red
+            // chip on a file that the send path may still carry.
+            return .unsupported
+        }
         var bound = conversationID.flatMap { conversationIDByLocalID[$0] }
         if bound == nil, let local = currentConversation?.id {
             _ = await ensureConversation(id: local)
             bound = conversationIDByLocalID[local]
         }
-        guard let id = try? await client.uploadAttachment(
-            data: attachment.data,
-            fileName: attachment.fileName,
-            mediaType: attachment.mimeType,
-            conversationID: bound,
-            progress: progress
-        ) else { return nil }
-        uploadedAttachmentIDs[attachment.id] = id
-        return id
+        // The error is carried, not discarded. `try?` here is what made a failed upload
+        // indistinguishable from one this client cannot do, so the chip had nothing to say.
+        do {
+            let id = try await client.uploadAttachment(
+                data: attachment.data,
+                fileName: attachment.fileName,
+                mediaType: attachment.mimeType,
+                conversationID: bound,
+                progress: progress
+            )
+            uploadedAttachmentIDs[attachment.id] = id
+            return .uploaded(id)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
     }
 
     func loadOlder(conversationID: UUID, before: String) async -> (messages: [Message], hasMore: Bool) {

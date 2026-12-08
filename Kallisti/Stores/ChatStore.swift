@@ -3513,7 +3513,7 @@ final class ChatStore {
         // Coalesced by whole percent. `URLSession` reports far more often than a person can
         // see, and a phase write per chunk would invalidate the composer's body that many
         // times - the progress bar would cost more than the upload.
-        let id = await heraldClient.preuploadAttachment(
+        let outcome = await heraldClient.preuploadAttachment(
             attachment,
             conversationID: conversationID,
             progress: { [weak self] sent, expected in
@@ -3534,8 +3534,28 @@ final class ChatStore {
                 )
             }
         )
-        // A client that cannot pre-upload leaves the send path to do it.
-        uploadPhases[attachment.id] = id == nil ? nil : .uploaded
+        switch outcome {
+        case .uploaded:
+            uploadPhases[attachment.id] = .uploaded
+        case .unsupported:
+            // Not an error. The send path carries the file, and a red chip here would be a
+            // lie about work nothing attempted.
+            uploadPhases[attachment.id] = nil
+        case let .failed(reason):
+            // Carried, not swallowed. This was `id == nil ? nil : .uploaded`, so a failed
+            // upload cleared the chip entirely: the file stayed in the composer with no
+            // indication that it had not landed, and the operator found out when the
+            // message sent without it.
+            uploadPhases[attachment.id] = .failed(reason)
+            appendLog(level: .warn, "Attachment upload failed: \(reason)")
+        }
+    }
+
+    /// Try a failed attachment again.
+    func retryUpload(_ attachment: PendingAttachment, conversationID: UUID?) async {
+        guard case .failed = uploadPhases[attachment.id] else { return }
+        uploadPhases[attachment.id] = nil
+        await uploadPicked(attachment, conversationID: conversationID)
     }
 
     private(set) var canLoadOlder = true
