@@ -39,6 +39,8 @@ struct ChatInputBar: View {
     @Binding var pendingAttachments: [PendingAttachment]
     /// Per-file upload state, keyed by the attachment's id.
     var uploadPhases: [UUID: ChatStore.UploadPhase] = [:]
+    /// Re-run one attachment's upload, offered on the chip when it failed.
+    var onRetryUpload: ((PendingAttachment) -> Void)?
     /// Called whenever the pending set changes, so an upload can start on pick.
     var onAttachmentsChanged: ([PendingAttachment]) -> Void = { _ in }
     let isStreaming: Bool
@@ -391,13 +393,30 @@ struct ChatInputBar: View {
                             .foregroundStyle(.white, .green)
                             .padding(3)
                     }
-                case .failed:
-                    ZStack {
-                        Color.black.opacity(0.55)
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(.yellow)
+                case let .failed(reason):
+                    // A tap target, not a decoration.
+                    //
+                    // The triangle alone said the file had not landed and offered nothing:
+                    // the file was still in the composer, so the only honest thing to do
+                    // with it is try again. The reason is carried in the label rather than
+                    // drawn on a 64pt chip, where it would be unreadable.
+                    Button {
+                        onRetryUpload?(attachment)
+                    } label: {
+                        ZStack {
+                            Color.black.opacity(0.55)
+                            VStack(spacing: 3) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(.yellow)
+                                Text("Retry")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Upload failed: \(reason). Tap to retry.")
                     .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.sm))
                 case nil:
                     EmptyView()
