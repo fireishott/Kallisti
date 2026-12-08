@@ -623,6 +623,14 @@ mod tests {
                 serde_json::json!({"action": "click", "tab": "t1"}),
                 "needs a `ref`",
             ),
+            (
+                serde_json::json!({"action": "type", "tab": "t1", "ref": "e1"}),
+                "needs the `text`",
+            ),
+            (
+                serde_json::json!({"action": "type", "tab": "t1", "text": "x"}),
+                "needs a `ref`",
+            ),
             (serde_json::json!({"action": "open"}), "needs a `url`"),
         ] {
             let result = super::browser(&arguments);
@@ -913,8 +921,10 @@ pub fn browser_spec() -> ToolSpec {
         description: "Drive a real browser across several steps, for pages that only reveal \
                       what they need after being used: log in, search an internal site, fill \
                       a form, paginate a table. Actions are `open`, `snapshot`, `click`, \
-                      `navigate` and `close`. `open` returns a tab id and an accessible \
-                      snapshot; give element refs from that snapshot to `click`. Prefer \
+                      `type`, `navigate` and `close`. `open` returns a tab id and an \
+                      accessible snapshot; give element refs from that snapshot to `click` \
+                      and `type`. Click a field before typing into it. If a form's submit \
+                      button does not navigate, `navigate` to the URL it would build. Prefer \
                       `browse` for a single read - it is faster and leaves nothing open."
             .to_owned(),
         parameters: serde_json::json!({
@@ -922,7 +932,7 @@ pub fn browser_spec() -> ToolSpec {
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["open", "snapshot", "click", "navigate", "close"],
+                    "enum": ["open", "snapshot", "click", "type", "navigate", "close"],
                     "description": "What to do. `open` starts a session and returns a tab id."
                 },
                 "url": {
@@ -939,7 +949,11 @@ pub fn browser_spec() -> ToolSpec {
                 },
                 "selector": {
                     "type": "string",
-                    "description": "For `click`: a CSS selector, when no ref is to hand."
+                    "description": "For `click` and `type`: a CSS selector, when no ref is to hand."
+                },
+                "text": {
+                    "type": "string",
+                    "description": "For `type`: the text to enter. Click the field first, or pass its ref."
                 },
                 "wait_ms": {
                     "type": "integer",
@@ -972,6 +986,7 @@ pub fn browser(arguments: &serde_json::Value) -> ToolResult {
         "open" => browser_open(arguments, wait),
         "snapshot" => browser_snapshot(arguments, wait),
         "click" => browser_click(arguments, wait),
+        "type" => browser_type(arguments, wait),
         "navigate" => browser_navigate(arguments, wait),
         "close" => browser_close(arguments),
         "" => ToolResult::error("browser needs an `action`"),
@@ -1067,6 +1082,21 @@ fn browser_open(arguments: &serde_json::Value, wait: u64) -> ToolResult {
         Ok(url) => url,
         Err(refusal) => return ToolResult::refused(&refusal),
     };
+    // The engine keeps a tab until its pool recycles it and there is no per-tab close, so
+    // an agent that opens one per step leaks a whole browser's worth. Refuse at the cap
+    // rather than discover it as an out-of-pids failure later: `MAX_TABS` is only
+    // meaningful if something enforces it.
+    // A count that cannot be read must not block the open: the engine may not expose it,
+    // and refusing every browse because a listing failed is worse than leaving the cap
+    // unenforced for that one call.
+    if let Ok(open) = open_tab_count()
+        && open >= MAX_TABS
+    {
+        return ToolResult::error(format!(
+            "already {open} browser tabs open, which is the limit; reuse one with \
+             `snapshot`/`click` rather than opening another"
+        ));
+    }
     let opened = camofox_call(
         "POST",
         "/tabs/open",
@@ -1097,6 +1127,18 @@ fn browser_open(arguments: &serde_json::Value, wait: u64) -> ToolResult {
             "snapshot_error": error,
         })),
     }
+}
+
+/// How many tabs this deployment currently has open.
+///
+/// Read from the engine rather than counted here: a count in this process would miss tabs
+/// left by an earlier one, and the whole point of the cap is the tabs that outlive a turn.
+fn open_tab_count() -> Result<usize, String> {
+    let listed = camofox_call("GET", &format!("/tabs?userId={}", encode(USER)), None)?;
+    Ok(listed
+        .get("tabs")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len))
 }
 
 /// What the page looks like now.
@@ -1156,6 +1198,75 @@ fn browser_click(arguments: &serde_json::Value, wait: u64) -> ToolResult {
         Err(error) => ToolResult::ok(serde_json::json!({
             "tab": tab,
             "clicked": {field: value},
+            "snapshot_error": error,
+        })),
+    }
+}
+
+/// Enter text into a field, by ref from a snapshot or by CSS selector.
+///
+/// The engine does not publish a `type` route, but it answers one and the value lands: the
+/// field shows the text and its suggestions update. That is the difference between a
+/// browser that can read a page and one that can use it - a form, a search box and a login
+/// all start here.
+///
+/// Click the field first, then type. Typing without focus left the field populated but the
+/// form's own submit handler ignored it on a single-page site, and Enter is not reachable
+/// (a newline clears the field rather than submitting). Where a submit button does not
+/// fire, `navigate` to the URL the form would have built is the reliable path.
+fn browser_type(arguments: &serde_json::Value, wait: u64) -> ToolResult {
+    let tab = match tab_of(arguments) {
+        Ok(tab) => tab,
+        Err(refusal) => return ToolResult::error(refusal),
+    };
+    let text = arguments
+        .get("text")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if text.is_empty() {
+        return ToolResult::error("type needs the `text` to enter");
+    }
+    let reference = arguments
+        .get("ref")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let selector = arguments
+        .get("selector")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let Some((field, value)) = reference
+        .map(|r| ("ref", r))
+        .or_else(|| selector.map(|s| ("selector", s)))
+    else {
+        return ToolResult::error("type needs a `ref` from the snapshot, or a `selector`");
+    };
+    let mut payload = serde_json::json!({"userId": USER, "text": text});
+    payload[field] = serde_json::Value::String(value.to_owned());
+    let typed = camofox_call(
+        "POST",
+        &format!("/tabs/{}/type", encode(&tab)),
+        Some(payload),
+    );
+    if let Err(error) = typed {
+        return ToolResult::error(error);
+    }
+    settle(wait);
+    // Return the page afterwards: a field that accepted text may have opened suggestions,
+    // enabled a button or revealed the next step, and the caller needs to see which.
+    match snapshot_of(&tab) {
+        Ok(snapshot) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "typed": text,
+            "into": {field: value},
+            "snapshot": snapshot,
+        })),
+        Err(error) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "typed": text,
+            "into": {field: value},
             "snapshot_error": error,
         })),
     }
