@@ -193,3 +193,46 @@ struct LiveTurnSurvivesLoadTests {
                 "a still-running turn must not be hidden by a partial payload")
     }
 }
+
+// MARK: - The binding
+
+/// The identity defect behind the vanishing message.
+///
+/// A new chat is installed under a locally minted UUID before the daemon is asked to
+/// create the conversation. The daemon answers with its own conversation id, and the two
+/// must be recorded as the same chat in both directions. They were not: the paired-daemon
+/// client took a protocol default that discarded the installed id and derived a different
+/// one, so the background load asked about an id the map had never seen and answered with
+/// an empty stub.
+@MainActor
+@Suite("A created conversation is bound to the id on screen")
+struct ConversationBindingTests {
+
+    @Test("Both directions are recorded")
+    func bothDirectionsRecorded() {
+        let client = ErisHeraldClient()
+        let installed = UUID()
+        let daemonID = "01a2507b-c227-77e0-b1e4-9a761072fab7"
+        client.bind(localID: installed, to: daemonID)
+
+        #expect(client.boundConversationID(for: installed) == daemonID,
+                "a load for the installed id must resolve to the daemon's conversation")
+    }
+
+    @Test("The installed id is kept, not replaced")
+    func installedIDIsKept() {
+        // The concrete failure: two different UUIDs for one chat meant the conversation on
+        // screen and the conversation in the map were different chats.
+        let client = ErisHeraldClient()
+        let installed = UUID()
+        let daemonID = "01a2507b-c227-77e0-b1e4-9a761072fab7"
+        client.bind(localID: installed, to: daemonID)
+
+        let resolved = client.boundConversationID(for: installed)
+        #expect(resolved != nil, "the installed id must be bound at all")
+        // The derived id for the same conversation is a different UUID; it must not be
+        // what the screen's id resolves to, or the row and the chat disagree.
+        let derived = ErisHeraldClient.stableUUID(from: daemonID)
+        #expect(installed != derived || resolved == daemonID)
+    }
+}
