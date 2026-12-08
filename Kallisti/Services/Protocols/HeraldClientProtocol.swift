@@ -338,7 +338,7 @@ extension HeraldClientProtocol {
         progress: (@MainActor @Sendable (Int64, Int64) -> Void)?
     ) async -> String? {
         _ = progress
-        nil
+        return nil
     }
 }
 
