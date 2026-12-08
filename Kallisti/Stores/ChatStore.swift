@@ -3100,12 +3100,27 @@ final class ChatStore {
                     ]
                 }
 
+                // Build 326: one banner per CONVERSATION, not one per message.
+                //
+                // The identifier used to carry the message id, so every turn was a
+                // distinct notification and a chain of turns stacked up - each one still
+                // on the lock screen saying "Done" about work that finished long ago. An
+                // identifier is the thing Notification Center keys on, so making it stable
+                // per conversation turns each new result into a REPLACEMENT for that
+                // chat's previous banner, which is what a superseding notification is.
+                //
+                // The message id moves into the payload, where it identifies what the
+                // banner is about without deciding whether it is a new banner.
+                let conversationKey = self.conversation?.id.uuidString ?? "none"
                 let request = UNNotificationRequest(
-                    identifier: "herald-response-\(finalMessage.id.uuidString)",
+                    identifier: "herald-response-\(conversationKey)",
                     content: content,
                     trigger: nil
                 )
                 try? await UNUserNotificationCenter.current().add(request)
+                // A conversation may have older per-message banners from before this
+                // build. Replacing by identifier cannot reach those, so clear them once.
+                Self.removeLegacyResponseBanners()
                 // Mark BEFORE the await-driven continuation so a
                 // re-entrant `.finished` for the same id cannot
                 // slip through the guard between the add() call
@@ -6644,6 +6659,29 @@ final class ChatStore {
                 messageID: remote.messageID ?? match.messageID,
                 remoteIndex: remote.remoteIndex ?? match.remoteIndex
             )
+        }
+    }
+
+    /// Clear response banners left by builds that keyed them per message.
+    ///
+    /// Those identifiers were one per turn, so nothing can replace them. This removes only
+    /// the `herald-response-<uuid>` shape, leaving the per-conversation banner this build
+    /// posts and every other category alone.
+    private static func removeLegacyResponseBanners() {
+        let center = UNUserNotificationCenter.current()
+        Task {
+            let delivered = await center.deliveredNotifications()
+            let legacy = delivered.compactMap { notification -> String? in
+                let identifier = notification.request.identifier
+                guard identifier.hasPrefix("herald-response-") else { return nil }
+                // The current shape is herald-response-<conversation uuid>, which is 36
+                // characters of UUID. Anything longer carries a message id as well.
+                let suffix = identifier.dropFirst("herald-response-".count)
+                return suffix.count > 36 ? identifier : nil
+            }
+            if !legacy.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: legacy)
+            }
         }
     }
 
