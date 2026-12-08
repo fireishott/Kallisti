@@ -183,7 +183,19 @@ final class LiveActivityService {
         startedAt = nil
         lockScreenPhase = .done
         stopHeartbeat()
-        guard currentActivity != nil else { return }
+        // Build 326: end every activity, tracked or not.
+        //
+        // This used to return early when `currentActivity` was nil, on the assumption that
+        // nothing was showing. That assumption is false in exactly the cases that matter:
+        // a relaunch, a background suspension mid-turn, or a crash between start and end
+        // all leave an activity on the lock screen while this object holds no reference to
+        // it. The early return then left every one of them running, and the next turn
+        // started a fresh one beside it - so a session that chained turns accumulated a
+        // stack of "Done" and "Thinking..." banners, each one stale.
+        //
+        // The enumeration below is the authority, not this object's field. Ending an
+        // activity that is already ended is a no-op, so there is nothing to lose by
+        // clearing all of them.
         currentActivity = nil
 
         let finalContent = ActivityContent(
@@ -389,16 +401,27 @@ final class LiveActivityService {
     }
 
     private func adoptExistingActivityIfNeeded() {
-        guard currentActivity == nil else { return }
+        // Build 326: sweep the strays even when this object already tracks one.
+        //
+        // This used to return immediately when `currentActivity` was set, so the
+        // deduplication below only ever ran on a fresh launch. A chained session keeps
+        // `currentActivity` non-nil across turns, which is precisely when stale siblings
+        // pile up: each turn that began while a previous activity was still live left
+        // another banner behind, and none of them were ever reaped because this function
+        // never got past its first line.
         let activeActivities = Activity<KallistiActivityAttributes>.activities
             .filter { $0.activityState == .active }
-        guard let activity = activeActivities.first else { return }
-        currentActivity = activity
-        startedAt = activity.content.state.startDate
-        // Build 96: re-observe the adopted activity push token so the
-        // connector can remote-end it. Without this, a stuck activity
-        // adopted on foreground never re-registers and stays stuck.
-        observePushTokens()
+        if currentActivity == nil {
+            guard let adopted = activeActivities.first else { return }
+            currentActivity = adopted
+            startedAt = adopted.content.state.startDate
+            // Build 96: re-observe the adopted activity push token so the
+            // connector can remote-end it. Without this, a stuck activity
+            // adopted on foreground never re-registers and stays stuck.
+            observePushTokens()
+        }
+        let activity = currentActivity ?? activeActivities.first
+        guard let activity else { return }
         // Build 97: kill every OTHER active activity.  Each startThinking()
         // created a new Activity when currentActivity was nil, so a session
         // that chained turns (or crashed between end and start) left
