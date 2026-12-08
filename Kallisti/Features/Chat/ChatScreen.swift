@@ -1670,6 +1670,14 @@ struct ChatScreen: View {
                     text: messageTextBinding,
                     pendingAttachments: $pendingAttachments,
                     uploadPhases: chatStore.uploadPhases,
+                    onRetryUpload: { attachment in
+                        Task {
+                            await chatStore.retryUpload(
+                                attachment,
+                                conversationID: chatStore.conversation?.id
+                            )
+                        }
+                    },
                     // A picked file starts uploading immediately: the chip can only
                     // show a spinner while something is actually in flight.
                     onAttachmentsChanged: { picked in
