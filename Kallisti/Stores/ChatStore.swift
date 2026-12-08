@@ -3501,8 +3501,39 @@ final class ChatStore {
     /// added, which is when the operator is watching.
     func uploadPicked(_ attachment: PendingAttachment, conversationID: UUID?) async {
         guard uploadPhases[attachment.id] == nil else { return }
-        uploadPhases[attachment.id] = .uploading(completed: 0, total: 1)
-        let id = await heraldClient.preuploadAttachment(attachment, conversationID: conversationID)
+        let total = max(attachment.data.count, 1)
+        uploadPhases[attachment.id] = .uploading(completed: 0, total: total)
+        // Report bytes as they leave.
+        //
+        // This used to be `uploading(completed: 0, total: 1)` and then straight to
+        // `.uploaded`: the chip had a spinner and a check with nothing in between, so a
+        // large file showed no progress at all and the app looked wedged for the whole
+        // upload. The totals are bytes now, and each chunk rewrites the phase.
+        //
+        // Coalesced by whole percent. `URLSession` reports far more often than a person can
+        // see, and a phase write per chunk would invalidate the composer's body that many
+        // times - the progress bar would cost more than the upload.
+        let id = await heraldClient.preuploadAttachment(
+            attachment,
+            conversationID: conversationID,
+            progress: { [weak self] sent, expected in
+                guard let self else { return }
+                let total = expected > 0 ? expected : Int64(total)
+                let completed = Int(min(sent, total))
+                let whole = Int(Int64(completed) * 100 / max(total, 1))
+                // Read the current value rather than tracking a shadow copy: another
+                // attachment's progress must not disturb this one.
+                guard let phase = self.uploadPhases[attachment.id],
+                      case let .uploading(previous, _) = phase
+                else { return }
+                let previousPercent = previous * 100 / max(Int(total), 1)
+                guard whole != previousPercent || completed >= Int(total) else { return }
+                self.uploadPhases[attachment.id] = .uploading(
+                    completed: completed,
+                    total: Int(total)
+                )
+            }
+        )
         // A client that cannot pre-upload leaves the send path to do it.
         uploadPhases[attachment.id] = id == nil ? nil : .uploaded
     }
