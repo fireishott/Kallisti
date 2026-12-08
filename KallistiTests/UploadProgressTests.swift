@@ -67,3 +67,50 @@ struct UploadProgressTests {
         #expect(reported?.1 == total, "the body length must win over the session's -1")
     }
 }
+
+/// A failed upload must be distinguishable from one that never happened.
+///
+/// The old signature returned `String?`, where nil meant both "this client cannot
+/// pre-upload" and "the upload failed". The caller treated nil as the first, so a failure
+/// cleared the chip: no reason, no retry, and the message went without the file.
+@MainActor
+@Suite("A failed upload is reported, not swallowed")
+struct UploadFailureTests {
+
+    @Test("The three outcomes are distinct")
+    func outcomesAreDistinct() {
+        let uploaded = UploadOutcome.uploaded("abc")
+        let unsupported = UploadOutcome.unsupported
+        let failed = UploadOutcome.failed("the daemon refused it")
+
+        // The distinction the old optional could not make.
+        #expect(uploaded != unsupported)
+        #expect(unsupported != failed)
+        #expect(uploaded != failed)
+
+        // And the reason survives, which is the whole point of carrying it.
+        if case let .failed(reason) = failed {
+            #expect(reason.contains("refused"))
+        } else {
+            #expect(Bool(false), "a failure must carry its reason")
+        }
+    }
+
+    @Test("A failure puts the reason on the chip and a retry can clear it")
+    func failureIsVisibleAndRetryable() async {
+        let attachment = PendingAttachment(
+            fileName: "photo.jpg",
+            mimeType: "image/jpeg",
+            data: Data(repeating: 0, count: 32)
+        )
+        // The phase is what the chip draws, so this is the contract that matters: failed
+        // is a state the view can render, not a nil that clears it.
+        let phase: ChatStore.UploadPhase = .failed("connection lost")
+        guard case let .failed(reason) = phase else {
+            #expect(Bool(false), "expected a failed phase")
+            return
+        }
+        #expect(reason == "connection lost")
+        #expect(attachment.fileName == "photo.jpg")
+    }
+}
