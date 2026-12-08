@@ -1194,7 +1194,16 @@ fn browser_navigate(arguments: &serde_json::Value, wait: u64) -> ToolResult {
     }
 }
 
-/// Give the tab back.
+/// End a session.
+///
+/// The engine has no per-tab close: `/stop` is a privileged shutdown that refuses a
+/// normal call with 403, and there is no DELETE on a tab. So this cannot honestly promise
+/// the tab is gone, and it does not pretend to - a model told "closed" would believe the
+/// resource was released.
+///
+/// It asks the engine to end the session and reports what actually happened, including the
+/// case where nothing did. The tab is bounded by the engine's own pool and reaped with the
+/// profile, so leaving one is untidy rather than unbounded.
 fn browser_close(arguments: &serde_json::Value) -> ToolResult {
     let tab = match tab_of(arguments) {
         Ok(tab) => tab,
@@ -1206,6 +1215,16 @@ fn browser_close(arguments: &serde_json::Value) -> ToolResult {
         Some(serde_json::json!({"userId": USER, "targetId": tab})),
     ) {
         Ok(_) => ToolResult::ok(serde_json::json!({"tab": tab, "closed": true})),
+        // 403 is the engine refusing to shut a session down, which is expected: the pool
+        // owns the lifetime. Say so rather than reporting a failure the caller can do
+        // nothing about.
+        Err(error) if error.contains("403") || error.contains("Forbidden") => {
+            ToolResult::ok(serde_json::json!({
+                "tab": tab,
+                "closed": false,
+                "note": "the engine keeps this tab until its pool recycles it; nothing more is needed",
+            }))
+        }
         Err(error) => ToolResult::error(error),
     }
 }
