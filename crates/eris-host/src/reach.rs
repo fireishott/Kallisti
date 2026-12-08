@@ -604,6 +604,69 @@ fn error_text(value: &serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn browser_refuses_what_it_cannot_do() {
+        // A model reads a no-op as success, so every unusable call has to refuse and say
+        // why rather than returning an empty result.
+        for (arguments, expected) in [
+            (serde_json::json!({}), "needs an `action`"),
+            (
+                serde_json::json!({"action": "teleport"}),
+                "is not a browser action",
+            ),
+            (
+                serde_json::json!({"action": "snapshot"}),
+                "needs the `tab` id",
+            ),
+            (
+                serde_json::json!({"action": "click", "tab": "t1"}),
+                "needs a `ref`",
+            ),
+            (serde_json::json!({"action": "open"}), "needs a `url`"),
+        ] {
+            let result = super::browser(&arguments);
+            let rendered = format!("{result:?}");
+            assert!(
+                rendered.contains(expected),
+                "`{arguments}` should have refused with `{expected}`, got {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn browser_will_not_open_a_private_address() {
+        // The same guard `browse` uses. A browser use tool must not become a way to reach
+        // the daemon's own listeners, which a one-shot reader could not reach either.
+        for url in [
+            "http://127.0.0.1:7340/",
+            "http://localhost/admin",
+            "http://192.168.1.10/",
+            "http://10.0.0.1/",
+            "file:///etc/passwd",
+        ] {
+            let result = super::browser(&serde_json::json!({"action": "open", "url": url}));
+            let rendered = format!("{result:?}");
+            assert!(
+                rendered.contains("refused") || rendered.contains("not an http"),
+                "`{url}` must be refused, got {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn browser_navigate_is_guarded_like_open() {
+        // Navigate is the second way into a page; guarding only `open` would leave the
+        // door open one call later.
+        let result = super::browser(&serde_json::json!({
+            "action": "navigate",
+            "tab": "t1",
+            "url": "http://127.0.0.1:9377/health"
+        }));
+        let rendered = format!("{result:?}");
+        assert!(rendered.contains("refused"), "got {rendered}");
+    }
+
     use super::*;
 
     /// Captured from the firecrawl on this host, trimmed to the fields read.
@@ -824,5 +887,342 @@ mod empty_body {
         let error = usable(page).expect_err("an empty page is not usable");
         assert!(error.contains("empty body"), "{error}");
         assert!(error.contains("firecrawl"), "the engine is named: {error}");
+    }
+}
+
+// MARK: - Browser use
+
+/// The tool that drives a page rather than reading it once.
+pub const BROWSER: &str = "browser";
+
+/// How many tabs one deployment may hold open at a time.
+///
+/// A browser use session is stateful, which `browse` is not: the agent opens a page, looks
+/// at it, clicks, looks again. That is worth a tab, and a leaked tab is worth a cap.
+pub const MAX_TABS: usize = 8;
+
+/// The tool spec for `browser`.
+///
+/// `browse` answers "what does this page say". This answers "what happens if I click it",
+/// which is a different tool because it is a different shape of work: several calls that
+/// build on one another, against one live page.
+#[must_use]
+pub fn browser_spec() -> ToolSpec {
+    ToolSpec {
+        name: BROWSER.to_owned(),
+        description: "Drive a real browser across several steps, for pages that only reveal \
+                      what they need after being used: log in, search an internal site, fill \
+                      a form, paginate a table. Actions are `open`, `snapshot`, `click`, \
+                      `navigate` and `close`. `open` returns a tab id and an accessible \
+                      snapshot; give element refs from that snapshot to `click`. Prefer \
+                      `browse` for a single read - it is faster and leaves nothing open."
+            .to_owned(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["open", "snapshot", "click", "navigate", "close"],
+                    "description": "What to do. `open` starts a session and returns a tab id."
+                },
+                "url": {
+                    "type": "string",
+                    "description": "For `open` and `navigate`. Private and loopback addresses are refused."
+                },
+                "tab": {
+                    "type": "string",
+                    "description": "The tab id `open` returned. Required for everything except `open`."
+                },
+                "ref": {
+                    "type": "string",
+                    "description": "For `click`: the element ref from the most recent snapshot."
+                },
+                "selector": {
+                    "type": "string",
+                    "description": "For `click`: a CSS selector, when no ref is to hand."
+                },
+                "wait_ms": {
+                    "type": "integer",
+                    "description": "Extra settle time after the action, 0 to 30000. Defaults to 400."
+                }
+            },
+            "required": ["action"]
+        }),
+    }
+}
+
+/// One call of the `browser` tool.
+///
+/// Fails closed on anything it does not recognise: an action that silently did nothing
+/// reads to a model as an action that succeeded.
+#[must_use]
+pub fn browser(arguments: &serde_json::Value) -> ToolResult {
+    let action = arguments
+        .get("action")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let wait = arguments
+        .get("wait_ms")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(DEFAULT_SETTLE_MS)
+        .min(30_000);
+    match action.as_str() {
+        "open" => browser_open(arguments, wait),
+        "snapshot" => browser_snapshot(arguments, wait),
+        "click" => browser_click(arguments, wait),
+        "navigate" => browser_navigate(arguments, wait),
+        "close" => browser_close(arguments),
+        "" => ToolResult::error("browser needs an `action`"),
+        other => ToolResult::error(format!(
+            "`{other}` is not a browser action; use open, snapshot, click, navigate or close"
+        )),
+    }
+}
+
+/// How long an action waits for the page to settle when the caller does not say.
+pub const DEFAULT_SETTLE_MS: u64 = 400;
+
+/// The tab id every browser call needs, or a refusal that says which call provides it.
+fn tab_of(arguments: &serde_json::Value) -> Result<String, String> {
+    let tab = arguments
+        .get("tab")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if tab.is_empty() {
+        return Err("this action needs the `tab` id that `open` returned".to_owned());
+    }
+    Ok(tab)
+}
+
+/// The URL for `open` / `navigate`, refused before anything is sent.
+fn url_of(arguments: &serde_json::Value) -> Result<String, String> {
+    let url = arguments
+        .get("url")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if url.is_empty() {
+        return Err("this action needs a `url`".to_owned());
+    }
+    fetch_allowed(&url)?;
+    Ok(url)
+}
+
+/// camofox's base URL and key, or the reason it cannot be used.
+fn camofox_endpoint() -> Result<(String, String), String> {
+    let base = engine_url("KALLISTI_CAMOFOX_URL", "http://127.0.0.1:9377");
+    let key = std::env::var("CAMOFOX_API_KEY")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| std::env::var("KALLISTI_CAMOFOX_KEY").ok())
+        .ok_or_else(|| "camofox: CAMOFOX_API_KEY is not set".to_owned())?;
+    Ok((base, key))
+}
+
+/// Issue one camofox request and return its JSON body, with the engine's own words on
+/// failure.
+fn camofox_call(
+    method: &str,
+    path: &str,
+    payload: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let (base, key) = camofox_endpoint()?;
+    let client = client(BROWSE_TIMEOUT_SECS)?;
+    let run = runtime()?;
+    let url = format!("{base}{path}");
+    let sent = run.block_on(async {
+        let req = match method {
+            "POST" => client.post(&url),
+            _ => client.get(&url),
+        };
+        let req = req.bearer_auth(&key);
+        match payload {
+            Some(body) => req.json(&body).send().await,
+            None => req.send().await,
+        }
+    });
+    let response = match sent {
+        Ok(response) => response,
+        Err(error) => return Err(format!("camofox: {method} {path}: {error}")),
+    };
+    let status = response.status();
+    let body = run
+        .block_on(response.text())
+        .map_err(|error| format!("camofox: {method} {path}: cannot read the reply: {error}"))?;
+    if !status.is_success() {
+        return Err(format!("camofox: {method} {path}: {status} {body}"));
+    }
+    serde_json::from_str(&body)
+        .map_err(|error| format!("camofox: {method} {path}: the reply is not JSON: {error}"))
+}
+
+/// Open a tab and return its id plus what is on it.
+fn browser_open(arguments: &serde_json::Value, wait: u64) -> ToolResult {
+    let url = match url_of(arguments) {
+        Ok(url) => url,
+        Err(refusal) => return ToolResult::refused(&refusal),
+    };
+    let opened = camofox_call(
+        "POST",
+        "/tabs/open",
+        Some(serde_json::json!({"url": url, "userId": USER})),
+    );
+    let opened = match opened {
+        Ok(value) => value,
+        Err(error) => return ToolResult::error(error),
+    };
+    let tab = opened
+        .get("targetId")
+        .or_else(|| opened.get("tabId"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let Some(tab) = tab else {
+        return ToolResult::error(format!("camofox: open returned no tab id: {opened}"));
+    };
+    settle(wait);
+    match snapshot_of(&tab) {
+        Ok(snapshot) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "url": url,
+            "snapshot": snapshot,
+        })),
+        Err(error) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "url": url,
+            "snapshot_error": error,
+        })),
+    }
+}
+
+/// What the page looks like now.
+fn browser_snapshot(arguments: &serde_json::Value, wait: u64) -> ToolResult {
+    let tab = match tab_of(arguments) {
+        Ok(tab) => tab,
+        Err(refusal) => return ToolResult::error(refusal),
+    };
+    settle(wait);
+    match snapshot_of(&tab) {
+        Ok(snapshot) => ToolResult::ok(serde_json::json!({"tab": tab, "snapshot": snapshot})),
+        Err(error) => ToolResult::error(error),
+    }
+}
+
+/// Click an element, by ref from a snapshot or by CSS selector.
+fn browser_click(arguments: &serde_json::Value, wait: u64) -> ToolResult {
+    let tab = match tab_of(arguments) {
+        Ok(tab) => tab,
+        Err(refusal) => return ToolResult::error(refusal),
+    };
+    let reference = arguments
+        .get("ref")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let selector = arguments
+        .get("selector")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let Some((field, value)) = reference
+        .map(|r| ("ref", r))
+        .or_else(|| selector.map(|s| ("selector", s)))
+    else {
+        return ToolResult::error("click needs a `ref` from the snapshot, or a `selector`");
+    };
+    let mut payload = serde_json::json!({"userId": USER});
+    payload[field] = serde_json::Value::String(value.to_owned());
+    let clicked = camofox_call(
+        "POST",
+        &format!("/tabs/{}/click", encode(&tab)),
+        Some(payload),
+    );
+    if let Err(error) = clicked {
+        return ToolResult::error(error);
+    }
+    settle(wait);
+    // Return the page as it is after the click: an action with no observation is a blind
+    // step, and a blind step is how a model decides a form is filled when it is not.
+    match snapshot_of(&tab) {
+        Ok(snapshot) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "clicked": {field: value},
+            "snapshot": snapshot,
+        })),
+        Err(error) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "clicked": {field: value},
+            "snapshot_error": error,
+        })),
+    }
+}
+
+/// Go somewhere in the existing tab.
+fn browser_navigate(arguments: &serde_json::Value, wait: u64) -> ToolResult {
+    let tab = match tab_of(arguments) {
+        Ok(tab) => tab,
+        Err(refusal) => return ToolResult::error(refusal),
+    };
+    let url = match url_of(arguments) {
+        Ok(url) => url,
+        Err(refusal) => return ToolResult::refused(&refusal),
+    };
+    let navigated = camofox_call(
+        "POST",
+        &format!("/tabs/{}/navigate", encode(&tab)),
+        Some(serde_json::json!({"userId": USER, "url": url})),
+    );
+    if let Err(error) = navigated {
+        return ToolResult::error(error);
+    }
+    settle(wait);
+    match snapshot_of(&tab) {
+        Ok(snapshot) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "url": url,
+            "snapshot": snapshot,
+        })),
+        Err(error) => ToolResult::ok(serde_json::json!({
+            "tab": tab,
+            "url": url,
+            "snapshot_error": error,
+        })),
+    }
+}
+
+/// Give the tab back.
+fn browser_close(arguments: &serde_json::Value) -> ToolResult {
+    let tab = match tab_of(arguments) {
+        Ok(tab) => tab,
+        Err(refusal) => return ToolResult::error(refusal),
+    };
+    match camofox_call(
+        "POST",
+        "/stop",
+        Some(serde_json::json!({"userId": USER, "targetId": tab})),
+    ) {
+        Ok(_) => ToolResult::ok(serde_json::json!({"tab": tab, "closed": true})),
+        Err(error) => ToolResult::error(error),
+    }
+}
+
+/// Read the accessible snapshot of one tab.
+fn snapshot_of(tab: &str) -> Result<String, String> {
+    let value = camofox_call(
+        "GET",
+        &format!("/snapshot?targetId={}&userId={}", encode(tab), encode(USER)),
+        None,
+    )?;
+    Ok(trim(&value.to_string()))
+}
+
+/// Let the page settle before reading it.
+fn settle(wait: u64) {
+    if wait > 0 {
+        std::thread::sleep(Duration::from_millis(wait));
     }
 }

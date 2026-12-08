@@ -677,6 +677,10 @@ pub fn specs_offering(mode: SandboxMode, agents: bool) -> Vec<ToolSpec> {
     // turn gets the same reach it already had and no more.
     offered.push(crate::reach::browse_spec());
     offered.push(crate::reach::search_spec());
+    // The same reach, held open across steps. `browse` reads a page once; this drives
+    // one. Offered wherever `browse` is: it contacts the same local engines under the
+    // same URL guard, so a confined turn gains no reach it did not already have.
+    offered.push(crate::reach::browser_spec());
 
     // The assistant's own notes. Offered in every mode: the files are the daemon's
     // own bounded state, not the workspace, and a confined turn writing a note to
@@ -767,6 +771,7 @@ pub fn execute_streaming(
             ),
         },
         "browse" => crate::reach::browse(arguments),
+        "browser" => crate::reach::browser(arguments),
         "web_search" => crate::reach::search(arguments),
         // The handle for work that outlives the foreground cap. It lives on the
         // sandbox because it needs a database, and a turn without one refuses
