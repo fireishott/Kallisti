@@ -77,7 +77,21 @@ impl LlmError {
     /// Whether retrying the same request could plausibly succeed.
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
-        matches!(self, Self::RateLimit { .. } | Self::Transport(_))
+        match self {
+            Self::RateLimit { .. } | Self::Transport(_) => true,
+            // A 5xx is the provider saying "not now", and it is the canonical transient
+            // failure: the same request a second later usually succeeds. Treating it as
+            // final turned one blip into a dead turn the operator had to notice and redo.
+            //
+            // Bounded on purpose. A 400/404/422 is the provider saying "not this", and
+            // repeating it only spends the round budget to fail identically - those stay
+            // terminal, as does everything this daemon cannot attribute.
+            Self::Upstream {
+                status: Some(status),
+                ..
+            } => *status >= 500 && *status < 600,
+            _ => false,
+        }
     }
 }
 
@@ -123,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn only_rate_limit_and_transport_are_retryable() {
+    fn retryable_is_rate_limit_transport_and_a_provider_5xx() {
         assert!(
             LlmError::RateLimit {
                 retry_after_secs: Some(2),
@@ -132,6 +146,23 @@ mod tests {
             .is_retryable()
         );
         assert!(LlmError::Transport("reset".to_owned()).is_retryable());
+
+        // A 5xx is the provider saying "not now", so it is worth one more attempt. This
+        // was terminal, which turned a single transient blip - a `500 Compute error` - into
+        // a dead turn the operator had to notice and redo by hand.
+        for status in [500u16, 502, 503, 504] {
+            assert!(
+                LlmError::Upstream {
+                    status: Some(status),
+                    detail: String::new()
+                }
+                .is_retryable(),
+                "a {status} must be retryable"
+            );
+        }
+
+        // A 4xx is "not this", and everything unattributed is terminal: repeating either
+        // spends the round budget to fail identically.
         for error in [
             LlmError::Auth {
                 detail: String::new(),
@@ -141,7 +172,15 @@ mod tests {
             },
             LlmError::Protocol(String::new()),
             LlmError::Upstream {
-                status: Some(503),
+                status: Some(400),
+                detail: String::new(),
+            },
+            LlmError::Upstream {
+                status: Some(404),
+                detail: String::new(),
+            },
+            LlmError::Upstream {
+                status: None,
                 detail: String::new(),
             },
         ] {
