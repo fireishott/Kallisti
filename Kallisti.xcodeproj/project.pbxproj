@@ -359,6 +359,7 @@
 		AE4D32AFAF5CE5A18F0326FC /* B18TranscriptOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A688A071A07B2B4457157325 /* B18TranscriptOrderTests.swift */; };
 		002227A4F5D1454473C89F75 /* NewChatFirstMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6914570E3E53002B63411E90 /* NewChatFirstMessageTests.swift */; };
 		3E1D546D46F380F9AD6EADDF /* NotificationSupersedeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2DBAA81480709BCC3F975EE /* NotificationSupersedeTests.swift */; };
+		EA449C4877C4A99BE4A47FB8 /* UploadProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F9B010383330C14F2D818 /* UploadProgressTests.swift */; };
 		AE5484217A734A1D9B9819FD /* PencilCanvasRepresentable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 208D01937CBAAB2FE3032477 /* PencilCanvasRepresentable.swift */; };
 		AEAD4331A5DC7216A3265D25 /* HeraldWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A82EE3CB2FEC987E1B32EE /* HeraldWatchApp.swift */; };
 		AEB6C5EC6155EB36E75B5EB4 /* LiveVoiceSessionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89E891F4CFFA9EB061CF298A /* LiveVoiceSessionService.swift */; };
@@ -1010,6 +1011,7 @@
 		A688A071A07B2B4457157325 /* B18TranscriptOrderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = B18TranscriptOrderTests.swift; sourceTree = "<group>"; };
 		6914570E3E53002B63411E90 /* NewChatFirstMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatFirstMessageTests.swift; sourceTree = "<group>"; };
 		B2DBAA81480709BCC3F975EE /* NotificationSupersedeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSupersedeTests.swift; sourceTree = "<group>"; };
+		4D4F9B010383330C14F2D818 /* UploadProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadProgressTests.swift; sourceTree = "<group>"; };
 		A7F65F2ACA11E606A8AFA5CD /* PendingAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingAttachment.swift; sourceTree = "<group>"; };
 		A911146AD233D3438B2CFC7D /* MockLocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockLocationService.swift; sourceTree = "<group>"; };
 		A9195A651771D6EF05682200 /* stream_v2_multi_tools.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = stream_v2_multi_tools.json; sourceTree = "<group>"; };
@@ -1836,6 +1838,7 @@
 				A688A071A07B2B4457157325 /* B18TranscriptOrderTests.swift */,
 				6914570E3E53002B63411E90 /* NewChatFirstMessageTests.swift */,
 				B2DBAA81480709BCC3F975EE /* NotificationSupersedeTests.swift */,
+				4D4F9B010383330C14F2D818 /* UploadProgressTests.swift */,
 				3C362DD2386593704802F213 /* B21FollowUpOrderTests.swift */,
 				D92D1D78E8B03CFE2C443425 /* B23DeliveryStateTests.swift */,
 				E1DD6ACA8A78445700B6F166 /* Build83OnboardingGateTests.swift */,
@@ -2777,6 +2780,7 @@
 				AE4D32AFAF5CE5A18F0326FC /* B18TranscriptOrderTests.swift in Sources */,
 				002227A4F5D1454473C89F75 /* NewChatFirstMessageTests.swift in Sources */,
 				3E1D546D46F380F9AD6EADDF /* NotificationSupersedeTests.swift in Sources */,
+				EA449C4877C4A99BE4A47FB8 /* UploadProgressTests.swift in Sources */,
 				104065C09DF35E083B32F594 /* B21FollowUpOrderTests.swift in Sources */,
 				D75C023E8D04B8B4BA1C458D /* B23DeliveryStateTests.swift in Sources */,
 				2C27D93577D478170568DC9C /* Build114RegressionTests.swift in Sources */,
