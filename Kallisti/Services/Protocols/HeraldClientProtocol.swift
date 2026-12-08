@@ -34,7 +34,15 @@ protocol HeraldClientProtocol {
     var streamsOnly: Bool { get }
     /// Upload a picked file before the send, so its chip can show progress.
     /// Returns the daemon's attachment id, or nil when this client cannot upload.
-    func preuploadAttachment(_ attachment: PendingAttachment, conversationID: UUID?) async -> String?
+    ///
+    /// `progress` is called with (sent, total) bytes while the body is being written. A
+    /// client that cannot report it ignores the closure and the chip shows a spinner -
+    /// which is the honest fallback, because inventing a percentage is worse than none.
+    func preuploadAttachment(
+        _ attachment: PendingAttachment,
+        conversationID: UUID?,
+        progress: (@MainActor @Sendable (Int64, Int64) -> Void)?
+    ) async -> String?
 
     var connectionStatus: ConnectionStatus { get set }
     var currentConversation: Conversation? { get }
@@ -321,6 +329,15 @@ extension HeraldClientProtocol {
     /// A client without upload support answers nil, and the send path falls back
     /// to uploading at send time.
     func preuploadAttachment(_ attachment: PendingAttachment, conversationID: UUID?) async -> String? {
+        await preuploadAttachment(attachment, conversationID: conversationID, progress: nil)
+    }
+
+    func preuploadAttachment(
+        _ attachment: PendingAttachment,
+        conversationID: UUID?,
+        progress: (@MainActor @Sendable (Int64, Int64) -> Void)?
+    ) async -> String? {
+        _ = progress
         nil
     }
 }

@@ -682,7 +682,11 @@ final class ErisHeraldClient: HeraldClientProtocol {
     }
 
     /// Upload one picked file now, so its chip can show a spinner and a check.
-    func preuploadAttachment(_ attachment: PendingAttachment, conversationID: UUID?) async -> String? {
+    func preuploadAttachment(
+        _ attachment: PendingAttachment,
+        conversationID: UUID?,
+        progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> String? {
         if let done = uploadedAttachmentIDs[attachment.id] { return done }
         guard let client = await pairedClient() else { return nil }
         var bound = conversationID.flatMap { conversationIDByLocalID[$0] }
@@ -694,7 +698,8 @@ final class ErisHeraldClient: HeraldClientProtocol {
             data: attachment.data,
             fileName: attachment.fileName,
             mediaType: attachment.mimeType,
-            conversationID: bound
+            conversationID: bound,
+            progress: progress
         ) else { return nil }
         uploadedAttachmentIDs[attachment.id] = id
         return id
