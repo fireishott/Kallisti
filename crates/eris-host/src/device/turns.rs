@@ -3561,21 +3561,41 @@ impl TurnHub {
             // third time on its own.
             if queued.is_none()
                 && let Some((true, text)) = finished
-                && depth < crate::queue::MAX_AUTO
             {
-                let prompt = crate::queue::continuation_prompt(&text);
-                if crate::queue::enqueue(
-                    store.db(),
-                    &write.conversation,
-                    job.device_id.as_deref().unwrap_or_default(),
-                    &prompt,
-                    depth + 1,
-                )
-                .is_ok()
-                {
-                    queued = crate::queue::next(store.db(), &write.conversation)
+                // How far this turn may carry itself depends on what it was asked to do.
+                //
+                // `MAX_AUTO` exists so an ordinary turn cannot chain, and it is right for
+                // one: a question answered in two rounds has nothing left to finish. A job
+                // the operator asked for is the opposite case - it caps BECAUSE it is
+                // unfinished - and stopping it at two continuations is the daemon
+                // interrupting work the operator explicitly wanted done. A long job reads
+                // the operator's own cap; every other turn keeps the old one.
+                let long_job = job
+                    .request_text
+                    .as_deref()
+                    .is_some_and(crate::goal::wants_long_job);
+                let cap = crate::queue::auto_rounds(
+                    crate::web::store::settings_get(store.db(), crate::queue::SETTING_AUTO_ROUNDS)
                         .ok()
-                        .flatten();
+                        .flatten()
+                        .as_deref(),
+                    long_job,
+                );
+                if depth < cap {
+                    let prompt = crate::queue::continuation_prompt(&text);
+                    if crate::queue::enqueue(
+                        store.db(),
+                        &write.conversation,
+                        job.device_id.as_deref().unwrap_or_default(),
+                        &prompt,
+                        depth + 1,
+                    )
+                    .is_ok()
+                    {
+                        queued = crate::queue::next(store.db(), &write.conversation)
+                            .ok()
+                            .flatten();
+                    }
                 }
             }
             if let Some(queued) = queued {

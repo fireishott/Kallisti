@@ -1143,6 +1143,16 @@ fn build_settings_view(state: &AppState) -> Result<SettingsView, FormError> {
             .as_deref(),
     )
     .to_string();
+    // Read through the resolver the turn reads, with `long_job = true`, so the page shows
+    // the number a long job would actually use rather than a raw unset row.
+    view.auto_rounds = crate::queue::auto_rounds(
+        engine
+            .setting(crate::queue::SETTING_AUTO_ROUNDS)
+            .map_err(|error| form_error(&error))?
+            .as_deref(),
+        true,
+    )
+    .to_string();
     view.tool_index_enabled = tool_index_enabled(engine.db());
     view.agents_enabled = crate::subagents::enabled(
         engine
@@ -6925,6 +6935,38 @@ async fn save_tools(
             crate::tools::SETTING_GOAL_ROUNDS_CEILING,
             error,
         );
+    }
+    // Absent means "leave it alone", not "reject the save".
+    //
+    // Every field on this form is a capability the page renders, but a caller that predates
+    // a field - an older client, a form posted by a test, a saved page - must not lose its
+    // whole save because one control is missing. An empty value keeps the stored row.
+    let raw_auto = field(&fields, "auto_rounds").trim().to_owned();
+    if !raw_auto.is_empty() {
+        let auto_rounds: u32 = match raw_auto.parse::<u32>() {
+            Ok(rounds) if (1..=crate::queue::MAX_AUTO_ROUNDS_U32).contains(&rounds) => rounds,
+            _ => {
+                return fail_settings(
+                    &state,
+                    as_html,
+                    FormError::new(
+                        Some("auto_rounds"),
+                        "auto_rounds_invalid",
+                        format!(
+                            "long-job continuations must be a whole number from 1 to {}",
+                            crate::queue::MAX_AUTO_ROUNDS_U32
+                        ),
+                    ),
+                );
+            }
+        };
+        if let Err(error) = store::settings_put(
+            state.engine.db(),
+            crate::queue::SETTING_AUTO_ROUNDS,
+            &auto_rounds.to_string(),
+        ) {
+            return store_failure(&request_id.0, crate::queue::SETTING_AUTO_ROUNDS, error);
+        }
     }
     if let Err(error) = store::settings_put(state.engine.db(), chat::SETTING_SHOW_TOOL_LOG, mode) {
         return store_failure(&request_id.0, chat::SETTING_SHOW_TOOL_LOG, error);

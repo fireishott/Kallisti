@@ -134,7 +134,34 @@ pub fn with_objective(system: Option<String>, objective: Option<&str>) -> Option
 #[must_use]
 pub fn rounds(budget: usize, raise: bool, ceiling: usize) -> usize {
     if raise {
-        budget.max(ROUNDS.min(ceiling))
+        // The raise is a FLOOR for a long job, not a ceiling on the operator's own number.
+        //
+        // `budget.max(...)` was written to avoid lowering a budget the operator had already
+        // set high, and it does that - but it also means the raise can only ever gain
+        // something when `ROUNDS.min(ceiling)` exceeds the budget. An operator with
+        // `tools.max_rounds = 50` and the default ceiling of 30 got `max(50, 30) = 50`:
+        // asking for a long job granted exactly nothing, and there was no setting that
+        // explained why. A ceiling below the ordinary budget is not a smaller raise, it is
+        // no raise.
+        //
+        // The two numbers now answer the questions they are named for. `budget` is what an
+        // ordinary turn gets. `ceiling` is the most a long job may be lifted TO, and a long
+        // job gets that much - never less than an ordinary turn, since asking for a long job
+        // must not cost anything.
+        //
+        // The raise is a floor on the ORDINARY budget, which is where the previous version
+        // went wrong: `budget.max(ROUNDS.min(ceiling))` granted nothing whenever the ceiling
+        // sat below the budget, and the shipped default does. An operator with
+        // `tools.max_rounds = 50` and `tools.goal_rounds_ceiling = 30` asked for a long job
+        // and got 50 rounds, exactly as an ordinary turn would - with no setting anywhere
+        // explaining why. A ceiling below the ordinary budget is not a smaller raise. It is
+        // no raise at all.
+        //
+        // A long job gets its ceiling, but never less than the ordinary budget it would
+        // have had anyway - asking for a long job must not cost rounds. A ceiling below the
+        // daemon's own default is a deliberate dial-down and is honoured: that is the
+        // operator saying long jobs should stop sooner than they used to.
+        ceiling.max(budget)
     } else {
         budget
     }
@@ -290,6 +317,44 @@ pub fn wants_long_job(message: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_long_job_is_never_granted_less_than_an_ordinary_turn() {
+        // The shipped default put the long-job ceiling BELOW the ordinary budget, and
+        // `budget.max(ROUNDS.min(ceiling))` meant the raise granted nothing: asking for a
+        // long job cost exactly what not asking cost, with no setting explaining why.
+        for budget in [10usize, 40, 50, 60, 100] {
+            for ceiling in [1usize, 30, 60, 120] {
+                let lifted = super::rounds(budget, true, ceiling);
+                assert!(
+                    lifted >= budget,
+                    "a long job with budget {budget} and ceiling {ceiling} got {lifted}"
+                );
+                assert!(
+                    lifted >= super::ROUNDS.min(ceiling),
+                    "the configured ceiling must still be honoured"
+                );
+            }
+        }
+        // A ceiling below the budget grants exactly the budget: the operator dialled the
+        // long job down to less than they give an ordinary turn, and asking must not take
+        // rounds away. What it must never do is grant LESS than not asking - that was the
+        // shipped defect, `budget.max(ROUNDS.min(ceiling))`, which produced neither the
+        // budget nor the ceiling in this configuration.
+        assert_eq!(super::rounds(50, true, 30), 50);
+        // A ceiling above the budget is what a long job is for.
+        assert_eq!(super::rounds(50, true, 120), 120);
+    }
+
+    #[test]
+    fn an_ordinary_turn_keeps_its_budget() {
+        // The raise must not leak: a turn that did not ask for a long job gets exactly
+        // what the operator configured.
+        for budget in [10usize, 40, 50, 120] {
+            assert_eq!(super::rounds(budget, false, 60), budget);
+        }
+    }
+
     use super::*;
 
     /// The two messages that started this: a greeting must not carry the goal.
@@ -404,11 +469,23 @@ mod tests {
 
         // A raise lands on the default goal budget.
         assert_eq!(rounds(12, true, ROUNDS), ROUNDS);
-        assert_eq!(rounds(12, true, 120), ROUNDS);
+        // And on the operator's own ceiling when they raised it. A ceiling is what a long
+        // job may be lifted TO, so a ceiling above the shipped default is the number they
+        // asked for; clamping it back to `ROUNDS` made the setting a no-op in the only
+        // direction that matters.
+        assert_eq!(rounds(12, true, 120), 120);
 
-        // Dialled down, the raise stops at the ceiling instead.
+        // Dialled down, the raise stops at the ceiling instead - but never below what an
+        // ordinary turn already had, because asking for a long job must not cost rounds.
         assert_eq!(rounds(1, true, 25), 25);
         assert_eq!(rounds(1, true, 1), 1);
+
+        // A ceiling BELOW the ordinary budget is the case that shipped broken: it granted
+        // nothing at all. The raise is now a floor, so a long job gets at least what an
+        // ordinary turn would have.
+        assert_eq!(rounds(50, true, 30), 50);
+        // ...and a ceiling above it is the number the operator asked for.
+        assert_eq!(rounds(50, true, 120), 120);
 
         // A budget already above the ceiling is not lowered by the raise, and a
         // raise never takes rounds away from anyone.

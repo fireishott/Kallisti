@@ -2914,6 +2914,8 @@ pub struct SettingsView {
     /// per turn, and this is the largest a turn that asked for a long job may be
     /// lifted to.
     pub goal_rounds_ceiling: String,
+    /// Long-job automatic continuations, already worded as the stored value.
+    pub auto_rounds: String,
     /// Whether a turn may dispatch subagents.
     pub agents_enabled: bool,
     /// Whether a generated line is written on an empty conversation at all.
@@ -3114,6 +3116,7 @@ impl SettingsView {
             tools_enabled: true,
             tool_rounds: crate::tools::DEFAULT_TOOL_ROUNDS.to_string(),
             goal_rounds_ceiling: crate::tools::DEFAULT_GOAL_ROUNDS_CEILING.to_string(),
+            auto_rounds: crate::queue::DEFAULT_AUTO_ROUNDS.to_string(),
             agents_enabled: true,
             greeting_enabled: false,
             greeting_model: crate::greeting::INHERIT.to_owned(),
@@ -4706,6 +4709,24 @@ fn tools_group(view: &SettingsView) -> Markup {
                     "an ordinary question cannot spend it. The range is 1 to "
                     (crate::tools::MAX_GOAL_ROUNDS_CEILING) ", default "
                     (crate::tools::DEFAULT_GOAL_ROUNDS_CEILING) "."
+                }
+            }
+            div .field {
+                label for="auto_rounds" { "Long job continuations" }
+                input id="auto_rounds" type="number" name="auto_rounds"
+                    value=(view.auto_rounds)
+                    min="1" max=(crate::queue::MAX_AUTO_ROUNDS_U32) step="1"
+                    autofocus[focuses("auto_rounds")];
+                @if let Some(error) = error.filter(|error| error.field.as_deref() == Some("auto_rounds")) {
+                    span .error { (error.message) }
+                }
+                span .hint {
+                    "How many turns a long job may carry itself through after one spends its "
+                    "budget, since the reason it stopped was the budget and not the work. This "
+                    "applies only to turns that explicitly asked for a long job; every other "
+                    "question keeps its single continuation. The range is 1 to "
+                    (crate::queue::MAX_AUTO_ROUNDS_U32) ", default "
+                    (crate::queue::DEFAULT_AUTO_ROUNDS) "."
                 }
             }
             div .actions {

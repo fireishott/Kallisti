@@ -46,7 +46,54 @@ pub const MAX_CHAIN: i64 = 6;
 ///
 /// Two: the turn that capped, plus one that finishes the work. A third would be
 /// the daemon deciding to keep going long after the operator stopped reading.
+///
+/// That reasoning is right for an ordinary turn and wrong for a job the operator asked
+/// for. A migration or an audit is not finished in three turns, and the operator was
+/// explicit about wanting it done - so "the daemon kept going" is the outcome they asked
+/// for, not the one to protect them from. [`SETTING_AUTO_ROUNDS`] is how far they want it
+/// to go; this stays the default for every turn that did not ask for a long job.
 pub const MAX_AUTO: i64 = 2;
+
+/// `settings` row: how many automatic continuations a LONG-JOB turn may start.
+pub const SETTING_AUTO_ROUNDS: &str = "queue.auto_rounds";
+
+/// The default cap on automatic continuations for a long job.
+///
+/// Higher than [`MAX_AUTO`] because the two bound different things: `MAX_AUTO` protects
+/// an ordinary turn from chaining, and this is how far a turn that asked for real work may
+/// carry itself. Eight is a job of several slices, each one a visible row in `jobs` that
+/// can be stopped, and it is not a night of tokens.
+pub const DEFAULT_AUTO_ROUNDS: i64 = 8;
+
+/// The most automatic continuations an operator may configure.
+///
+/// Bounded so a typo cannot authorise a thousand turns, and high enough that a real
+/// multi-day job is not truncated. Every continuation is a `jobs` row, so the ceiling
+/// bounds a visible list rather than a hidden loop.
+pub const MAX_AUTO_ROUNDS: i64 = 32;
+
+/// [`MAX_AUTO_ROUNDS`] in the form the settings surface bounds with.
+///
+/// `SettingKind::Int` takes `u32` bounds and the settings table is a const, so the two
+/// spellings live together rather than a cast at the call site that would not compile.
+pub const MAX_AUTO_ROUNDS_U32: u32 = 32;
+
+/// How many automatic continuations this turn may start.
+///
+/// A long-job turn reads the operator's setting; everything else keeps [`MAX_AUTO`]. An
+/// absent or unreadable row is the default rather than the maximum, so a corrupt setting
+/// cannot authorise a chain the operator never asked for.
+#[must_use]
+pub fn auto_rounds(stored: Option<&str>, long_job: bool) -> i64 {
+    if !long_job {
+        return MAX_AUTO;
+    }
+    stored
+        .map(str::trim)
+        .and_then(|raw| raw.parse::<i64>().ok())
+        .filter(|rounds| *rounds >= 1 && *rounds <= MAX_AUTO_ROUNDS)
+        .unwrap_or(DEFAULT_AUTO_ROUNDS)
+}
 
 /// The longest prompt a queued task may carry.
 pub const MAX_PROMPT_CHARS: usize = 8_000;
@@ -335,6 +382,46 @@ fn a_queued_task_prompt_is_marked_exactly_once() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_long_job_reads_its_own_cap_and_an_ordinary_turn_does_not() {
+        // The whole point of the setting is that it applies to a long job only. An
+        // ordinary turn must keep the shipped protection, or a typo in one row would
+        // authorise every question to chain.
+        assert_eq!(super::auto_rounds(None, false), super::MAX_AUTO);
+        assert_eq!(super::auto_rounds(Some("8"), false), super::MAX_AUTO);
+
+        // A long job reads the row.
+        assert_eq!(super::auto_rounds(None, true), super::DEFAULT_AUTO_ROUNDS);
+        assert_eq!(super::auto_rounds(Some("16"), true), 16);
+
+        // Nothing outside the range is obeyed, in either direction.
+        for bad in ["0", "-4", "abc", "", "999"] {
+            assert_eq!(
+                super::auto_rounds(Some(bad), true),
+                super::DEFAULT_AUTO_ROUNDS,
+                "`{bad}` must fall back rather than authorise anything"
+            );
+        }
+        assert_eq!(
+            super::auto_rounds(Some(&super::MAX_AUTO_ROUNDS.to_string()), true),
+            super::MAX_AUTO_ROUNDS
+        );
+    }
+
+    #[test]
+    fn the_default_long_job_cap_outlasts_an_ordinary_turn() {
+        // Stated through the reader rather than as a constant comparison: if the default
+        // ever drifted to `MAX_AUTO` the setting would ship as a no-op, and this catches
+        // that as behaviour instead of as a vacuous assertion about two literals.
+        let long_job = super::auto_rounds(None, true);
+        let ordinary = super::auto_rounds(None, false);
+        assert!(
+            long_job > ordinary,
+            "a long job must be able to outlast an ordinary turn: {long_job} vs {ordinary}"
+        );
+    }
+
     use super::*;
 
     fn fixture() -> (Db, String) {
