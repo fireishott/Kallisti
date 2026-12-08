@@ -685,7 +685,7 @@ final class ErisHeraldClient: HeraldClientProtocol {
     func preuploadAttachment(
         _ attachment: PendingAttachment,
         conversationID: UUID?,
-        progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil
+        progress: (@escaping @MainActor @Sendable (Int64, Int64) -> Void)? = nil
     ) async -> String? {
         if let done = uploadedAttachmentIDs[attachment.id] { return done }
         guard let client = await pairedClient() else { return nil }

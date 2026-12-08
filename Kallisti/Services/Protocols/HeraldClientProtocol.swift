@@ -41,7 +41,7 @@ protocol HeraldClientProtocol {
     func preuploadAttachment(
         _ attachment: PendingAttachment,
         conversationID: UUID?,
-        progress: (@MainActor @Sendable (Int64, Int64) -> Void)?
+        progress: (@escaping @MainActor @Sendable (Int64, Int64) -> Void)?
     ) async -> String?
 
     var connectionStatus: ConnectionStatus { get set }
