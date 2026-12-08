@@ -1320,7 +1320,7 @@ final class UploadProgressReporter: NSObject, URLSessionTaskDelegate {
     private let total: Int64
     private let progress: @MainActor @Sendable (Int64, Int64) -> Void
 
-    init(total: Int64, progress: @MainActor @Sendable (Int64, Int64) -> Void) {
+    init(total: Int64, progress: @escaping @MainActor @Sendable (Int64, Int64) -> Void) {
         self.total = total
         self.progress = progress
     }
