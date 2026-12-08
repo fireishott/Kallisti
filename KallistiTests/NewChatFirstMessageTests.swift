@@ -133,3 +133,63 @@ struct BehindPayloadRuleTests {
         #expect(ChatStore.titleWorthTaking(from: Conversation(id: UUID(), title: "", messages: [])) == nil)
     }
 }
+
+// MARK: - The live turn
+
+/// What a load does to a turn that is still running.
+///
+/// The report is not only the sent message: the current turn and the tool count go too
+/// until the chat is left and re-opened. Those live in `activeStreams` /
+/// `pendingStreamPlaceholders` rather than in the transcript, so a load that replaces the
+/// conversation with a payload that does not mention them has to put them back.
+@MainActor
+@Suite("A load does not hide a running turn")
+struct LiveTurnSurvivesLoadTests {
+
+    @Test("An empty payload keeps the streaming placeholder on screen")
+    func emptyPayloadKeepsPlaceholder() {
+        let store = ChatStore(heraldClient: MockHeraldClient(), persistence: MockPersistence())
+        let id = UUID()
+        let placeholderID = UUID()
+        let userRow = Message(id: UUID(), clientMessageID: UUID(), sender: .user, content: "do the thing")
+        let thinking = Message(id: placeholderID, sender: .herald, content: "", isStreaming: true)
+        store.conversation = Conversation(id: id, title: "New Chat", messages: [userRow, thinking])
+
+        // The daemon has not created the conversation yet, so it reports nothing.
+        let merged = store.mergeConversationMetadata(
+            from: store.conversation,
+            into: Conversation(id: id, title: "New Chat", messages: [])
+        )
+
+        let ids = merged?.messages.map(\.id) ?? []
+        #expect(ids.contains(userRow.id), "the sent message must survive")
+        #expect(ids.contains(placeholderID), "the running turn must stay visible")
+    }
+
+    @Test("A payload carrying only the user row keeps the placeholder")
+    func partialPayloadKeepsPlaceholder() {
+        // The daemon stored the prompt but the turn has not produced a row yet.
+        let store = ChatStore(heraldClient: MockHeraldClient(), persistence: MockPersistence())
+        let id = UUID()
+        let clientID = UUID()
+        let placeholderID = UUID()
+        store.conversation = Conversation(
+            id: id,
+            title: "New Chat",
+            messages: [
+                Message(id: clientID, clientMessageID: clientID, sender: .user, content: "go"),
+                Message(id: placeholderID, sender: .herald, content: "", isStreaming: true),
+            ]
+        )
+        let merged = store.mergeConversationMetadata(
+            from: store.conversation,
+            into: Conversation(
+                id: id,
+                title: "New Chat",
+                messages: [Message(id: UUID(), clientMessageID: clientID, sender: .user, content: "go")]
+            )
+        )
+        #expect(merged?.messages.contains(where: { $0.id == placeholderID }) == true,
+                "a still-running turn must not be hidden by a partial payload")
+    }
+}
