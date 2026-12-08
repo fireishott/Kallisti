@@ -33,7 +33,6 @@ protocol HeraldClientProtocol {
     /// streams for it regardless of the setting.
     var streamsOnly: Bool { get }
     /// Upload a picked file before the send, so its chip can show progress.
-    /// Returns the daemon's attachment id, or nil when this client cannot upload.
     ///
     /// `progress` is called with (sent, total) bytes while the body is being written. A
     /// client that cannot report it ignores the closure and the chip shows a spinner -
@@ -42,7 +41,7 @@ protocol HeraldClientProtocol {
         _ attachment: PendingAttachment,
         conversationID: UUID?,
         progress: (@MainActor @Sendable (Int64, Int64) -> Void)?
-    ) async -> String?
+    ) async -> UploadOutcome
 
     var connectionStatus: ConnectionStatus { get set }
     var currentConversation: Conversation? { get }
@@ -328,7 +327,7 @@ extension HeraldClientProtocol {
 extension HeraldClientProtocol {
     /// A client without upload support answers nil, and the send path falls back
     /// to uploading at send time.
-    func preuploadAttachment(_ attachment: PendingAttachment, conversationID: UUID?) async -> String? {
+    func preuploadAttachment(_ attachment: PendingAttachment, conversationID: UUID?) async -> UploadOutcome {
         await preuploadAttachment(attachment, conversationID: conversationID, progress: nil)
     }
 
@@ -336,9 +335,11 @@ extension HeraldClientProtocol {
         _ attachment: PendingAttachment,
         conversationID: UUID?,
         progress: (@MainActor @Sendable (Int64, Int64) -> Void)?
-    ) async -> String? {
+    ) async -> UploadOutcome {
         _ = progress
-        return nil
+        _ = attachment
+        _ = conversationID
+        return .unsupported
     }
 }
 
@@ -378,4 +379,21 @@ extension HeraldClientProtocol {
 extension HeraldClientProtocol {
     /// Transports without a job-state route cannot settle a send.
     func jobState(daemonJobID: String) async -> LiveHeraldClient.JobStatusResponse? { nil }
+}
+
+/// What happened to a pre-upload.
+///
+/// Three outcomes, not an optional. The previous signature returned `String?` where nil
+/// meant BOTH "this client cannot pre-upload" and "the upload failed" - opposite facts
+/// with opposite remedies. The caller folded them into one, so a failed upload showed
+/// nothing at all: no reason, no retry, and a file that simply never appeared.
+enum UploadOutcome: Equatable {
+    /// The daemon stored it, under this id.
+    case uploaded(String)
+    /// This client has no pre-upload path; the send will carry the file instead.
+    ///
+    /// Not an error, and the chip must not show one.
+    case unsupported
+    /// The upload was attempted and did not land.
+    case failed(String)
 }
