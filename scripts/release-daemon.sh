@@ -38,6 +38,7 @@ say "gates"
 cargo fmt --check || die "cargo fmt"
 bash scripts/check-namespace.sh || die "namespace"
 bash scripts/check-identifiers.sh || die "identifiers"
+bash scripts/check-versions.sh || die "versions"
 cargo clippy --workspace --all-targets -- -D warnings || die "clippy"
 cargo test -p eris-host --lib --quiet || die "daemon tests"
 say "gates passed"
@@ -45,13 +46,19 @@ say "gates passed"
 # --- 2. the next build number ----------------------------------------------
 CURRENT=$(tr -dc '0-9' < BUILD)
 NEXT=$((CURRENT + 1))
+# One counter, two files. The app's build number IS the daemon's, so a release
+# that advanced one and not the other would fail check-versions.sh immediately.
 printf '%s\n' "$NEXT" > BUILD
+sed -i "s/CURRENT_PROJECT_VERSION: \"${CURRENT}\"/CURRENT_PROJECT_VERSION: \"${NEXT}\"/" project.yml
+sed -i "s/CURRENT_PROJECT_VERSION = ${CURRENT};/CURRENT_PROJECT_VERSION = ${NEXT};/g" \
+  Kallisti.xcodeproj/project.pbxproj
+bash scripts/check-versions.sh || die "the build bump did not keep the two projects in step"
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
 TAG="v${VERSION}-build.${NEXT}"
 say "build ${CURRENT} -> ${NEXT} (${TAG})"
 
 # --- 3. push, which is what publishes --------------------------------------
-git add BUILD
+git add BUILD project.yml Kallisti.xcodeproj/project.pbxproj
 # Takes the identity from the local git config rather than naming one here: the
 # identifier gate scans the tracked tree, and an address in a script ships with
 # the source.

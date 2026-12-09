@@ -40,6 +40,12 @@ jobs:
       - name: no operator identifiers
         run: bash scripts/check-identifiers.sh
 
+      # One product, one version, one build counter. These drifted silently once:
+      # the app shipped as 1.9.4 build 330 while the daemon claimed 1.11.0 build
+      # 242, so the updater compared a number that did not describe the app.
+      - name: the versions agree
+        run: bash scripts/check-versions.sh
+
       - name: test
         run: cargo test --workspace
 
