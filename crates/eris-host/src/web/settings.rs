@@ -2506,9 +2506,13 @@ fn the_software_card_states_what_is_running_and_what_is_staged() {
         body.contains("nothing staged"),
         "and says plainly when nothing is staged"
     );
+    // With nothing staged the press downloads the newest release, so that is what it
+    // has to say. "Install staged update" was the only label and it was wrong here:
+    // it promised a file the operator had not placed, and the helper would have
+    // fetched one instead.
     assert!(
-        body.contains("Install staged update"),
-        "the button is present even when it is disabled"
+        body.contains("Download and install"),
+        "the button names the action it will actually take"
     );
     assert!(
         body.contains("disabled"),
@@ -2601,10 +2605,12 @@ fn the_system_tab_states_the_installed_and_newest_versions() {
         "the release notes are shown"
     );
 
-    // The button names what it installs. It says "staged" because that is what it
-    // acts on; the release it would otherwise fetch is named on the row above it.
+    // The button names what it installs, and with nothing staged that is the release.
+    // The old wording claimed the button only ever acted on a staged binary, which was
+    // true of the implementation and was the defect: the download half of the helper
+    // was unreachable for exactly that reason.
     assert!(
-        body.contains("Install staged update"),
+        body.contains("Download and install"),
         "the button names what it installs"
     );
 
@@ -2684,11 +2690,11 @@ fn the_update_card_is_calm_when_nothing_is_cached() {
         page.body.contains("never"),
         "an unchecked host says so rather than showing a fake version"
     );
-    // The button is always on the card now, because its job is "install what is
-    // staged" and that is true whether or not a release exists. With nothing
-    // staged it is disabled and the card says so.
+    // The button is always on the card, because its job is to install the newest
+    // release whether the operator staged one or not. With nothing to install it is
+    // disabled and the card says which release it would fetch.
     assert!(
-        page.body.contains("Install staged update"),
+        page.body.contains("Download and install"),
         "the button is present"
     );
     assert!(

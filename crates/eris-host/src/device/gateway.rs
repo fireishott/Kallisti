@@ -923,7 +923,107 @@ pub fn start_install(
     if let Some(blocker) = mechanical_blocker(m) {
         return Err(blocker);
     }
+    // A published release that is newer than this build is installable, and the
+    // helper already knows how to fetch it. It was never asked to.
+    //
+    // `start_install` used to stop at `nothing_newer_message` here, which is why the
+    // update button could be enabled, agree that a newer release existed, and then
+    // answer that no newer release was published. The download half of the helper was
+    // unreachable: nothing in this daemon ever wrote `request.json`, so the whole
+    // fetch, verify, swap and restart path ran only for a binary somebody had already
+    // placed by hand.
+    if let Some(release) = crate::release::cached_release(engine.db())
+        && crate::release::is_newer(
+            &release.version,
+            release.build,
+            crate::admin::VERSION,
+            crate::admin::BUILD,
+        )
+    {
+        return start_release_install(engine, &release, requested_by);
+    }
     Err(nothing_newer_message())
+}
+
+/// Ask the helper to fetch and install a published release.
+///
+/// The daemon cannot replace its own binary - the unit gives it a read-only home - so
+/// this does not install anything. It writes the request the helper reads and starts the
+/// helper's unit, which is the same division of labour the staged path uses and the whole
+/// reason the helper exists.
+///
+/// The request names two URLs and nothing else. The helper refuses any asset not on the
+/// release host, and refuses a request with no checksum, so the daemon does not need to
+/// re-validate what the helper already enforces; it only has to be honest about what it
+/// is asking for.
+/// Write the request the helper reads.
+///
+/// Split out from the start so it can be tested without starting the unit: on a host that
+/// has the helper installed, calling the installer in a test would really download and
+/// swap the running binary. The file is the whole contract between the two halves, so the
+/// file is what a test should assert.
+fn write_update_request(
+    directory: &std::path::Path,
+    release: &crate::release::Release,
+    requested_by: &str,
+) -> Result<(), String> {
+    std::fs::create_dir_all(directory)
+        .map_err(|error| format!("the update directory could not be made: {error}"))?;
+    // A stale request from an abandoned attempt would otherwise be picked up as this one.
+    let _ = std::fs::remove_file(directory.join(UPDATE_REQUEST));
+    let request = serde_json::json!({
+        "asset_url": release.asset_url,
+        "checksum_url": release.checksum_url,
+        "tag": release.tag,
+        "version": release.version,
+        "build": release.build,
+        "requested_by": requested_by,
+    });
+    let body = serde_json::to_vec(&request)
+        .map_err(|error| format!("the update request could not be encoded: {error}"))?;
+    write_atomic(&directory.join(UPDATE_REQUEST), &body)
+        .map_err(|error| format!("the update request could not be written: {error}"))?;
+    // The helper's own state, cleared so the card shows this attempt rather than the last
+    // one's ending.
+    let _ = write_atomic(&directory.join(UPDATE_STATE), b"{}");
+    Ok(())
+}
+
+fn start_release_install(
+    engine: &crate::onboarding::SetupEngine,
+    release: &crate::release::Release,
+    requested_by: &str,
+) -> Result<InstallStart, String> {
+    if !release.has_checksum {
+        return Err(format!(
+            "the release has no checksum, and an unsigned swap is not offered: {} publishes              no `.sha256` asset",
+            release.tag
+        ));
+    }
+    write_update_request(&update_dir(engine), release, requested_by)?;
+
+    let unit = format!("{UPDATE_UNIT}.service");
+    let started = std::process::Command::new("systemctl")
+        .arg("--user")
+        .arg("start")
+        .arg(&unit)
+        .output();
+    match started {
+        Ok(output) if output.status.success() => Ok(InstallStart {
+            state: "queued".to_owned(),
+            already_running: false,
+            pid: None,
+            output: Vec::new(),
+            unit,
+            from: admin::version_line(),
+            to: format!("{} build {}", release.version, release.build),
+        }),
+        Ok(output) => Err(format!(
+            "the update unit could not be started: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+        Err(error) => Err(format!("the update unit could not be started: {error}")),
+    }
 }
 
 /// The refusal for "there is deliberately nothing to install".
@@ -1418,6 +1518,66 @@ mod tests {
     fn the_unit_the_gateway_restarts_is_its_own_unit_only() {
         assert_eq!(ERIS_UNIT, "kallisti-eris");
         assert_ne!(ERIS_UNIT, UPDATE_UNIT);
+    }
+
+    /// The request the helper reads must name both URLs, or it refuses.
+    ///
+    /// This is the half of the update button that did not exist. The card could find a
+    /// newer release, enable the button, and then answer "no newer release is published"
+    /// because `start_install` only ever handled a binary somebody had already staged.
+    /// Nothing wrote this file, so the helper's download, checksum, backup, swap and
+    /// restart path could not run at all.
+    #[test]
+    fn a_release_install_writes_the_request_the_helper_reads() {
+        let dir = std::env::temp_dir().join(format!(
+            "kallisti-request-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let release = crate::release::Release {
+            tag: "v2.0.0-build.400".to_owned(),
+            version: "2.0.0".to_owned(),
+            build: 400,
+            name: "Kallisti 2.0.0".to_owned(),
+            published_at: "2026-12-10T00:00:00Z".to_owned(),
+            notes: String::new(),
+            asset_url: "https://github.com/fireishott/Kallisti/releases/download/t/a.tar.gz"
+                .to_owned(),
+            checksum_url:
+                "https://github.com/fireishott/Kallisti/releases/download/t/a.tar.gz.sha256"
+                    .to_owned(),
+            has_checksum: true,
+        };
+        super::write_update_request(&dir, &release, "loopback").expect("the request is written");
+
+        let body =
+            std::fs::read_to_string(dir.join(super::UPDATE_REQUEST)).expect("request.json exists");
+        for field in ["asset_url", "checksum_url", "v2.0.0-build.400"] {
+            assert!(
+                body.contains(field),
+                "the request must carry {field}: {body}"
+            );
+        }
+        // Both URLs, because the helper refuses a request without either.
+        assert!(body.contains("a.tar.gz.sha256"), "{body}");
+
+        // A second attempt must replace the request, not append to a stale one.
+        let newer = crate::release::Release {
+            build: 401,
+            tag: "v2.0.0-build.401".to_owned(),
+            ..release
+        };
+        super::write_update_request(&dir, &newer, "loopback").expect("rewritten");
+        let body = std::fs::read_to_string(dir.join(super::UPDATE_REQUEST)).expect("read");
+        assert!(body.contains("v2.0.0-build.401"), "{body}");
+        assert!(
+            !body.contains("v2.0.0-build.400"),
+            "the old request must be gone: {body}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn mechanics_of(unit_installed: bool, systemd_managed: bool, update_active: bool) -> Mechanics {

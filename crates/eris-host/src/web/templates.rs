@@ -5764,10 +5764,10 @@ fn update_card(view: &SettingsView) -> Markup {
                own binary, so saying who does is part of being honest about it. */
             p .small {
                 "This installs a build over the running binary and restarts the daemon. A small "
-                "helper unit does the copy, the backup and the restart, because the daemon runs "
-                "with its home directory read-only and cannot replace the binary it started from. "
-                "If the new binary does not come up, the previous one is put back and the daemon "
-                "restarts on it."
+                "helper unit does the download, the checksum, the copy, the backup and the "
+                "restart, because the daemon runs with its home directory read-only and cannot "
+                "replace the binary it started from. If the new binary does not come up, the "
+                "previous one is put back and the daemon restarts on it."
             }
             dl .kv {
                 dt { "Running" }
@@ -5830,9 +5830,25 @@ fn update_card(view: &SettingsView) -> Markup {
                    blocked and the answer is a page rather than a script's job. */
                 form method="post" action=(crate::admin::ROUTE_SETTINGS_UPDATE) novalidate {
                     @if card.can_install {
-                        button type="submit" class="danger" { "Install staged update" }
+                        /* Name what the press will do. "Install staged update" was the only
+                           label and it was wrong half the time: the helper downloads a
+                           release when nothing is staged, so the button promised a file
+                           the operator had not placed. */
+                        @if card.staged.is_empty() {
+                            button type="submit" class="danger" {
+                                "Download and install " (card.latest_tag.as_deref().unwrap_or("the update"))
+                            }
+                        } @else {
+                            button type="submit" class="danger" { "Install staged update" }
+                        }
                     } @else {
-                        button type="submit" class="danger" disabled { "Install staged update" }
+                        @if card.staged.is_empty() {
+                            button type="submit" class="danger" disabled {
+                                "Download and install " (card.latest_tag.as_deref().unwrap_or("the update"))
+                            }
+                        } @else {
+                            button type="submit" class="danger" disabled { "Install staged update" }
+                        }
                     }
                 }
                 form method="post" action=(crate::admin::ROUTE_SETTINGS_UPDATE_CHECK) novalidate {
