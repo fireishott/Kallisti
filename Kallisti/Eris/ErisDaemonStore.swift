@@ -161,7 +161,7 @@ final class ErisDaemonStore {
     /// is covering is a tunnel that is seconds from being usable, not one that is minutes
     /// away.
     static func verifyBackoffMs(_ attempt: Int) -> Int {
-        400 * (3 * attempt)
+        400 * (2 * attempt + 1)
     }
 
     /// Clear the credentials but keep where the daemon is.
