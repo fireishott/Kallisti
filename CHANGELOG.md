@@ -1,7 +1,10 @@
 # Changelog
 
-One repository, two products. The app and the daemon have always moved on separate
-version numbers, so their entries are kept apart rather than interleaved.
+One repository, two products that now share one version number and one build
+counter. `BUILD` at the repo root is the only place the number is written; the
+Xcode project copies it, and a release is tagged `v<version>-build.<build>`. The
+two sections are kept apart because the entries describe different surfaces, not
+because the numbers differ.
 
 ## Kallisti for iOS
 
@@ -9,6 +12,55 @@ All notable Kallisti changes are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-12-09
+
+The version where the product started describing itself honestly.
+
+- **One version, one build counter.** The app shipped as 1.9.4 while the daemon
+  claimed 1.11.0 and the release was tagged from the daemon's number, so no two
+  surfaces agreed and the update check compared a version that did not describe
+  the app. Both read 2.0.0 and build 332 now, `BUILD` is the only place the
+  number is written, and a gate refuses a commit where the two files disagree.
+
+- **The release publishes itself.** Publishing was a manual tag push and was
+  therefore skipped: ten daemon builds reached a host while the updater correctly
+  reported nothing newer. A push to `main` now reconciles the release against
+  `BUILD`, and requires both architectures before it counts as published, because
+  a release with one asset offers a build the other architecture cannot download.
+
+- **The update check ends, and says which way it is wrong.** A launch-time network
+  blip used to look identical to a rejected pairing, and a failed check could
+  leave its control spinning forever. A rejected credential now reads as a pairing
+  that needs redoing, and a build newer than anything published says so instead of
+  claiming to be current.
+
+- **Attachments show real progress.** Uploading a file showed a spinner and then a
+  check with nothing in between, so a large photo read as an app that had stopped
+  responding. The chip fills a bar and prints the percentage, and a failed upload
+  says why and offers a retry rather than disappearing.
+
+- **A pairing survives a lost refresh.** Rotation retires a refresh token when the
+  daemon answers and returns the replacement in that response, so a phone that
+  lost the response held a dead token and re-paired itself. The grace now outlives
+  a lost response, and a 401 keeps the daemon address.
+
+- **Old notifications are replaced, not stacked.** Turns left a banner each, so
+  the lock screen accumulated `Done` and `Thinking` lines about work that finished
+  long ago. A superseding notification replaces the one it supersedes.
+
+- **A provider 5xx is retried.** A transient `Compute error` from a provider ended
+  the whole turn; a 5xx now re-issues its round, bounded, while a 4xx stays
+  terminal because repeating it only spends the round budget.
+
+- **The daemon can use a browser, not just read one.** `browser` opens a page and
+  returns an accessible snapshot, then takes `click` and `type` against refs from
+  it, so a form, a search or a login is possible instead of a single read.
+
+- **A long job carries itself.** The raise a long-job turn was promised computed to
+  nothing, and automatic continuation stopped at two turns. A long job now gets
+  its configured ceiling and continues up to its own budget, while an ordinary
+  question keeps the single continuation.
 
 ## [1.9.5] - 2026-12-06
 
@@ -1788,9 +1840,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Eris daemon
 
-Versions follow the daemon's own `VERSION`, with a build number that moves on every
-ship without changing the version. Entries describe behaviour that a user can
-observe; commit history carries the detail.
+Versions follow the product version in `Cargo.toml`, and the build number is the
+shared `BUILD`. Entries describe behaviour that a user can observe; commit history
+carries the detail.
+
+## 2.0.0 - build 332
+
+The version number moves with the product now, so this section stops claiming a
+separate one.
+
+- **Releases publish from a push to `main`.** They were a manual tag push, which
+  is why ten consecutive builds were installed and never published: the updater
+  read releases and there was nothing to read. `BUILD` is the source of truth, and
+  a release counts as published only when both architectures carry their tarball.
+
+- **`ahead` is reported by the update check.** `update_available: false` covered
+  both "I am on the newest release" and "I am newer than anything published", and
+  the card rendered both as "this is what you run". A host that deploys from
+  source is normally the second, so the updater looked broken while naming a
+  release older than the running binary.
+
+- **A provider 5xx re-issues its round.** It was terminal, so a single transient
+  `Compute error` ended the turn. Bounded at two attempts, and only for the same
+  round before anything has been emitted, which is what makes a replay safe. A
+  4xx stays terminal.
+
+- **The rotation grace outlives a lost response.** Sixty seconds covered a race
+  between two callers, not an operator picking the phone up minutes later. The
+  sweep that deletes retired rows also capped the grace, so widening one alone
+  would have changed nothing.
+
+- **The `browser` tool can act, not only read.** `open`, `snapshot`, `click`,
+  `type`, `navigate`, `close`, with a tab cap enforced against the engine's own
+  listing.
 
 ## 1.11.0 - build 231
 
