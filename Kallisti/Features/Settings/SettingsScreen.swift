@@ -796,93 +796,88 @@ struct SettingsScreen: View {
         }
     }
 
+    /// Ask the daemon what it is running and whether anything newer exists.
+    ///
+    /// Every path here must end with the spinner cleared. The previous version had a
+    /// `guard let relayBase else { return }` deep in its fallback chain, and that return
+    /// skipped the `isCheckingForUpdate = false` at the bottom of the function - so with
+    /// no paired daemon and no relay configured the button span forever and read as
+    /// broken, which is exactly what it looked like.
+    ///
+    /// It also swallowed the answer with `try?`. The daemon was telling this app
+    /// `401 token_invalid` on `/v1/gw/update/check` and the operator saw nothing at all:
+    /// no reason, no hint that the pair was dead. A failure to authenticate is the one
+    /// result worth surfacing, because the fix is on their side.
     private func checkForUpdates() async {
         isCheckingForUpdate = true
         updateCheckResult = nil
 
-        // Build 69 (r7): native mode reads the connector's structured
-        // /v1/gw/update/check payload (cookie/bearer auth) so the row can
-        // show the real version + changelog. Falls back to `hermes update
-        // --check` text if the connector call returns nothing.
-        // A paired daemon answers this itself, and is asked first so an Eris phone
-        // never falls through to a relay that is not there - the 404 the operator
-        // saw came from that fallthrough.
-        if let eris = container.chatStore.heraldClient as? ErisHeraldClient,
-           let answer = try? await eris.updateCheck() {
-            if let note = answer.note, !note.isEmpty {
-                updateCheckResult = "Check failed: \(note)"
-            } else if answer.updateAvailable == true {
-                daemonUpdate = answer
-                let version = answer.latest?.version ?? answer.latest?.tag ?? "a newer build"
-                updateCheckResult = answer.canInstall == true
-                    ? "Update available: \(version)"
-                    : "Update available: \(version) (blocked by policy)"
-            } else if answer.updateAvailable == false {
-                updateCheckResult = "Up to date"
-            } else {
-                updateCheckResult = "Update check complete"
-            }
-            isCheckingForUpdate = false
-            return
+        let result = await resolveUpdateCheck()
+        updateCheckResult = result
+        isCheckingForUpdate = false
+
+        // Auto-clear the line after 8 seconds. The result is reported above, so a
+        // cancelled sleep cannot leave the control disabled.
+        try? await Task.sleep(for: .seconds(8))
+        if updateCheckResult == result {
+            updateCheckResult = nil
         }
+    }
+
+    /// The answer, or the reason there is not one.
+    ///
+    /// Deliberately total: it returns a string for every branch, so the caller cannot end
+    /// up with neither a result nor a cleared spinner.
+    private func resolveUpdateCheck() async -> String {
+        // The paired daemon is asked first: an Eris phone never falls through to a relay
+        // that is not there.
+        if let eris = container.chatStore.heraldClient as? ErisHeraldClient {
+            do {
+                let answer = try await eris.updateCheck()
+                if let note = answer.note, !note.isEmpty {
+                    return "Check failed: \(note)"
+                }
+                if answer.updateAvailable == true {
+                    daemonUpdate = answer
+                    let version = answer.latest?.version ?? answer.latest?.tag ?? "a newer build"
+                    return answer.canInstall == true
+                        ? "Update available: \(version)"
+                        : "Update available: \(version) (blocked by policy)"
+                }
+                return answer.updateAvailable == false ? "Up to date" : "Update check complete"
+            } catch {
+                // Reported rather than discarded. A 401 here means the pair is dead, and
+                // saying so is the only way the operator learns to re-pair.
+                if let erisError = error as? ErisError {
+                    if erisError.isUnauthorized {
+                        return "Not connected: the daemon rejected this device's pairing. Re-pair to check for updates."
+                    }
+                    if let message = erisError.message, !message.isEmpty {
+                        return "Check failed: \(message)"
+                    }
+                }
+                return "Check failed: \(error.localizedDescription)"
+            }
+        }
+
         if let nativeClient = container.nativeGatewayClient {
             if let info = await nativeClient.updateCheck() {
                 updateInfo = info
                 if let err = info.error, !err.isEmpty {
-                    updateCheckResult = "Check failed: \(err)"
-                } else if info.updateAvailable == true {
-                    updateCheckResult = "Update available"
-                } else if info.updateAvailable == false {
-                    updateCheckResult = "Up to date"
-                } else {
-                    updateCheckResult = "Update check complete"
+                    return "Check failed: \(err)"
                 }
                 if info.updateAvailable == true {
-                    isCheckingForUpdate = false
-                    return
+                    return "Update available"
                 }
                 if info.updateAvailable == false {
-                    isCheckingForUpdate = false
-                    return
+                    return "Up to date"
                 }
-            }
-        }
-        if let featureClient = container.nativeGatewayClient?.featureClient {
-            do {
-                let output = try await featureClient.cliExec(argv: ["update", "--check"], timeout: 120)
-                let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                updateCheckResult = trimmed.isEmpty ? "Update check complete" : trimmed
-            } catch {
-                updateCheckResult = "Check failed: \(error.localizedDescription)"
-            }
-        } else {
-            let relayBase = settingsStore.settings.relayConfiguration.activeBaseURLString
-                ?? pairingStore.pairedRelayConfiguration?.baseURLString
-            guard let relayBase else { return }
-            let token = await sessionStore.currentAccessToken()
-            let client = RelayAPIClient { relayBase }
-
-            struct EmptyRequest: Encodable {}
-            struct UpdateStatus: Decodable {
-                let status: String?
-                let message: String?
-            }
-            do {
-                let status: UpdateStatus = try await client.postGateway(
-                    path: "gw/update/check",
-                    body: EmptyRequest(),
-                    accessToken: token ?? ""
-                )
-                updateCheckResult = status.message ?? status.status ?? "Update check complete"
-            } catch {
-                updateCheckResult = "Check failed: \(error.localizedDescription)"
+                return "Update check complete"
             }
         }
 
-        isCheckingForUpdate = false
-        // Auto-clear result after 8 seconds
-        try? await Task.sleep(for: .seconds(8))
-        updateCheckResult = nil
+        // Nothing is paired. Say it plainly instead of returning without a word.
+        return "No daemon is paired, so there is nothing to ask."
     }
 
     private func updateAgent() async {
