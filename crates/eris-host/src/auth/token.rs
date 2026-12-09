@@ -40,14 +40,18 @@ pub const ACCESS_TTL: Duration = Duration::from_secs(60 * 60);
 /// Refresh token lifetime: thirty days, per device.
 pub const REFRESH_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// How long a retired verifier keeps answering "revoked" before it is swept.
+/// How long a retired verifier keeps its row before it is swept.
 ///
-/// Ten minutes: long enough that a rotation or a revoke this process just
-/// performed still reads as retired rather than unknown to a caller holding
-/// the old bearer, short enough that a refresh every hour does not leave a
-/// growing pile of hashes behind it. The device listener maps both answers to
-/// `token_invalid`, so the wire sees one code either way.
-pub const RETIRED_GRACE: Duration = Duration::from_secs(10 * 60);
+/// This MUST exceed [`RotationGrace::window`], and it is what actually decides whether a
+/// retired refresh token can still answer: the sweep deletes the row, and a deleted row
+/// cannot be verified inside any grace. Ten minutes was the number, and it silently capped
+/// the rotation grace at ten minutes however the grace was written - widening one without
+/// the other would have changed nothing.
+///
+/// The cost of a long window is stored hashes, not authority: these rows are retired, so
+/// the only thing they can still do is answer a refresh inside the grace. Sweeping is
+/// best effort, so the set stays bounded in practice.
+pub const RETIRED_GRACE: Duration = Duration::from_secs(25 * 60 * 60);
 
 /// Which token this is. Stored, so a refresh token cannot be used as an access
 /// token even if it leaks.
@@ -286,11 +290,26 @@ pub struct TokenService {
 pub struct RotationGrace;
 
 impl RotationGrace {
-    /// Sixty seconds: long enough for a retry or a second lane to land, short
-    /// enough that a stolen retired token is a nuisance rather than a key.
+    /// A day: long enough that a client which never received its replacement token can
+    /// still recover, rather than being locked out of its own daemon.
+    ///
+    /// Sixty seconds was the number, justified as "long enough for a retry or a second
+    /// lane to land". That is the wrong shape for the failure that actually happens.
+    /// Rotation retires the presented token immediately and returns the replacement in
+    /// the response - so a phone that loses that response, which is ordinary when the
+    /// VPN link blips during launch, is left holding a token this daemon has already
+    /// retired and a replacement it never saw. Sixty seconds covers a race between two
+    /// callers; it does not cover the operator picking the phone up again in five
+    /// minutes, and the client's response to the resulting 401 is to discard the pairing.
+    ///
+    /// The cost is bounded and asymmetric. A retired token that leaks is usable for a day
+    /// instead of a minute, on a listener that is already loopback or a private VPN and
+    /// already requires the access token for everything else. A phone that cannot reach
+    /// its own daemon until somebody re-pairs it by hand is the worse failure, and it is
+    /// the one that was happening.
     #[must_use]
     pub fn window() -> time::Duration {
-        time::Duration::seconds(60)
+        time::Duration::hours(24)
     }
 }
 
