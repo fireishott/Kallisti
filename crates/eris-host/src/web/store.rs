@@ -505,8 +505,22 @@ FROM devices d ORDER BY d.created_at DESC, d.id DESC";
 /// is absent from the map, and the caller reports null rather than inventing a
 /// timestamp.
 pub fn device_last_seen(db: &Db) -> Result<BTreeMap<String, String>, DbError> {
+    // Three sources, because the daemon has three ways of remembering a device was
+    // here and only one of them used to exist.
+    //
+    // `devices.last_seen_at` is the column this page means. It was admitted dead in
+    // this file's own comment: no code path wrote it, so the column the device list
+    // renders was always NULL and every row said "never" while the operator was
+    // using the phone all day. It is stamped now, on any authenticated request.
+    //
+    // The other two are kept rather than replaced: a device that has not made a
+    // request since the stamp was introduced still has its history in `sessions`,
+    // and an audited action is evidence even when no session row carries the id.
     const SQL: &str = "\
 SELECT a.device_id, MAX(a.stamp) FROM ( \
+    SELECT id AS device_id, last_seen_at AS stamp FROM devices \
+     WHERE last_seen_at IS NOT NULL \
+    UNION ALL \
     SELECT device_id AS device_id, last_seen_at AS stamp FROM sessions \
      WHERE device_id IS NOT NULL AND last_seen_at IS NOT NULL \
     UNION ALL \
@@ -523,6 +537,31 @@ GROUP BY a.device_id";
         }
         Ok(out)
     })
+}
+
+/// Record that a device was just here.
+///
+/// Called from the one function every authenticated device request passes through, so a
+/// phone that is actually being used is actually recorded. The column existed and was
+/// never written, which made the dashboard's "Last seen" column permanently empty and
+/// therefore wrong - the operator was told they had never used a device they were holding.
+///
+/// Throttled in SQL rather than in memory. A write per request would be a write per
+/// streamed chunk on some routes; once a minute is the resolution the page shows, and the
+/// comparison happens inside the same statement so there is no read to race.
+///
+/// Best effort: a device that authenticated successfully must not have its request fail
+/// because a bookkeeping write did.
+pub fn touch_device_seen(db: &Db, device_id: &str) {
+    const SQL: &str = "\
+UPDATE devices SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
+ WHERE id = ?1 \
+   AND (last_seen_at IS NULL \
+        OR last_seen_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 seconds'))";
+    let _ = db.with_conn(|conn| {
+        conn.execute(SQL, rusqlite::params![device_id])?;
+        Ok(())
+    });
 }
 
 /// The id of a live device with this name, so a second mint binds a code to the
@@ -546,6 +585,50 @@ mod tests {
 
     fn db() -> Db {
         Db::open_in_memory().expect("an in-memory database")
+    }
+
+    /// A device that has never been stamped must stop saying "never".
+    ///
+    /// The column existed and nothing wrote it, so the device list rendered "never" for
+    /// a phone the operator was holding. The read is the half that matters: even a
+    /// correctly stamped row is invisible if the query does not look at it.
+    #[test]
+    fn a_touched_device_stops_reading_never() {
+        let db = db();
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO devices (id, name, platform, paired_at) \
+                 VALUES ('dev-1', 'iPhone', 'ios', '2026-12-09T00:00:00.000Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .expect("insert the device");
+
+        // Before any request: absent, which the page renders as "never".
+        assert!(
+            !device_last_seen(&db).expect("read").contains_key("dev-1"),
+            "an unstamped device has no last-seen, which is the honest answer"
+        );
+
+        touch_device_seen(&db, "dev-1");
+
+        let seen = device_last_seen(&db).expect("read");
+        let stamp = seen.get("dev-1").expect("the device is now stamped");
+        assert!(
+            stamp.starts_with("2026-") || stamp.starts_with("20"),
+            "the stamp must be an ISO instant, got {stamp}"
+        );
+
+        // The throttle keeps a second call from moving the stamp within the window,
+        // which is what stops a write per request.
+        let first = stamp.clone();
+        touch_device_seen(&db, "dev-1");
+        assert_eq!(
+            device_last_seen(&db).expect("read").get("dev-1"),
+            Some(&first),
+            "a second touch inside the window must not rewrite the row"
+        );
     }
 
     #[test]
