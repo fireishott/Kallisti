@@ -11,7 +11,13 @@ name: release
 # Each tarball holds a single `eris` binary at its root.
 
 on:
+  # A branch push does not build; it reconciles. The daemon's build number lives
+  # in BUILD and its version in Cargo.toml, so those two files are the source of
+  # truth and the published release should follow them without anyone remembering
+  # to tag. The `sync` job below is that step.
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -24,8 +30,67 @@ permissions:
   contents: write
 
 jobs:
+  # Keep the published release in step with what the daemon says it is.
+  #
+  # This exists because it was manual and therefore skipped: builds 231 through
+  # 240 were deployed and never tagged, so every update check correctly reported
+  # "nothing newer" and the update button looked broken. The daemon cannot fix
+  # that from its side - it reads releases, it does not publish them - so the
+  # reconciliation belongs here, next to the thing that publishes.
+  sync:
+    name: reconcile the release with BUILD
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out which release this tree identifies
+        id: want
+        run: |
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+          build=$(tr -dc '0-9' < BUILD)
+          if [ -z "$version" ]; then
+            echo "::error::no workspace version in Cargo.toml"
+            exit 1
+          fi
+          if [ -z "$build" ]; then
+            echo "::error::no build number in BUILD"
+            exit 1
+          fi
+          tag="v${version}-build.${build}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "this tree is $tag"
+
+      - name: Publish it, if it is not already published with its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.want.outputs.tag }}"
+          # A tag can exist with no assets when a build failed, so the test is the
+          # asset count rather than the tag. Republishing is what heals that.
+          assets=$(gh release view "$tag" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
+          if [ "${assets:-0}" -ge 1 ]; then
+            echo "$tag is already published with $assets assets; nothing to do"
+            exit 0
+          fi
+          # The build job checks out the tag, so it has to exist first. A push made
+          # with GITHUB_TOKEN deliberately does not trigger workflows, so creating
+          # it here does not start the build - the dispatch below does.
+          git tag "$tag" 2>/dev/null || true
+          git push origin "$tag" 2>/dev/null || true
+          gh workflow run release.yml --ref main -f tag="$tag"
+          echo "dispatched the asset build for $tag"
+
   build:
     name: linux-${{ matrix.arch }}
+    # Only a tag, or a dispatch that names one. The branch push is the sync job's
+    # turn; building there would publish an untagged tree.
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
