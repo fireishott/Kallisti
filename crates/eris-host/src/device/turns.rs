@@ -2331,6 +2331,20 @@ impl TurnHub {
         if let Ok(Some(seq)) = store.append(&job_id, FrameKind::Start, &opening) {
             publish(&sender, seq, FrameKind::Start, opening);
         }
+        // Phase clock for the work between "the turn exists" and "the provider is asked".
+        //
+        // A turn that sits here emits one `turn.start` frame and nothing else, so from the
+        // phone it is indistinguishable from a provider that never answered - and the
+        // report was "both models stall", which cannot be a provider. Naming the phase is
+        // the difference between a diagnosis and a guess.
+        let prep = std::time::Instant::now();
+        let phase = |name: &str| {
+            tracing::info!(
+                phase = name,
+                ms = prep.elapsed().as_millis() as u64,
+                "turn preparation"
+            );
+        };
 
         // The identity: read from the file now, on this turn, so an edit is live
         // without a restart. `None` is the ordinary "no persona" case and the
@@ -2422,6 +2436,7 @@ impl TurnHub {
         // lesson, and `read_skill` is a read with no approval to park. The catalog
         // is names and descriptions only; a body is read on demand, within the
         // same caps as the dashboard.
+        phase("persona");
         let skills_enabled = crate::skills::enabled(
             crate::web::store::settings_get(store.db(), crate::skills::SETTING_ENABLED)
                 .ok()
@@ -2440,6 +2455,7 @@ impl TurnHub {
             skills_dir.as_deref(),
             conversation.as_ref().map(|turn| turn.question.as_str()),
         );
+        phase("skills_catalog");
         let skills = skills_catalog
             .is_some()
             .then(|| crate::skills::Access::new(store.db().clone(), skills_dir.clone()));
@@ -2490,6 +2506,7 @@ impl TurnHub {
             None => system,
         };
 
+        phase("memory_and_roster");
         // The database the dispatch desk will write with. Cloned here because
         // `store` itself is moved into the writer below.
         let desk_db = store.db().clone();
