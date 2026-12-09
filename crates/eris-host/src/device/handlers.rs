@@ -92,14 +92,20 @@ pub(crate) fn authenticate(
             "the Authorization header must carry a Bearer access token",
         )
     })?;
-    TokenService::new(service.engine().db().clone())
+    let token = TokenService::new(service.engine().db().clone())
         .verify_access(presented)
         .map_err(|_| {
             DeviceError::unauthorized(
                 "token_invalid",
                 "the access token does not verify: it is unknown, expired, or revoked",
             )
-        })
+        })?;
+    // Every authenticated device request passes through here, which is the only place a
+    // "last seen" can honestly come from. It used to be recorded by one legacy route the
+    // app never called, so the device list said "never" for a phone in the operator's
+    // hand. Best effort and throttled; see `touch_device_seen`.
+    crate::web::store::touch_device_seen(service.engine().db(), token.device_id());
+    Ok(token)
 }
 
 /// The scope check, as a 403 rather than a 401: the token is real, it just is not
@@ -2162,13 +2168,31 @@ pub async fn events(
         Box::pin(base.map(|frame| Ok::<_, Infallible>(frame_event(&frame))))
     };
 
-    Sse::new(stream)
+    // Tell every layer between this process and the phone not to hold bytes.
+    //
+    // An event stream is only useful if each event arrives as it is written, and a
+    // reverse proxy that buffers will hold the first tokens behind whichever threshold it
+    // chose. `X-Accel-Buffering: no` is the nginx-family hint, and `Cache-Control: no-cache`
+    // is the one a generic cache respects; neither is set by the SSE type, so a phone that
+    // reaches this daemon through a proxy sees first-token latency that the daemon cannot
+    // measure or explain.
+    let mut response = Sse::new(stream)
         .keep_alive(
             KeepAlive::new()
                 .interval(std::time::Duration::from_secs(KEEP_ALIVE_SECONDS))
                 .text("keep-alive"),
         )
-        .into_response()
+        .into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache, no-transform"),
+    );
+    headers.insert(
+        axum::http::HeaderName::from_static("x-accel-buffering"),
+        axum::http::HeaderValue::from_static("no"),
+    );
+    response
 }
 
 // ---------------------------------------------------------------------------
