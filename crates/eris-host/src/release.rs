@@ -635,7 +635,10 @@ mod tests {
     #[test]
     fn being_ahead_is_distinguishable_from_being_current() {
         // Running 1.11.0 build 240, newest published is 1.11.0 build 230.
-        assert!(!super::is_newer("1.11.0", 230, "1.11.0", 240), "230 is not newer");
+        assert!(
+            !super::is_newer("1.11.0", 230, "1.11.0", 240),
+            "230 is not newer"
+        );
         assert!(
             super::is_newer("1.11.0", 240, "1.11.0", 230),
             "the running build is newer, which is what `ahead` reports"
