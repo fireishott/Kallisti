@@ -54,6 +54,13 @@ enum ErisRoute: Equatable, Sendable {
     case updateCheck
     /// `POST /v1/rpc` - the envelope every method speaks.
     case rpc
+    /// `POST /v1/turns/{id}/answer` - settle the question a turn is parked on.
+    ///
+    /// A parked turn blocks its thread until somebody answers, so a phone that can see
+    /// the question and not answer it leaves the turn waiting out its deadline while the
+    /// operator believes they replied. That is what happened: the protocol carried a
+    /// silent default for this and the real client never overrode it.
+    case turnAnswer(turnID: String)
     /// `POST /v1/gw/update/apply` - install the available build.
     case updateApply
     /// `GET /v1/gw/update/progress` - how that install is going.
@@ -148,6 +155,8 @@ enum ErisRoute: Equatable, Sendable {
             return "/v1/gw/update/check"
         case .rpc:
             return "/v1/rpc"
+        case .turnAnswer(let turnID):
+            return "/v1/turns/\(Self.segment(turnID))/answer"
         case .updateApply:
             return "/v1/gw/update/apply"
         case .updateProgress:
@@ -209,7 +218,7 @@ enum ErisRoute: Equatable, Sendable {
              .compressConversation, .updateSettings, .rpc, .updateApply,
              .uploadAttachment,
              .decideApproval, .sensorLocation, .sensorHealth, .inboxAction, .createNote,
-             .setModel, .setAux:
+             .setModel, .setAux, .turnAnswer:
             return "POST"
         case .updateNote, .updateCron, .renameConversation:
             return "PATCH"
@@ -741,6 +750,29 @@ actor ErisClient {
     ///
     /// A second cancel is the daemon's `409 turn_not_cancellable`, surfaced as
     /// `ErisError.server(status: 409, code: "turn_not_cancellable", ...)`.
+    /// `POST /v1/turns/{id}/answer` - settle the question this turn is parked on.
+    ///
+    /// The daemon takes either a picked choice or typed words, never an empty answer, and
+    /// refuses one carrying neither. A choice travels as `labels` separated by the unit
+    /// separator, the same wire shape the dashboard posts, so one card serves both
+    /// surfaces.
+    ///
+    /// This existed only as a protocol default that did nothing, which is why a parked
+    /// turn never resumed: the app reported the answer accepted and sent no request.
+    func answerTurn(turnID: String, choice: String?, typed: String?) async throws {
+        var form: [String: String] = [:]
+        if let choice, !choice.isEmpty {
+            form["labels"] = choice
+        }
+        if let typed, !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            form["text"] = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !form.isEmpty else {
+            throw ErisError.transport("an answer needs a choice or some words")
+        }
+        _ = try await send(route: .turnAnswer(turnID: turnID), form: form)
+    }
+
     func cancel(turnID: String) async throws {
         _ = try await send(route: .cancel(turnID: turnID), form: nil)
     }

@@ -716,6 +716,29 @@ final class ErisHeraldClient: HeraldClientProtocol {
         }
     }
 
+    /// Answer the question a turn is parked on.
+    ///
+    /// `requestID` is `<turn id>.<question index>`, built by the daemon when it emitted the
+    /// question, so the turn id is recoverable from it. Turn ids are UUIDs and carry no
+    /// dots, which is what makes the last dot the separator rather than a guess.
+    ///
+    /// This was a protocol default that did nothing. The card appeared, the operator
+    /// answered, the log said "turn unblocked", and no request was ever sent - so the turn
+    /// sat until its deadline and the operator was told they had not replied.
+    func respondToClarify(requestID: String, answer: String) async throws {
+        guard let split = requestID.lastIndex(of: ".") else {
+            throw ErisHeraldError.notConnected
+        }
+        let turnID = String(requestID[requestID.startIndex..<split])
+        guard !turnID.isEmpty else { throw ErisHeraldError.notConnected }
+        guard let client = await pairedClient() else { throw ErisHeraldError.notConnected }
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ErisHeraldError.notConnected }
+        // A label the question offered travels as a choice; anything else is typed. The
+        // daemon accepts either, and sends neither an empty answer nor both.
+        try await client.answerTurn(turnID: turnID, choice: trimmed, typed: nil)
+    }
+
     func loadOlder(conversationID: UUID, before: String) async -> (messages: [Message], hasMore: Bool) {
         guard let client = await pairedClient(),
               let erisID = conversationIDByLocalID[conversationID],
