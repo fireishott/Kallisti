@@ -1,0 +1,86 @@
+#!/bin/bash
+# Ship the daemon and prove the published release matches what got installed.
+#
+# The order matters and it is the whole point of this script:
+#
+#   1. gates,
+#   2. add 1 to BUILD,
+#   3. push - which is what makes the release,
+#   4. WAIT for that release to carry its assets,
+#   5. only then deploy,
+#   6. confirm the running binary is the build the release describes.
+#
+# Step 4 is the part that was missing. Deploying a build whose release was never
+# published is how ten builds reached this host while the updater kept saying
+# there was nothing newer: the daemon reads releases, it does not publish them,
+# and nothing connected the two.
+#
+# Refuses to run on a dirty tree, because a build number is only meaningful if the
+# commit that carries it is the commit that was built.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
+die() { printf 'ABORT: %s\n' "$*" >&2; exit 1; }
+
+export PATH="$HOME/.cargo/bin:$PATH"
+
+# --- 0. a clean tree --------------------------------------------------------
+[ -z "$(git status --porcelain)" ] || die "the tree is dirty; commit or stash first"
+
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+[ "$BRANCH" = "main" ] || die "on $BRANCH, not main"
+
+# --- 1. gates ---------------------------------------------------------------
+say "gates"
+cargo fmt --check || die "cargo fmt"
+bash scripts/check-namespace.sh || die "namespace"
+bash scripts/check-identifiers.sh || die "identifiers"
+cargo clippy --workspace --all-targets -- -D warnings || die "clippy"
+cargo test -p eris-host --lib --quiet || die "daemon tests"
+say "gates passed"
+
+# --- 2. the next build number ----------------------------------------------
+CURRENT=$(tr -dc '0-9' < BUILD)
+NEXT=$((CURRENT + 1))
+printf '%s\n' "$NEXT" > BUILD
+VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+TAG="v${VERSION}-build.${NEXT}"
+say "build ${CURRENT} -> ${NEXT} (${TAG})"
+
+# --- 3. push, which is what publishes --------------------------------------
+git add BUILD
+git -c user.name="${GIT_AUTHOR_NAME:-FIH Assistant}" \
+    -c user.email="${GIT_AUTHOR_EMAIL:-fihassistant@icloud.com}" \
+    commit -q -m "build(daemon): ${NEXT}"
+git push -q origin main
+say "pushed; waiting for the release to publish"
+
+# --- 4. wait for the release to carry assets -------------------------------
+# The sync job on main dispatches the asset build, and that takes a few minutes.
+# Bounded: a release that never appears is a failure to report, not something to
+# paper over by deploying anyway.
+command -v gh >/dev/null || die "gh is not installed, so the release cannot be confirmed"
+DEADLINE=$(( $(date +%s) + 900 ))
+ASSETS=0
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+  ASSETS=$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
+  if [ "${ASSETS:-0}" -ge 1 ]; then break; fi
+  sleep 15
+done
+[ "${ASSETS:-0}" -ge 1 ] || die "no assets on ${TAG} after 15 minutes; the release did not publish, so the updater would not see this build"
+say "${TAG} published with ${ASSETS} assets"
+
+# --- 5. deploy -------------------------------------------------------------
+bash scripts/deploy.sh --wait 420
+
+# --- 6. the running binary is the published build --------------------------
+RUNNING=$("$HOME/.local/opt/kallisti/bin/eris" version 2>/dev/null || echo "")
+case "$RUNNING" in
+  *"build ${NEXT}"*) say "deployed: ${RUNNING}" ;;
+  *) die "the running daemon reports '${RUNNING}', not build ${NEXT}" ;;
+esac
+
+say "shipped ${TAG}: published and deployed, and they agree"
