@@ -64,15 +64,24 @@ say "pushed; waiting for the release to publish"
 # Bounded: a release that never appears is a failure to report, not something to
 # paper over by deploying anyway.
 command -v gh >/dev/null || die "gh is not installed, so the release cannot be confirmed"
+# Both architectures, by name. A count of one is a HALF-published release: the two
+# matrix jobs upload independently, so waiting for "some asset" deploys into a
+# window where one architecture has nothing to download. The first run of this
+# script did exactly that and counted two.
 DEADLINE=$(( $(date +%s) + 900 ))
-ASSETS=0
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-  ASSETS=$(gh release view "$TAG" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
-  if [ "${ASSETS:-0}" -ge 1 ]; then break; fi
+  names=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+  if printf '%s\n' "$names" | grep -qx "eris-${TAG}-linux-x86_64.tar.gz" &&
+     printf '%s\n' "$names" | grep -qx "eris-${TAG}-linux-aarch64.tar.gz"; then
+    say "${TAG} published for both architectures"
+    break
+  fi
   sleep 15
 done
-[ "${ASSETS:-0}" -ge 1 ] || die "no assets on ${TAG} after 15 minutes; the release did not publish, so the updater would not see this build"
-say "${TAG} published with ${ASSETS} assets"
+names=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+printf '%s\n' "$names" | grep -qx "eris-${TAG}-linux-x86_64.tar.gz" &&
+  printf '%s\n' "$names" | grep -qx "eris-${TAG}-linux-aarch64.tar.gz" ||
+  die "${TAG} is missing an architecture after 15 minutes; the updater would offer this build to a host that cannot download it"
 
 # --- 5. deploy -------------------------------------------------------------
 bash scripts/deploy.sh --wait 420
