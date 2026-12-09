@@ -30,8 +30,9 @@ struct PairingSurvivesBlipTests {
         let second = ErisDaemonStore.verifyBackoffMs(1)
         #expect(first > 0)
         #expect(second > first, "a second attempt should wait longer than the first")
-        // Total wait across the attempts must stay well under a second of a user's time.
-        let total = (0..<ErisDaemonStore.verifyAttempts).reduce(0) {
+        // Three attempts means two waits, not three: the last attempt is not followed by
+        // one. Summing every index over-counts by a whole wait.
+        let total = (0..<(ErisDaemonStore.verifyAttempts - 1)).reduce(0) {
             $0 + ErisDaemonStore.verifyBackoffMs($1)
         }
         #expect(total <= 3_000, "launch must not appear hung; total wait was \(total)ms")
