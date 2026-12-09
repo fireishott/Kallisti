@@ -7770,6 +7770,19 @@ fn build_update_card(state: &AppState) -> UpdateCard {
             .map(|release| release.notes.clone())
             .unwrap_or_default(),
         update_available,
+        // Running a build that was never published is the normal state on a host that
+        // deploys from source. Say so instead of claiming the old release is current.
+        //
+        // `is_newer` asked the other way round answers "is what I run newer than what is
+        // published", which is the question the card was failing to ask.
+        ahead: latest.is_some_and(|release| {
+            crate::release::is_newer(
+                crate::admin::VERSION,
+                crate::admin::BUILD,
+                &release.version,
+                release.build,
+            )
+        }),
         // A card rendered from the stored manifest is a cache read, never a live
         // confirmation, so `checked` is false until the button says otherwise.
         checked: false,

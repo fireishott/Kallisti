@@ -2759,6 +2759,14 @@ pub struct UpdateCard {
     pub latest_notes: String,
     /// Whether that release is newer than this process.
     pub update_available: bool,
+    /// Whether this process is NEWER than the newest published release.
+    ///
+    /// A distinct fact from "not newer", and the card used to conflate them: anything
+    /// that was not an available update rendered "this is what you run", which is a lie
+    /// on a host running a build that was never published. The updater then looks broken
+    /// because it says there is nothing to do while showing a release older than the one
+    /// in front of the operator.
+    pub ahead: bool,
     /// Whether the manifest was confirmed against GitHub on the last check.
     pub checked: bool,
     /// `github`, `cache` or `none`.
@@ -5781,6 +5789,12 @@ fn update_card(view: &SettingsView) -> Markup {
                         code { (tag) }
                         @if card.update_available {
                             " " span .tag { "available" }
+                        } @else if card.ahead {
+                            /* The running build is newer than anything published. Saying
+                               "this is what you run" here was false and made the updater
+                               look broken: it read as "you are current" while naming a
+                               release older than the binary in front of the operator. */
+                            " " span .tag { "older than what you run" }
                         } @else {
                             " " span .tag { "this is what you run" }
                         }

@@ -711,12 +711,18 @@ struct ErisUpdateCheck: Decodable, Equatable, Sendable {
     let build: Int?
     let updateAvailable: Bool?
     let canInstall: Bool?
+    /// Whether the daemon runs a build newer than the newest published release.
+    ///
+    /// `updateAvailable == false` cannot distinguish "you are current" from "you are
+    /// ahead of anything published", and the second is the normal state on a host that
+    /// deploys from source.
+    let ahead: Bool?
     let blocker: String?
     let note: String?
     let latest: Release?
 
     private enum CodingKeys: String, CodingKey {
-        case version, build, blocker, note, latest
+        case version, build, blocker, note, latest, ahead
         case updateAvailable = "update_available"
         case canInstall = "can_install"
     }
