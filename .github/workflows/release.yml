@@ -71,11 +71,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ steps.want.outputs.tag }}"
-          # A tag can exist with no assets when a build failed, so the test is the
-          # asset count rather than the tag. Republishing is what heals that.
-          assets=$(gh release view "$tag" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
-          if [ "${assets:-0}" -ge 1 ]; then
-            echo "$tag is already published with $assets assets; nothing to do"
+          # Both architectures, by name, not a count.
+          #
+          # The two matrix jobs upload independently, so "at least one asset" is a
+          # half-published release: a host on the other architecture is offered a
+          # build with nothing to download. Testing the tag alone is wrong the other
+          # way, because a failed build leaves a tag with no assets and republishing
+          # is what heals it.
+          names=$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          have() { printf '%s\n' "$names" | grep -qx "$1"; }
+          if have "eris-${tag}-linux-x86_64.tar.gz" && have "eris-${tag}-linux-aarch64.tar.gz"; then
+            echo "$tag is already published for both architectures; nothing to do"
             exit 0
           fi
           # The build job checks out the tag, so it has to exist first. A push made
