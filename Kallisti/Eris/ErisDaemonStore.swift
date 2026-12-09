@@ -170,7 +170,7 @@ final class ErisDaemonStore {
     /// This is the daemon saying "not this token", and the useful thing to keep is the
     /// address: the pair is one code away, and making the operator find the host again
     /// is the part that actually costs them.
-    private func expirePairing(reason: String, code: String) async {
+    private func expirePairing(reason: String, code: String?) async {
         await tokenStore.clear()
         defaults.removeObject(forKey: DefaultsKey.lastSession)
         sensorUpload?.stop()
