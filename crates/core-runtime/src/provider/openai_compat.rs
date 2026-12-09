@@ -84,6 +84,23 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// conversation row on `streaming` forever.
 const STREAM_STALL: Duration = Duration::from_secs(60);
 
+/// How long the provider has to start answering at all.
+///
+/// `STREAM_STALL` bounds the silence *between* events, which only helps once a response
+/// exists. Nothing bounded the wait for the response to begin, and the client's
+/// `connect_timeout` covers the TCP connect rather than the answer. So a backend that
+/// accepts the connection and then never sends headers - a proxy in front of a model
+/// server that has died does exactly this - left the turn waiting with no bound at all.
+///
+/// Observed: a turn sat with one `round` frame and no output for over nine minutes, and
+/// was still `running` after the backend was restored, because the request had been made
+/// against a socket that would never answer.
+///
+/// Two minutes, matching the other provider bound: long enough for a model that has to
+/// cold-load thirty gigabytes of weights before it can emit anything, short enough that a
+/// dead backend is reported instead of freezing the conversation.
+const FIRST_RESPONSE: Duration = Duration::from_secs(120);
+
 /// How long one pooled connection may sit idle before it stops being offered to
 /// the next request.
 ///
@@ -733,10 +750,29 @@ impl OpenAiCompatProvider {
             for (name, value) in self.vendor_headers() {
                 pending = pending.header(name, value);
             }
-            let sent = pending.json(&body).send().await;
+            // Bounded, because a provider that never starts answering would otherwise
+            // hold this turn forever. A server that accepts the connection and sends no
+            // headers is the shape a dead backend behind a live proxy takes.
+            let sent = tokio::time::timeout(FIRST_RESPONSE, pending.json(&body).send()).await;
             let response = match sent {
-                Ok(response) => response,
-                Err(error)
+                // No response at all before the deadline. Retried like any other timeout,
+                // then reported as one: "the provider did not answer" is a different fact
+                // from "the provider answered with nothing", and the operator can act on it.
+                Err(_deadline) => {
+                    if worth_another_attempt(attempt, false, true, false) {
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(classify::classify_transport(
+                        classify::TransportFailure::Timeout,
+                        &format!(
+                            "the provider did not begin answering within {} seconds: no response                              headers were received, so the request was abandoned",
+                            FIRST_RESPONSE.as_secs()
+                        ),
+                    ));
+                }
+                Ok(Ok(response)) => response,
+                Ok(Err(error))
                     if worth_another_attempt(
                         attempt,
                         error.is_connect(),
@@ -747,7 +783,7 @@ impl OpenAiCompatProvider {
                     attempt += 1;
                     continue;
                 }
-                Err(error) => {
+                Ok(Err(error)) => {
                     return Err(classify::classify_request_failure(
                         error.is_connect(),
                         error.is_timeout(),
