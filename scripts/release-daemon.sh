@@ -52,9 +52,10 @@ say "build ${CURRENT} -> ${NEXT} (${TAG})"
 
 # --- 3. push, which is what publishes --------------------------------------
 git add BUILD
-git -c user.name="${GIT_AUTHOR_NAME:-FIH Assistant}" \
-    -c user.email="${GIT_AUTHOR_EMAIL:-fihassistant@icloud.com}" \
-    commit -q -m "build(daemon): ${NEXT}"
+# Takes the identity from the local git config rather than naming one here: the
+# identifier gate scans the tracked tree, and an address in a script ships with
+# the source.
+git commit -q -m "build(daemon): ${NEXT}"
 git push -q origin main
 say "pushed; waiting for the release to publish"
 
