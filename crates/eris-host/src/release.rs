@@ -625,6 +625,39 @@ pub fn client() -> Result<reqwest::Client, ReleaseError> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The card used to conflate two different facts.
+    ///
+    /// "This release is not newer than me" covers both "I am on it" and "I am past it",
+    /// and the card rendered both as "this is what you run". On a host that deploys from
+    /// source the second is the normal state, so the updater looked broken while naming a
+    /// release older than the running binary.
+    #[test]
+    fn being_ahead_is_distinguishable_from_being_current() {
+        // Running 1.11.0 build 240, newest published is 1.11.0 build 230.
+        assert!(!super::is_newer("1.11.0", 230, "1.11.0", 240), "230 is not newer");
+        assert!(
+            super::is_newer("1.11.0", 240, "1.11.0", 230),
+            "the running build is newer, which is what `ahead` reports"
+        );
+
+        // On the released build both questions are false: this is what you run.
+        assert!(!super::is_newer("1.11.0", 230, "1.11.0", 230));
+        assert!(!super::is_newer("1.11.0", 230, "1.11.0", 230));
+
+        // And a genuine update is still one-directional.
+        assert!(super::is_newer("1.11.0", 241, "1.11.0", 240));
+        assert!(!super::is_newer("1.11.0", 240, "1.11.0", 241));
+    }
+
+    /// Version outranks build, so a newer version with an older build number is still an
+    /// update. The tags on this repo really do look like that.
+    #[test]
+    fn a_newer_version_wins_over_an_older_build_number() {
+        assert!(super::is_newer("1.11.0", 230, "1.7.4", 240));
+        assert!(!super::is_newer("1.7.4", 240, "1.11.0", 230));
+    }
+
     use super::*;
 
     fn stamp(seconds: i64) -> OffsetDateTime {

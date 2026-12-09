@@ -844,7 +844,15 @@ struct SettingsScreen: View {
                         ? "Update available: \(version)"
                         : "Update available: \(version) (blocked by policy)"
                 }
-                return answer.updateAvailable == false ? "Up to date" : "Update check complete"
+                if answer.updateAvailable == false {
+                    // "Up to date" is the wrong sentence for a build that was never
+                    // published: it reads as reassurance while the newest release named
+                    // beside it is older than what is running.
+                    return answer.ahead == true
+                        ? "You are ahead of the newest published release."
+                        : "Up to date"
+                }
+                return "Update check complete"
             } catch {
                 // Reported rather than discarded. A 401 here means the pair is dead, and
                 // saying so is the only way the operator learns to re-pair.

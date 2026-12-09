@@ -727,6 +727,17 @@ fn check_body(
             "has_checksum": release.has_checksum,
         })),
         "can_install": update_available && blocker.is_none(),
+        // Whether this daemon is running a build NEWER than the newest published
+        // release. `update_available: false` alone cannot say that, and a phone that
+        // shows "up to date" while naming an older release reads as broken.
+        "ahead": latest.is_some_and(|release| {
+            crate::release::is_newer(
+                crate::admin::VERSION,
+                crate::admin::BUILD,
+                &release.version,
+                release.build,
+            )
+        }),
         "blocker": blocker,
         "note": note,
         "data": envelope,
