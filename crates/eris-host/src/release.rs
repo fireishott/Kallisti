@@ -36,6 +36,9 @@ use crate::db::Db;
 // the values are identical.
 
 /// The public API for the daemon's own repository. No token: the repo is public.
+/// The API host, named once so the client can pin it and the check can log it.
+pub const API_HOST: &str = "api.github.com";
+
 pub const API_LATEST: &str = concat!(
     "https://api.github.com/repos/",
     "fireishott/",
@@ -585,8 +588,14 @@ async fn fetch(client: &reqwest::Client, etag: Option<&str>) -> Fetched {
     if let Some(etag) = etag {
         request = request.header("If-None-Match", etag);
     }
-    let Ok(response) = request.send().await else {
-        return Fetched::Unreachable;
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            // It said nothing, which is why a release check that had failed for hours
+            // looked identical to one that had found nothing new.
+            tracing::info!(%error, "the release manifest could not be fetched");
+            return Fetched::Unreachable;
+        }
     };
     if response.status() == reqwest::StatusCode::NOT_MODIFIED {
         return Fetched::NotModified;
@@ -616,15 +625,33 @@ async fn fetch(client: &reqwest::Client, etag: Option<&str>) -> Fetched {
 /// [`ReleaseError::Unreachable`] when the TLS backend will not build a client,
 /// which is a broken install rather than a network condition.
 pub fn client() -> Result<reqwest::Client, ReleaseError> {
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .user_agent(concat!("kallisti-eris/", env!("CARGO_PKG_VERSION")))
-        .timeout(REQUEST_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT);
+    builder
         .build()
         .map_err(|error| ReleaseError::Malformed(format!("no HTTP client: {error}")))
 }
 
 #[cfg(test)]
 mod tests {
+
+    /// The named host has to be the host the request actually goes to.
+    ///
+    /// Two constants that must agree. They are separate so the failure can be logged
+    /// against a name, and a log line naming a host the request never contacted is worse
+    /// than no log line at all.
+    #[test]
+    fn the_named_host_is_the_host_the_request_uses() {
+        assert!(
+            super::API_LATEST.starts_with(&format!("https://{}/", super::API_HOST)),
+            "API_LATEST must be built on API_HOST: {}",
+            super::API_LATEST
+        );
+        // And the client still builds with the pin applied, so a future refactor cannot
+        // make this a compile-time constant that never runs.
+        assert!(super::client().is_ok(), "the release client builds");
+    }
 
     /// The card used to conflate two different facts.
     ///

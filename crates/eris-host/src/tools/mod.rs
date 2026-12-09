@@ -28,7 +28,18 @@ pub mod harness;
 pub const MAX_READ_BYTES: u64 = 256 * 1024;
 
 /// How long one command may run before `timeout` kills it.
-pub const COMMAND_TIMEOUT_SECS: u64 = 30;
+///
+/// Thirty seconds made a command that needed a minute into three round trips: the
+/// call was killed, the model was told it timed out, and the only way forward was
+/// `background` plus `process` polls. Each of those is a full provider round trip,
+/// and on a slow one that is a minute of waiting per extra trip - so a single 60
+/// second command cost several minutes and looked like the model being slow.
+///
+/// Two minutes is long enough that ordinary builds, test runs and remote reads
+/// finish in one call, and short enough that a genuinely hung command still ends.
+/// A turn that needs longer than this still has `background`, which is what it is
+/// for.
+pub const COMMAND_TIMEOUT_SECS: u64 = 120;
 
 /// How much of a command's output is handed back to the model.
 pub const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024;
@@ -700,7 +711,7 @@ pub fn specs_offering(mode: SandboxMode, agents: bool) -> Vec<ToolSpec> {
             name: "run_command".to_owned(),
             description: "Run a shell command on this host and return its output. \
                           Runs in the workspace with the daemon's own privileges. \
-                          A foreground command is capped at 30s and 64KB; for \
+                          A foreground command is capped at 120s and 64KB; for \
                           anything longer set background and use the `process` \
                           tool. Nothing is backgrounded automatically. \
                           Combine related commands into one call with `&&` or `;`. \
@@ -1825,6 +1836,25 @@ mod tests {
         assert!(
             failed.is_error,
             "a server-marked failure must not read as success"
+        );
+    }
+
+    /// The advertised cap must be the enforced cap.
+    ///
+    /// The description is what the model plans against: told 30s, it backgrounds a
+    /// command that needs 45 and pays two extra round trips for no reason. Told the truth,
+    /// it makes one call.
+    #[test]
+    fn the_command_cap_matches_what_the_tool_advertises() {
+        let description = super::specs(super::SandboxMode::Full)
+            .into_iter()
+            .find(|spec| spec.name == "run_command")
+            .expect("run_command is offered in Full")
+            .description;
+        assert!(
+            description.contains(&format!("capped at {}s", super::COMMAND_TIMEOUT_SECS)),
+            "the description must name the real cap ({}s): {description}",
+            super::COMMAND_TIMEOUT_SECS
         );
     }
 
