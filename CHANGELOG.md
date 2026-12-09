@@ -13,6 +13,30 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-09
+
+A parked question can be answered, and an install can install.
+
+- **A clarifying question could not be answered from the phone, and the turn waited
+  out its deadline.** `respondToClarify` existed only as a protocol default that did
+  nothing, and the paired client never overrode it, so the card appeared, the operator
+  answered, the log said the turn was unblocked, and no request was sent. The Eris
+  client answers now, against `POST /v1/turns/{id}/answer`, taking the turn id from the
+  question id the daemon issued.
+
+- **The update button could not install a release.** `start_install` handled a binary
+  somebody had already staged, or a refusal, and there was no third case, so a published
+  release with the helper installed fell through to "no newer release is published" while
+  naming the release it had just found. Nothing in the daemon ever wrote the helper's
+  `request.json`, which left the download, checksum, backup, swap and restart path
+  unreachable. It writes the request now and starts the unit.
+
+- **The button says what it will do.** It read "Install staged update" whatever it acted
+  on; with nothing staged it now names the release it will download.
+
+- **`run_command` says to combine related commands.** Each call is a full model round
+  trip, so four small reads in one command line cost one instead of four.
+
 ## [2.0.0] - 2026-12-09
 
 The version where the product started describing itself honestly.

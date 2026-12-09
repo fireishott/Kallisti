@@ -702,7 +702,13 @@ pub fn specs_offering(mode: SandboxMode, agents: bool) -> Vec<ToolSpec> {
                           Runs in the workspace with the daemon's own privileges. \
                           A foreground command is capped at 30s and 64KB; for \
                           anything longer set background and use the `process` \
-                          tool. Nothing is backgrounded automatically."
+                          tool. Nothing is backgrounded automatically. \
+                          Combine related commands into one call with `&&` or `;`. \
+                          Every call is a full round trip through the model, so four \
+                          small reads in one command line cost one round trip instead of \
+                          four - and on a local model a round trip is seconds, not \
+                          milliseconds. Split a call only when a later command depends on \
+                          reading an earlier one's output."
                 .to_owned(),
             parameters: serde_json::json!({
                 "type": "object",
