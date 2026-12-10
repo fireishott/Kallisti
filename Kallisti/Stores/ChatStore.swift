@@ -3015,16 +3015,25 @@ final class ChatStore {
                         // those over would blank the tool list out of a turn that
                         // ran sixty tools, which is exactly what the placeholder
                         // branch above does with them.
+                        //
+                        // The row is rebuilt from the terminal frame rather than the
+                        // merged one, because the merge needs the placeholder that is
+                        // no longer here.
+                        var restored = finalMessage
                         let carried = conv.messages[ghost]
-                        resolved.toolActivities = carried.toolActivities
-                        resolved.codeDiff = carried.codeDiff
-                        if resolved.reasoning.isEmpty {
-                            resolved.reasoning = carried.reasoning
+                        restored.toolActivities = carried.toolActivities
+                        restored.codeDiff = carried.codeDiff
+                        if restored.reasoning.isEmpty {
+                            restored.reasoning = carried.reasoning
                         }
-                        if resolved.attachments.isEmpty {
-                            resolved.attachments = carried.attachments
+                        if restored.attachments.isEmpty {
+                            restored.attachments = carried.attachments
                         }
-                        conv.messages[ghost] = resolved
+                        restored.isStreaming = false
+                        conv.messages[ghost] = restored
+                        isCredibleCompletion = !restored.content
+                            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || !restored.attachments.isEmpty
                     } else if alreadyShown {
                         if let ghost {
                             conv.messages[ghost].isStreaming = false
