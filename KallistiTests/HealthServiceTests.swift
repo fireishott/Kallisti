@@ -228,7 +228,8 @@ struct DaemonAPIURLTests {
         let base = URL(string: "https://host.tail4d497d.ts.net/v1")!
         for route in ["/v1/watch/pair", "/v1/speak", "/v1/transcribe", "/v1/speech"] {
             let url = base.daemonAPIURL(path: route)
-            #expect(url.path == "/v1" + route)
+            // The route names the prefix once, however the caller wrote it.
+            #expect(url.path == route)
             #expect(!url.path.contains("/v1/v1"))
         }
     }
