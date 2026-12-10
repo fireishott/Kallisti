@@ -2981,6 +2981,60 @@ final class ChatStore {
                 // status == .sending, found .delivered, and let a
                 // second optimistic row with the same clientMessageID
                 // through, producing two "Hey homie" bubbles.
+            } else {
+                // The placeholder row is gone, so there is no index to write the
+                // answer into. That happened for real: the daemon produced 345
+                // characters, persisted them, and published them, while a conversation
+                // refresh replaced the message array mid-turn and took the local
+                // placeholder with it. The terminal frame then had nowhere to land, so
+                // the reply vanished and the turn looked like it finished with nothing
+                // on screen.
+                //
+                // The answer is the whole point of the turn, so it goes into the
+                // conversation either way. If the server transcript already carries it -
+                // that is the case when the refresh brought the completed row back -
+                // the text is not added twice; a ghost streaming row is simply closed
+                // out. Otherwise the reply is appended.
+                if var conv = self.conversation {
+                    let answerText = Self.normalizedMessageContent(resolved.content)
+                    let alreadyShown = conv.messages.contains { row in
+                        row.sender == .herald
+                            && !row.content.isEmpty
+                            && Self.normalizedMessageContent(row.content) == answerText
+                    }
+                    // The ghost is the empty streaming row the refresh left behind. It
+                    // is the row this answer belongs in, so the answer takes its place
+                    // rather than sitting next to an empty bubble.
+                    let ghost = conv.messages.firstIndex(where: {
+                        $0.sender == .herald && $0.isStreaming
+                    })
+                    if let ghost, !alreadyShown {
+                        // The ghost row carries what streamed into it - the tool
+                        // activities, the diff, the reasoning. The terminal frame
+                        // carries the words. Replacing the row without carrying
+                        // those over would blank the tool list out of a turn that
+                        // ran sixty tools, which is exactly what the placeholder
+                        // branch above does with them.
+                        let carried = conv.messages[ghost]
+                        resolved.toolActivities = carried.toolActivities
+                        resolved.codeDiff = carried.codeDiff
+                        if resolved.reasoning.isEmpty {
+                            resolved.reasoning = carried.reasoning
+                        }
+                        if resolved.attachments.isEmpty {
+                            resolved.attachments = carried.attachments
+                        }
+                        conv.messages[ghost] = resolved
+                    } else if alreadyShown {
+                        if let ghost {
+                            conv.messages[ghost].isStreaming = false
+                        }
+                    } else {
+                        conv.messages.append(resolved)
+                    }
+                    self.conversation = conv
+                }
+                Self.logger.info("stream finished with no placeholder row; answer kept in the conversation")
             }
             let oldTitle = self.conversation?.title
             // Build 26: the terminal message is authoritative in the
