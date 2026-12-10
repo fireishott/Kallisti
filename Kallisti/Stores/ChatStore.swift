@@ -2996,7 +2996,7 @@ final class ChatStore {
                 // the text is not added twice; a ghost streaming row is simply closed
                 // out. Otherwise the reply is appended.
                 if var conv = self.conversation {
-                    let answerText = Self.normalizedMessageContent(resolved.content)
+                    let answerText = Self.normalizedMessageContent(finalMessage.content)
                     let alreadyShown = conv.messages.contains { row in
                         row.sender == .herald
                             && !row.content.isEmpty
@@ -3039,7 +3039,12 @@ final class ChatStore {
                             conv.messages[ghost].isStreaming = false
                         }
                     } else {
-                        conv.messages.append(resolved)
+                        var restored = finalMessage
+                        restored.isStreaming = false
+                        conv.messages.append(restored)
+                        isCredibleCompletion = !restored.content
+                            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || !restored.attachments.isEmpty
                     }
                     self.conversation = conv
                 }
