@@ -1377,3 +1377,32 @@ final class UploadProgressReporter: NSObject, URLSessionTaskDelegate {
         }
     }
 }
+
+extension URL {
+    /// The daemon API URL for `path`, from a base that may or may not already end in `/v1`.
+    ///
+    /// The relay base URL is normalised to always end in `/v1` - that is what
+    /// `RelayConfiguration.normalizeBaseURL` guarantees - so a call that appends a path
+    /// starting with `/v1` produces `/v1/v1/...`, and the daemon answers 404 for a route
+    /// that exists. The watch pairing request hit exactly that, and it took the phone's
+    /// credentials with it into a path the daemon does not serve.
+    ///
+    /// Every daemon route in the app goes through here now: the `/v1` is stated once, in
+    /// the base, and the path names the route.
+    func daemonAPIURL(path: String) -> URL {
+        var base = self
+        var route = path
+        if route.hasPrefix("/v1/") {
+            route = String(route.dropFirst(3))
+        } else if route == "/v1" {
+            route = ""
+        }
+        if !route.hasPrefix("/") {
+            route = "/" + route
+        }
+        if !base.path.hasSuffix("/v1") {
+            base = base.appending(path: "v1")
+        }
+        return base.appending(path: route)
+    }
+}

@@ -2357,7 +2357,7 @@ struct SettingsScreen: View {
             speechError = "No daemon is paired, so there is no speech model to list."
             return
         }
-        var request = URLRequest(url: base.appending(path: "/v1/speech"))
+        var request = URLRequest(url: base.daemonAPIURL(path: "/v1/speech"))
         if let token = await sessionStore.currentAccessToken(), !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -2419,7 +2419,7 @@ struct SettingsScreen: View {
 
     private func chooseSpeechModel(_ model: String) async {
         guard let base = speechBaseURL else { return }
-        var request = URLRequest(url: base.appending(path: "/v1/speech"))
+        var request = URLRequest(url: base.daemonAPIURL(path: "/v1/speech"))
         request.httpMethod = "PUT"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token = await sessionStore.currentAccessToken(), !token.isEmpty {

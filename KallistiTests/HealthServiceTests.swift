@@ -189,3 +189,47 @@ struct HealthServiceTests {
         #expect(duration == nil)
     }
 }
+
+/// The daemon API URL is built in one place, because the base is normalised to end in
+/// `/v1` and a path that also starts with `/v1` used to produce `/v1/v1/...`.
+///
+/// That 404 was not cosmetic: the watch pairing request went to a path the daemon does
+/// not serve, and it carried the phone's own bearer token with it.
+@Suite("Daemon API URL")
+struct DaemonAPIURLTests {
+
+    /// The relay base always ends in `/v1`. That is the whole trap.
+    @Test("A relay base with the prefix does not double it")
+    func relayBaseWithV1DoesNotDoubleThePrefix() {
+        let base = URL(string: "https://host.tail4d497d.ts.net/v1")!
+        let url = base.daemonAPIURL(path: "/v1/watch/pair")
+        #expect(url.absoluteString == "https://host.tail4d497d.ts.net/v1/watch/pair")
+    }
+
+    /// A base that does not carry `/v1` still reaches the same route.
+    @Test("A base without the prefix gets it once")
+    func baseWithoutV1GetsThePrefixOnce() {
+        let base = URL(string: "https://host.tail4d497d.ts.net")!
+        let url = base.daemonAPIURL(path: "/v1/watch/pair")
+        #expect(url.absoluteString == "https://host.tail4d497d.ts.net/v1/watch/pair")
+    }
+
+    /// A path written without the prefix lands in the same place.
+    @Test("A path without the prefix is accepted")
+    func pathWithoutThePrefixIsAccepted() {
+        let base = URL(string: "https://host.tail4d497d.ts.net/v1")!
+        let url = base.daemonAPIURL(path: "/watch/pair")
+        #expect(url.absoluteString == "https://host.tail4d497d.ts.net/v1/watch/pair")
+    }
+
+    /// The routes that were broken are the ones that must now be right.
+    @Test("Every known daemon route is reachable")
+    func everyKnownDaemonRouteIsReachable() {
+        let base = URL(string: "https://host.tail4d497d.ts.net/v1")!
+        for route in ["/v1/watch/pair", "/v1/speak", "/v1/transcribe", "/v1/speech"] {
+            let url = base.daemonAPIURL(path: route)
+            #expect(url.path == "/v1" + route)
+            #expect(!url.path.contains("/v1/v1"))
+        }
+    }
+}
