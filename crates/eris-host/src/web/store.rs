@@ -36,7 +36,10 @@ pub fn settings_get(db: &Db, key: &str) -> Result<Option<String>, DbError> {
         conn.query_row(
             "SELECT value FROM settings WHERE key = ?1",
             params![key],
-            |row| row.get::<_, String>(0),
+            |row| {
+                row.get::<_, rusqlite::types::Value>(0)
+                    .map(crate::db::settings_value_to_text)
+            },
         )
         .optional()
     })
@@ -74,7 +77,9 @@ pub fn settings_all(db: &Db) -> Result<BTreeMap<String, String>, DbError> {
         let mut rows = statement.query([])?;
         let mut out = BTreeMap::new();
         while let Some(row) = rows.next()? {
-            out.insert(row.get::<_, String>(0)?, row.get::<_, String>(1)?);
+            let key = row.get::<_, String>(0)?;
+            let value = row.get::<_, rusqlite::types::Value>(1)?;
+            out.insert(key, crate::db::settings_value_to_text(value));
         }
         Ok(out)
     })
@@ -628,6 +633,44 @@ mod tests {
             device_last_seen(&db).expect("read").get("dev-1"),
             Some(&first),
             "a second touch inside the window must not rewrite the row"
+        );
+    }
+
+    /// A settings value stored as bytes must still read as text.
+    ///
+    /// SQLite leaves a BLOB unchanged even in a `TEXT` column, so a row written as raw
+    /// bytes stays a BLOB. Every reader that asked for a string then failed with
+    /// "Invalid column type Blob at index: 0, name: value" - and because the provider
+    /// catalog lives in these rows, the model picker came up EMPTY and the daemon
+    /// answered 503 instead of listing anything.
+    ///
+    /// The bytes are UTF-8 JSON in every case seen, so the honest read is to decode them.
+    /// Failing on them would let one bad write take the whole settings surface down.
+    #[test]
+    fn a_settings_value_stored_as_bytes_still_reads_as_text() {
+        let db = db();
+        let payload = r#"["alpha","beta"]"#;
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+                rusqlite::params!["provider.models", payload.as_bytes().to_vec()],
+            )?;
+            Ok(())
+        })
+        .expect("write a blob");
+
+        assert_eq!(
+            settings_get(&db, "provider.models")
+                .expect("read")
+                .as_deref(),
+            Some(payload),
+            "a blob must read as the text it encodes"
+        );
+        let all = settings_all(&db).expect("all");
+        assert_eq!(
+            all.get("provider.models").map(String::as_str),
+            Some(payload),
+            "the bulk read must survive it too"
         );
     }
 

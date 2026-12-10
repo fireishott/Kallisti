@@ -2013,3 +2013,26 @@ mod schema_gate_tests {
         );
     }
 }
+
+/// Read a settings value that may have been stored as bytes.
+///
+/// SQLite keeps a BLOB unchanged even in a `TEXT` column, so a value written as raw bytes
+/// stays a BLOB and every reader that asks for a string fails on it with
+/// "Invalid column type Blob at index: 0, name: value". That failure is not cosmetic: the
+/// provider catalog lives in these rows, so the model picker reads as empty and the daemon
+/// answers 503 rather than listing anything.
+///
+/// The bytes are a UTF-8 JSON document in every case observed, so the honest read is to
+/// decode them. Treating a blob as unreadable instead would mean one bad write takes the
+/// whole settings surface down, which is what happened.
+#[must_use]
+pub fn settings_value_to_text(value: rusqlite::types::Value) -> String {
+    use rusqlite::types::Value;
+    match value {
+        Value::Text(text) => text,
+        Value::Blob(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Value::Integer(number) => number.to_string(),
+        Value::Real(number) => number.to_string(),
+        Value::Null => String::new(),
+    }
+}

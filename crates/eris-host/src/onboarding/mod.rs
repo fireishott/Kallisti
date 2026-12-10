@@ -537,7 +537,10 @@ impl SetupEngine {
             conn.query_row(
                 "SELECT value FROM settings WHERE key = ?1",
                 params![key],
-                |row| row.get::<_, String>(0),
+                |row| {
+                    row.get::<_, rusqlite::types::Value>(0)
+                        .map(crate::db::settings_value_to_text)
+                },
             )
             .optional()
         })?;
