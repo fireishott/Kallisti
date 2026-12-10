@@ -50,7 +50,7 @@ final class WatchActionBridge: WatchActionHandler {
             // exactly this, and it also answers the origin the wrist can dial.
             let access = await container.sessionStore.currentAccessToken() ?? ""
             guard !access.isEmpty else { return nil }
-            var request = URLRequest(url: origin.appending(path: "/v1/watch/pair"))
+            var request = URLRequest(url: origin.daemonAPIURL(path: "/v1/watch/pair"))
             request.httpMethod = "POST"
             request.timeoutInterval = 20
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

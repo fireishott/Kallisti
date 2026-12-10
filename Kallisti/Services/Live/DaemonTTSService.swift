@@ -68,7 +68,7 @@ final class DaemonTTSService: SpeechSynthesizing {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw DaemonTTSError.emptyText }
         guard let base = baseURLProvider() else { throw DaemonTTSError.notPaired }
-        var request = URLRequest(url: base.appending(path: "/v1/speak"))
+        var request = URLRequest(url: base.daemonAPIURL(path: "/v1/speak"))
         request.httpMethod = "POST"
         request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

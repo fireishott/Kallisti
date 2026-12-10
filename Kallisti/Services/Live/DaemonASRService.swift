@@ -59,7 +59,7 @@ final class DaemonASRService: SpeechRecognizing {
     private func send(_ utterance: RecordedUtterance) async throws -> String {
         guard !utterance.audioData.isEmpty else { throw DaemonASRError.emptyClip }
         guard let base = baseURLProvider() else { throw DaemonASRError.notPaired }
-        var request = URLRequest(url: base.appending(path: "/v1/transcribe"))
+        var request = URLRequest(url: base.daemonAPIURL(path: "/v1/transcribe"))
         request.httpMethod = "POST"
         request.timeoutInterval = 180
         request.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
