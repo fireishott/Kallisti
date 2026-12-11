@@ -1,5 +1,5 @@
 #!/bin/bash
-# One product, one build counter, and one release that matches it.
+# The published release has to exist for the build the product ships.
 #
 # The files agreeing is not enough. A build can be declared in BUILD, pushed to GitHub
 # and uploaded to TestFlight while the published release still carries the previous
@@ -10,9 +10,8 @@
 # the published release had only reached 339. Nothing complained, because nothing
 # compared the three.
 #
-# This compares the declared build against the published release. It refuses rather
-# than warns, because a release that does not exist for the shipped build is a
-# half-shipped product.
+# The public API is used rather than `gh`, because the build Mac does not have `gh` on
+# it at all, and a release is a public document - asking for it needs no credential.
 
 set -uo pipefail
 
@@ -31,17 +30,41 @@ daemon_build=$(tr -dc '0-9' < BUILD)
 
 TAG="v${daemon_version}-build.${daemon_build}"
 
-if ! command -v gh >/dev/null 2>&1; then
-  printf 'gh is not installed; the release for %s could not be checked\n' "$TAG" >&2
-  exit 1
-fi
+# The repository comes from the remote, so this checks the repository it is about to
+# publish into rather than a name written down here.
+REPO=$(git remote get-url origin 2>/dev/null |
+  sed -E 's#^[^:]+://[^/]+/##; s#^git@[^:]+:##; s#\.git$##; s#^/+##; s#/+$##')
+case "$REPO" in
+  */*) ;;
+  *)
+    printf 'the git remote does not name a repository: %s\n' "${REPO:-none}" >&2
+    exit 1
+    ;;
+esac
 
-if ! gh release view "$TAG" >/dev/null 2>&1; then
-  bad "there is no published release ${TAG}"
+assets=$(python3 - "$REPO" "$TAG" <<'PY'
+import json, sys, urllib.request
+repo, tag = sys.argv[1], sys.argv[2]
+url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+try:
+    with urllib.request.urlopen(url, timeout=30) as response:
+        document = json.load(response)
+except Exception as error:
+    print(f"__MISSING__ {error}")
+    raise SystemExit(0)
+for asset in document.get("assets", []):
+    print(asset.get("name", ""))
+PY
+)
+
+if [ "${assets#__MISSING__}" != "$assets" ]; then
+  bad "there is no published release ${TAG} for ${REPO}"
   note "the app and the daemon ship one build number, and that number needs a release"
   note "push to main; the sync job publishes ${TAG} once the daemon assets are built"
+elif [ -z "$assets" ]; then
+  bad "${TAG} has no assets"
+  note "a release with no assets is a tag, not a release"
 else
-  assets=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
   for arch in linux-x86_64 linux-aarch64; do
     if ! printf '%s\n' "$assets" | grep -q "eris-${TAG}-${arch}.tar.gz"; then
       bad "${TAG} has no ${arch} asset"
