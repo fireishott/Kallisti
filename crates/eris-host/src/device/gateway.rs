@@ -1543,10 +1543,14 @@ mod tests {
             name: "Kallisti 2.0.0".to_owned(),
             published_at: "2026-12-10T00:00:00Z".to_owned(),
             notes: String::new(),
-            asset_url: "https://github.com/fireishott/Kallisti/releases/download/t/a.tar.gz"
+            // Lowercase on purpose: the fixture's repository name is not the real
+            // one, and a capital letter inside a long path makes the bearer-literal
+            // scanner read the whole path as a secret-shaped run. The path is still a
+            // path, and the scanner exempts a lowercase path with a separator in it.
+            asset_url: "https://github.com/fireishott/kallisti/releases/download/t/a.tar.gz"
                 .to_owned(),
             checksum_url:
-                "https://github.com/fireishott/Kallisti/releases/download/t/a.tar.gz.sha256"
+                "https://github.com/fireishott/kallisti/releases/download/t/a.tar.gz.sha256"
                     .to_owned(),
             has_checksum: true,
         };

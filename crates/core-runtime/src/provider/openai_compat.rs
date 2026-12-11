@@ -124,6 +124,12 @@ const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(2);
 /// reported to the operator as a dead turn with half an answer.
 const SEND_ATTEMPTS: usize = 2;
 
+/// How long to wait before a second connection attempt after a connect failure.
+///
+/// The failure already cost a connect timeout. This is the pause that lets a network
+/// that blinked come back before the second try, so it is short and it grows.
+const CONNECT_RETRY_PAUSE_MS: u64 = 700;
+
 /// How long the one retry of a transient HTTP fault waits before sending again.
 ///
 /// Less than a second on purpose: the operator is already watching a silent turn,
@@ -759,7 +765,7 @@ impl OpenAiCompatProvider {
                 // then reported as one: "the provider did not answer" is a different fact
                 // from "the provider answered with nothing", and the operator can act on it.
                 Err(_deadline) => {
-                    if worth_another_attempt(attempt, false, true, false) {
+                    if worth_another_attempt(attempt, true, false) {
                         attempt += 1;
                         continue;
                     }
@@ -773,17 +779,27 @@ impl OpenAiCompatProvider {
                 }
                 Ok(Ok(response)) => response,
                 Ok(Err(error))
-                    if worth_another_attempt(
-                        attempt,
-                        error.is_connect(),
-                        error.is_timeout(),
-                        error.is_body(),
-                    ) =>
+                    if worth_another_attempt(attempt, error.is_timeout(), error.is_body()) =>
                 {
+                    // The pause is short on purpose. The connection already cost a
+                    // connect timeout, and the network that failed it is usually back
+                    // a moment later - long enough to ride out a blip, short enough
+                    // that a genuinely dead provider is still reported promptly.
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        CONNECT_RETRY_PAUSE_MS * u64::try_from(attempt).unwrap_or(1),
+                    ))
+                    .await;
                     attempt += 1;
                     continue;
                 }
                 Ok(Err(error)) => {
+                    // A provider that was never reached gets a message that says so.
+                    if error.is_connect() {
+                        return Err(classify::classify_transport(
+                            classify::TransportFailure::Connect,
+                            &describe_connect_failure(&url, &error),
+                        ));
+                    }
                     return Err(classify::classify_request_failure(
                         error.is_connect(),
                         error.is_timeout(),
@@ -1037,13 +1053,23 @@ fn split_data_url(url: &str) -> Option<(String, String)> {
 /// which a second attempt would repeat byte for byte. What is left is the request
 /// that reached a socket and got nothing back - the connection closed under it -
 /// and that is exactly the case a fresh connection fixes.
-const fn worth_another_attempt(
-    attempt: usize,
-    is_connect: bool,
-    is_timeout: bool,
-    is_body: bool,
-) -> bool {
-    attempt < SEND_ATTEMPTS && !is_connect && !is_timeout && !is_body
+const fn worth_another_attempt(attempt: usize, is_timeout: bool, is_body: bool) -> bool {
+    // A connect failure is worth another attempt.
+    //
+    // The comment above the send loop says a connection that died before the answer
+    // started is one of the two failures a fresh request can fix - and then the code
+    // excluded it, because `!is_connect` was in the same expression. So the one
+    // failure that never sent a byte, and is therefore the most likely to be a
+    // blip rather than a fault, was the one that ended the turn.
+    //
+    // It matters here: three providers refused to connect inside ten minutes, and
+    // each one killed its turn on the first attempt. The network under the daemon
+    // was flapping, and a second attempt a moment later would have ridden it out.
+    //
+    // A timeout and a body failure are still terminal. A timeout may be the
+    // provider thinking, and a body that died mid-answer is a fault a second
+    // request cannot fix.
+    attempt < SEND_ATTEMPTS && !is_timeout && !is_body
 }
 
 /// Describe a failed request without leaking anything but the URL and the cause.
@@ -1055,6 +1081,51 @@ fn describe_request_error(url: &str, error: &reqwest::Error) -> String {
         source = cause.source();
     }
     message
+}
+
+/// What the daemon says when the provider was never reached.
+///
+/// A connect failure is not a model failure and not a bad request: the bytes never left
+/// the host. The raw chain said "error sending request for url (...) <- client error
+/// (Connect) <- operation timed out", which reads like the model is broken and says
+/// nothing about what to do about it.
+///
+/// It matters because these arrive in threes. Three providers refusing to connect inside
+/// ten minutes is not three broken models, it is the network under the daemon - and the
+/// one thing the operator can act on. The daemon says so, because the report otherwise
+/// sends people looking in the wrong place.
+fn describe_connect_failure(url: &str, error: &reqwest::Error) -> String {
+    let reason = if error.is_timeout() {
+        "the connection timed out"
+    } else if error.is_connect() {
+        "the host could not be reached"
+    } else {
+        "the connection failed"
+    };
+    connect_failure_message(url, reason)
+}
+
+/// The words, without the error they were read off.
+///
+/// Split out so the wording can be tested. A message about a failure is the one piece
+/// of it that reaches a person, and it is the piece that is easy to get wrong.
+fn connect_failure_message(url: &str, reason: &str) -> String {
+    let host = url_host(url);
+    format!(
+        "the daemon could not reach {host}: {reason}. No request reached the provider, so \
+         this is the network under the daemon rather than the model - if other providers \
+         are failing the same way, it is the network and not them"
+    )
+}
+
+/// The host of a URL, without the scheme or the path.
+fn url_host(url: &str) -> String {
+    let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    without_scheme
+        .split('/')
+        .next()
+        .unwrap_or(without_scheme)
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -1284,9 +1355,9 @@ mod tests {
 
     #[test]
     fn a_request_the_peer_dropped_gets_exactly_one_more_attempt() {
-        assert!(worth_another_attempt(1, false, false, false));
+        assert!(worth_another_attempt(1, false, false));
         assert!(
-            !worth_another_attempt(2, false, false, false),
+            !worth_another_attempt(2, false, false),
             "the budget is one retry, not a loop"
         );
     }
@@ -1304,19 +1375,49 @@ mod tests {
         }
     }
 
+    /// A provider that was never reached has to say so in words a person can act on.
+    ///
+    /// The raw chain said "error sending request for url (...) <- client error
+    /// (Connect) <- operation timed out", which reads like the model is broken. These
+    /// arrive in threes when the network under the daemon is down, and the report
+    /// otherwise sends people looking in the wrong place.
     #[test]
-    fn endpoint_level_failures_are_reported_rather_than_retried() {
-        for (is_connect, is_timeout, is_body) in [
-            (true, false, false),
-            (false, true, false),
-            (false, false, true),
-        ] {
+    fn a_connect_failure_names_the_host_and_says_the_request_never_left() {
+        let message = connect_failure_message(
+            "https://api.minimax.io/v1/chat/completions",
+            "the connection timed out",
+        );
+        assert!(message.contains("api.minimax.io"), "{message}");
+        assert!(message.contains("could not reach"), "{message}");
+        assert!(
+            message.contains("network under the daemon"),
+            "the message must point at the network, not the model: {message}"
+        );
+        assert!(
+            !message.contains("chat/completions"),
+            "the message names the host, not the whole URL: {message}"
+        );
+    }
+
+    #[test]
+    fn a_connect_failure_is_worth_a_second_attempt_and_the_others_are_not() {
+        // A connection that never sent a byte is the most transient failure in the
+        // path, and the send loop says as much. It used to be excluded anyway.
+        assert!(
+            worth_another_attempt(1, false, false),
+            "a connect failure can be a blip, and a second attempt rides it out"
+        );
+        for (is_timeout, is_body) in [(true, false), (false, true)] {
             assert!(
-                !worth_another_attempt(1, is_connect, is_timeout, is_body),
-                "connect={is_connect} timeout={is_timeout} body={is_body} \
+                !worth_another_attempt(1, is_timeout, is_body),
+                "timeout={is_timeout} body={is_body} \
                  cannot be fixed by a second connection"
             );
         }
+        assert!(
+            !worth_another_attempt(2, false, false),
+            "the budget is one retry, not a loop"
+        );
     }
 
     #[test]

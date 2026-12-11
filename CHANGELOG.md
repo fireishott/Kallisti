@@ -1900,6 +1900,31 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 341
+
+- **A provider that was never reached ended the turn on the first attempt.** The send
+  loop's own comment says a connection that died before the answer started is one of the
+  two failures a fresh request can fix, and then the code excluded it, because
+  `!is_connect` was in the same expression. So the one failure that never sent a byte -
+  and is therefore the most likely to be a blip rather than a fault - was the one that
+  was not retried. Three providers refusing to connect inside ten minutes each killed
+  their turn on the first try. A connect failure is retried once now, after a short
+  pause, so a network that blinked for a moment is ridden out rather than reported.
+
+- **The suite was red, and it had been for fourteen builds.** A fixture added when the
+  install button learned to download a release carried a repository name with a capital
+  letter in it, and the bearer-literal scanner read the forty-five character path as a
+  secret-shaped run. Every push since failed CI on it, and nothing here noticed,
+  because the local suite was run crate by crate rather than whole. The fixture names a
+  repository that does not exist, in lower case, which is what it should have said.
+
+- **The refusal was a raw error chain, and it pointed at the wrong thing.** It read
+  "error sending request for url (...) <- client error (Connect) <- operation timed
+  out", which reads like the model is broken. It says now that the daemon could not
+  reach the host, that no request reached the provider, and that this is the network
+  under the daemon rather than the model - because these arrive in threes when the
+  network is down, and the report otherwise sends people looking in the wrong place.
+
 ## 2.0.1 - build 340
 
 - **A build could ship without being documented, published or running.** The version
