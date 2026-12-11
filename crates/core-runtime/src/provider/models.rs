@@ -383,7 +383,19 @@ pub fn parse_model_list(body: &str) -> Result<ModelCatalog, String> {
                 .iter()
                 .filter_map(|key| object.get(*key).and_then(serde_json::Value::as_u64))
                 .find(|value| *value > 0);
-            if let Some(tokens) = declared {
+            // A served window beats an advertised one. A local router publishes
+            // `context_length` as the trained context of the weights, while the
+            // llama-server it actually loaded answers at `--ctx-size`. Believing
+            // the advertised number sizes the prompt budget past the ceiling the
+            // server enforces, so no row is ever dropped, summarised or elided
+            // and the turn comes back as a provider refusal. The smaller of the
+            // two is stored: overstating the window is the one mistake here that
+            // costs a turn, while understating it costs one early summary.
+            let window = match (declared, served_window(object)) {
+                (Some(advertised), Some(served)) => Some(advertised.min(served)),
+                (declared, served) => declared.or(served),
+            };
+            if let Some(tokens) = window {
                 context_lengths.insert(id.to_owned(), tokens);
             }
             if let Some(dialect) = declared_dialect(object) {
@@ -403,6 +415,53 @@ pub fn parse_model_list(body: &str) -> Result<ModelCatalog, String> {
         dialects,
         unreachable: Vec::new(),
     })
+}
+
+/// The window one request will actually be answered in, when the entry says.
+///
+/// Three places carry it: the measured `n_ctx` of the loaded process, the
+/// largest `n_ctx` the entry's own memory report allows, and the `--ctx-size`
+/// flag in the command line the router published. Every one that is present is
+/// considered and the smallest wins, because a window larger than the server
+/// accepts is what turns a long conversation into a refusal. An entry that
+/// declares none keeps the advertised behaviour, and `meta.n_ctx` is
+/// deliberately not read: it is the GGUF default, not the served window.
+///
+/// Each figure is divided by `--parallel` when the command line names one. A
+/// llama-server splits its window across slots and one request only ever gets
+/// its share, so a preset at 65536 with two slots answers at 32768.
+fn served_window(object: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
+    let args = object
+        .get("status")
+        .and_then(|status| status.get("args"))
+        .and_then(serde_json::Value::as_array);
+    let flag = |name: &str| -> Option<u64> {
+        let args = args?;
+        let position = args
+            .iter()
+            .position(|arg| arg.as_str() == Some(name))?;
+        args.get(position + 1)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|value| *value > 0)
+    };
+    let slots = flag("--parallel").unwrap_or(1).max(1);
+    let mut candidates: Vec<u64> = Vec::new();
+    for section in ["effective", "max"] {
+        if let Some(tokens) = object
+            .get("memory")
+            .and_then(|memory| memory.get(section))
+            .and_then(|value| value.get("n_ctx"))
+            .and_then(serde_json::Value::as_u64)
+            .filter(|value| *value > 0)
+        {
+            candidates.push(tokens / slots);
+        }
+    }
+    if let Some(tokens) = flag("--ctx-size") {
+        candidates.push(tokens / slots);
+    }
+    candidates.into_iter().min().filter(|value| *value > 0)
 }
 
 /// The request shape a catalogue entry declared, when it declared one.
@@ -587,5 +646,62 @@ mod tests {
                 "{body} must not become a catalog"
             );
         }
+    }
+
+    #[test]
+    fn a_served_window_beats_the_advertised_one() {
+        let catalog = parse_model_list(
+            r#"{"data":[{"id":"qwen4-35b-a3b-abliterated","context_length":1048576,
+                 "status":{"value":"loaded","args":["llama-server","--ctx-size","114688","--parallel","1"]}}]}"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            catalog.context_length("qwen4-35b-a3b-abliterated"),
+            Some(114_688)
+        );
+    }
+
+    #[test]
+    fn a_measured_window_beats_the_advertised_one() {
+        let catalog = parse_model_list(
+            r#"{"data":[{"id":"qwen3.5-4b","context_length":262144,
+                 "memory":{"effective":{"n_ctx":32768}}}]}"#,
+        )
+        .expect("parses");
+        assert_eq!(catalog.context_length("qwen3.5-4b"), Some(32_768));
+    }
+
+    #[test]
+    fn an_unloaded_model_reports_the_ceiling_its_memory_allows() {
+        let catalog = parse_model_list(
+            r#"{"data":[{"id":"qwen4-35b-a3b-abliterated-fast","context_length":1048576,
+                 "memory":{"effective":null,"max":{"n_ctx":65536}}}]}"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            catalog.context_length("qwen4-35b-a3b-abliterated-fast"),
+            Some(65_536)
+        );
+    }
+
+    #[test]
+    fn an_entry_with_no_served_window_keeps_the_advertised_one() {
+        let catalog =
+            parse_model_list(r#"{"data":[{"id":"m/one","context_length":200000}]}"#).expect("parses");
+        assert_eq!(catalog.context_length("m/one"), Some(200_000));
+    }
+
+    #[test]
+    fn a_window_split_across_slots_is_the_window_of_one_request() {
+        let catalog = parse_model_list(
+            r#"{"data":[{"id":"qwen4-35b-a3b-abliterated-fast","context_length":1048576,
+                 "status":{"value":"unloaded","args":["llama-server","--ctx-size","65536","--parallel","2"]},
+                 "memory":{"effective":null,"max":{"n_ctx":65536}}}]}"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            catalog.context_length("qwen4-35b-a3b-abliterated-fast"),
+            Some(32_768)
+        );
     }
 }
