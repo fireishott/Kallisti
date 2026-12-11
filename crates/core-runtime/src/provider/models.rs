@@ -437,9 +437,7 @@ fn served_window(object: &serde_json::Map<String, serde_json::Value>) -> Option<
         .and_then(serde_json::Value::as_array);
     let flag = |name: &str| -> Option<u64> {
         let args = args?;
-        let position = args
-            .iter()
-            .position(|arg| arg.as_str() == Some(name))?;
+        let position = args.iter().position(|arg| arg.as_str() == Some(name))?;
         args.get(position + 1)
             .and_then(serde_json::Value::as_str)
             .and_then(|value| value.trim().parse::<u64>().ok())
@@ -686,8 +684,8 @@ mod tests {
 
     #[test]
     fn an_entry_with_no_served_window_keeps_the_advertised_one() {
-        let catalog =
-            parse_model_list(r#"{"data":[{"id":"m/one","context_length":200000}]}"#).expect("parses");
+        let catalog = parse_model_list(r#"{"data":[{"id":"m/one","context_length":200000}]}"#)
+            .expect("parses");
         assert_eq!(catalog.context_length("m/one"), Some(200_000));
     }
 
