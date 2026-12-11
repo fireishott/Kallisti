@@ -210,6 +210,14 @@ ditto -c -k --keepParent "$PAYLOAD/Payload" "$IPA"
 say "ipa=$IPA"
 say "ipa_sha256=$(shasum -a 256 "$IPA" | awk '{print $1}')"
 
+# The app and the daemon ship ONE build number, and the daemon's update check compares
+# a running build against the published release. Uploading an app whose build has no
+# published release leaves the product half-shipped: the phone is on 340, the host runs
+# 339, and the updater has nothing to offer either way. The release has to exist first.
+if [ "$DRY_RUN" -eq 0 ]; then
+  bash scripts/check-release-sync.sh || die "the published release does not match this build"
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   say "dry run: not uploading"
   exit 0

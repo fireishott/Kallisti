@@ -90,10 +90,17 @@ printf '%s\n' "$names" | grep -qx "eris-${TAG}-linux-x86_64.tar.gz" &&
   printf '%s\n' "$names" | grep -qx "eris-${TAG}-linux-aarch64.tar.gz" ||
   die "${TAG} is missing an architecture after 15 minutes; the updater would offer this build to a host that cannot download it"
 
-# --- 5. deploy -------------------------------------------------------------
+# --- 5. the published release has to match the declared build -------------
+# The app and the daemon ship one build number. The daemon's own update check
+# compares a running build against the published release, so a build that ships
+# without a release is a half-shipped product: the app is on 340, the host runs 339,
+# and the updater has nothing to offer either way.
+bash scripts/check-release-sync.sh || die "the published release does not match the declared build"
+
+# --- 6. deploy -------------------------------------------------------------
 bash scripts/deploy.sh --wait 420
 
-# --- 6. the running binary is the published build --------------------------
+# --- 7. the running binary is the published build --------------------------
 RUNNING=$("$HOME/.local/opt/kallisti/bin/eris" version 2>/dev/null || echo "")
 case "$RUNNING" in
   *"build ${NEXT}"*) say "deployed: ${RUNNING}" ;;
