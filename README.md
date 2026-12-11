@@ -34,7 +34,7 @@ reaches it over Tailscale, your LAN, or your own TLS endpoint.
   and out, the cached share, what the turn cost, what the chat has cost so far, and how
   full the context window is. A number the daemon did not measure is left out rather
   than printed as a zero, and a dollar figure appears only when you have given the
-  daemon a price for that model. Twelve switches under Settings > Turn footer, one per
+  daemon a price for that model. Sixteen switches under Settings > Turn footer, one per
   field.
 - **Files, not just text.** Attach photos and PDFs. Uploads show per-file progress and
   a result, and land on the daemon with the turn that names them. Open them again from

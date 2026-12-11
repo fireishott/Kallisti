@@ -46,6 +46,12 @@ jobs:
       - name: the versions agree
         run: bash scripts/check-versions.sh
 
+      # Five builds went out with the changelog describing an older one. The
+      # changelog is the only record of what a build was for once the commits are
+      # gone, so a build that ships without an entry documents nothing.
+      - name: the changelog describes this build
+        run: bash scripts/check-changelog.sh
+
       - name: test
         run: cargo test --workspace
 
