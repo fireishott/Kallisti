@@ -782,18 +782,42 @@ struct SettingsScreen: View {
         defer { isInstallingUpdate = false }
         do {
             try await eris.updateApply()
-            for _ in 0..<120 {
+        } catch {
+            // The daemon replaces its own binary to install, so the request that
+            // started the install dies with the process that answered it. The tailnet
+            // proxy answers that dead connection with an empty 502, and the app used to
+            // show it verbatim - "Eris answered 502: no message" - which reads like a
+            // broken button when the update in fact completed. The install helper
+            // reported success at 11:31:20 on the day this was found; the app said 502.
+            //
+            // So ask the daemon what it is doing before reporting a failure. It is
+            // briefly down while it swaps, so the question is asked more than once.
+            var state: String?
+            for _ in 0..<15 {
                 try? await Task.sleep(for: .seconds(2))
-                if let state = try? await eris.updateProgress() {
-                    installProgress = state
-                    if state.lowercased().contains("complete") || state.lowercased().contains("done") {
-                        break
-                    }
+                state = try? await eris.updateProgress()
+                if let answer = state, !answer.isEmpty { break }
+            }
+            if let answer = state, !answer.isEmpty {
+                installProgress = answer
+            } else {
+                installProgress = (error as? ErisError)?.message ?? error.localizedDescription
+                return
+            }
+        }
+        for _ in 0..<120 {
+            try? await Task.sleep(for: .seconds(2))
+            if let state = try? await eris.updateProgress() {
+                installProgress = state
+                if state.lowercased().contains("complete") || state.lowercased().contains("done") {
+                    break
                 }
             }
-        } catch {
-            installProgress = (error as? ErisError)?.message ?? error.localizedDescription
         }
+        // The daemon was replaced by the install, so the row that names its version
+        // is stale - it read "build 337" on a daemon that was already 339. Ask the
+        // host for the truth now that it is back.
+        await hostStore.refresh()
     }
 
     /// Ask the daemon what it is running and whether anything newer exists.

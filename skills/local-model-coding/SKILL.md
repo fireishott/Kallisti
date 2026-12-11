@@ -23,15 +23,23 @@ belong to the frontier model or the coding harness.
 ## Where the models are
 
 Inference runs on `fih-mac-studio` (Apple M5 Max, 36 GB) behind a llama.cpp
-router. This host is 2 cores, no GPU, 31 GB RAM: a client, never an inference
-box. Never try to run a GGUF here.
+router on `:8081` and an identity proxy on `:8080`. This host is 2 cores, no
+GPU, 31 GB RAM: a client, never an inference box. Never try to run a GGUF here.
 
-- Base URL `http://192.0.2.10:8080/v1`, OpenAI-compatible.
+- Base URL `http://192.168.1.76:8080/v1`, OpenAI-compatible.
 - Auth `Authorization: Bearer $STUDIO_LOCAL_API_KEY` from `~/.config/kallisti/eris.env`.
-- `GET /props` reports `max_instances: 1`, `models_autoload: true`: one model
-  resident, swap on request, so back-to-back calls to different models pay a reload.
-- Inventory 2026-11-26: `qwen3.5-4b`, `lfm2.5-24b-a2b`, `vl-qwen3-8b`,
-  `qwen3-30b-a3b-existing`, `nemotron-3.5-lightning`.
+- One router owns every model: `--models-max 4`, `--models-memory-margin 4096`.
+  It loads, unloads and LRU-evicts on its own. No marker file, no swap script.
+- The proxy in front knows three keys: `curtis` (priority, 4 concurrent),
+  `cam` (queue, 2 concurrent, curated list), `keepwarm` (background, 1).
+- Aliases: `studio-deep`, `studio-fast`, `studio-stock`, `studio-code`,
+  `studio-reason`, `studio-chat`, `studio-persona`, `studio-vision`,
+  `studio-work`, `studio-mini`, `studio-30b`.
+- Raw preset names still resolve on the inference path, so an old client
+  asking for `qwen3.5-4b` or `qwen4-35b-a3b` keeps working.
+- The daemon holds the same list as `provider.catalog.studio_local` and
+  refreshes it every 15 minutes from `studio-catalog-refresh.timer` on
+  fih-ai-host. The Studio owns the list; the daemon follows it.
 - Ollama on `127.0.0.1:11434` holds only `nomic-embed-text`. Embeddings only;
   never aim a chat completion at it.
 
@@ -120,7 +128,7 @@ is a logic puzzle rather than a typo.
 - Do not fire parallel requests at different models. One instance means they
   serialise behind a reload and each pays a cold start; a five-model sweep takes
   over a minute in reloads alone.
-- The router sleeps an idle model after 900 s. The first call after a quiet
+- The router sleeps an idle model after 3600 s. The first call after a quiet
   stretch carries the load; do not read it as throughput.
 - Never repoint `STUDIO_ROUTER` at a paid provider. `local-code` has no fallback
   on purpose so a failure stays visible instead of getting billed.
