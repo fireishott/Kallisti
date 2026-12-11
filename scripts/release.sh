@@ -210,6 +210,10 @@ ditto -c -k --keepParent "$PAYLOAD/Payload" "$IPA"
 say "ipa=$IPA"
 say "ipa_sha256=$(shasum -a 256 "$IPA" | awk '{print $1}')"
 
+# The build has to be documented before it ships. Five builds went out with the
+# changelog describing an older one, and nothing looked.
+bash scripts/check-changelog.sh || die "the changelog does not describe this build"
+
 # The app and the daemon ship ONE build number, and the daemon's update check compares
 # a running build against the published release. Uploading an app whose build has no
 # published release leaves the product half-shipped: the phone is on 340, the host runs
