@@ -165,3 +165,7 @@ if curl -fsS -m 5 http://127.0.0.1:7340/healthz >/dev/null 2>&1; then
 else
   say "health: not answering yet (the unit is up; check the journal)"
 fi
+
+# The running daemon has to be the build the product declares. A deploy that leaves an
+# older build running is not a deploy, and the updater compares exactly these numbers.
+bash scripts/check-running-sync.sh || { say "ABORT: the running build is not the declared one"; exit 5; }
