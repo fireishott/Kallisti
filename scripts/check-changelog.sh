@@ -27,11 +27,20 @@ version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
   exit 1
 }
 
-# The changelog names the build somewhere: the daemon section header is the usual
-# place, and it is what a reader looking for this build finds.
-if ! grep -q "build ${build}\b" CHANGELOG.md; then
-  bad "CHANGELOG.md does not mention build ${build}"
-  note "a build that ships without a changelog entry documents nothing"
+# The daemon keeps one section per build, and the section header is what a reader
+# looking for this build finds. A mention of the number somewhere in the file is not
+# the same thing: the entry has to exist under its own header.
+if ! grep -qE "^## ${version//./\\.} - build ${build}$" CHANGELOG.md; then
+  bad "CHANGELOG.md has no section for ${version} build ${build}"
+  note "the daemon section header is '## ${version} - build ${build}'"
+  note "a build that ships without a section of its own documents nothing"
+fi
+
+# The app keeps one section per version, and the entries inside it say which build
+# each change shipped in. A change with no build named cannot be traced to one.
+if ! grep -qE "^## \[$version\]" CHANGELOG.md; then
+  bad "CHANGELOG.md has no section for ${version}"
+  note "the app section header is '## [${version}] - <date>'"
 fi
 
 # The daemon's own status line says what is running. It is a current-state claim, so
