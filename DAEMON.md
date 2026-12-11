@@ -19,7 +19,7 @@ daemon's own dashboard, served by that same binary, for the times the phone is n
 in your hand. The app talks to the daemon over its device API; there is no
 third-party relay, and nothing leaves your infrastructure.
 
-What that means on the phone, as of iOS 2.0.1 build 341: a turn's steps, diffs and
+What that means on the phone, as of iOS 2.0.1 build 342: a turn's steps, diffs and
 pages render as they happen; a transcript loads the page before it when you scroll to
 the top, and keeps the order the daemon wrote rather than re-sorting it by two
 different clocks; a reopened chat fetches its messages instead of opening as an empty
@@ -426,7 +426,7 @@ add `--insecure-storage`, or set `GH_TOKEN` and skip the login step entirely.
 
 ## Status
 
-Shipped and running: **Kallisti-Eris 2.0.1, build 341**, schema 44, with the cron
+Shipped and running: **Kallisti-Eris 2.0.1, build 342**, schema 44, with the cron
 scheduler, the skills library, the standing roster, webhook triggers and the budget tool
 switched on. The web client is server-rendered HTML with an inlined stylesheet and one
 script, so a transcript renders on a browser with no scripting and a turn that is

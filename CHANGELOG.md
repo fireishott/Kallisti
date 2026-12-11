@@ -1900,6 +1900,20 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 342
+
+- **The daemon believed a window the server would not honour.** A local router
+  publishes the trained context of the weights - a million tokens - while the
+  llama-server it actually loaded answers at `--ctx-size 114688`. The catalogue took the
+  advertised number, so the prompt budget was sized at eighty per cent of a million, no
+  row was ever dropped, summarised or elided, and a long conversation came back as a
+  provider refusal instead of a shorter one. The served window now wins: the measured
+  `n_ctx` of the loaded process, the largest `n_ctx` its memory report allows, and the
+  `--ctx-size` in the command line the router published, each divided by the number of
+  slots, and the smallest of them is what is stored. An entry that declares none behaves
+  exactly as before. Overstating the window is the one mistake here that costs a turn;
+  understating it costs one early summary.
+
 ## 2.0.1 - build 341
 
 - **A provider that was never reached ended the turn on the first attempt.** The send
