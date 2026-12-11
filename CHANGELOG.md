@@ -37,37 +37,37 @@ A parked question can be answered, and an install can install.
 - **`run_command` says to combine related commands.** Each call is a full model round
   trip, so four small reads in one command line cost one instead of four.
 
-- **A turn that finished said nothing.** The daemon had produced the answer, persisted
-  it and published it, and the phone showed an empty bubble. The terminal frame was
-  written in exactly one place: into the row whose id is the streaming placeholder. A
-  conversation refresh mid-turn replaces the message array, and the local placeholder
-  goes with it, so by the time the answer landed the row it belonged in was gone and the
-  answer was discarded. A twelve-minute turn is refreshed over and over while it runs, so
-  this was not a corner case. The answer goes into the conversation either way now, and
-  when it takes the place of the empty row it carries the tool activities, the diff and
-  the reasoning with it.
+- **A turn that finished said nothing.** *(build 338)* The daemon had produced the
+  answer, persisted it and published it, and the phone showed an empty bubble. The
+  terminal frame was written in exactly one place: into the row whose id is the
+  streaming placeholder. A conversation refresh mid-turn replaces the message array, and
+  the local placeholder goes with it, so by the time the answer landed the row it
+  belonged in was gone and the answer was discarded. A twelve-minute turn is refreshed
+  over and over while it runs, so this was not a corner case. The answer goes into the
+  conversation either way now, and when it takes the place of the empty row it carries
+  the tool activities, the diff and the reasoning with it.
 
-- **The phone asked for a route that does not exist.** The relay base URL is normalised
-  to always end in `/v1`, and the watch pairing request appended a path starting with
-  `/v1`, so it asked for `/v1/v1/watch/pair` and the daemon answered 404 for a route it
-  does serve. The request carried the phone's own credentials with it. Three more
-  requests did the same thing. Every daemon route is built in one place now, which
-  states the prefix once, in the base, and names the route in the path.
+- **The phone asked for a route that does not exist.** *(build 339)* The relay base URL
+  is normalised to always end in `/v1`, and the watch pairing request appended a path
+  starting with `/v1`, so it asked for `/v1/v1/watch/pair` and the daemon answered 404
+  for a route it does serve. The request carried the phone's own credentials with it.
+  Three more requests did the same thing. Every daemon route is built in one place now,
+  which states the prefix once, in the base, and names the route in the path.
 
-- **The install button worked, and said it had not.** The daemon replaces its own binary
-  to install, so the request that started the install died with the process that answered
-  it, and the tailnet proxy answered that dead connection with an empty 502. The phone
-  showed it verbatim - "Eris answered 502: no message" - while the helper downloaded the
-  release, verified the checksum, backed up, swapped and restarted. The app asks the
-  daemon what it is doing before it reports a failure, and asks more than once, because
-  the daemon is briefly down while it swaps. The host row is refreshed afterwards, so the
-  version it names is the version that is running.
+- **The install button worked, and said it had not.** *(build 340)* The daemon replaces
+  its own binary to install, so the request that started the install died with the
+  process that answered it, and the tailnet proxy answered that dead connection with an
+  empty 502. The phone showed it verbatim - "Eris answered 502: no message" - while the
+  helper downloaded the release, verified the checksum, backed up, swapped and
+  restarted. The app asks the daemon what it is doing before it reports a failure, and
+  asks more than once, because the daemon is briefly down while it swaps. The host row
+  is refreshed afterwards, so the version it names is the version that is running.
 
-- **The round and turn limits can be typed.** They were a read-only label beside the up
-  and down buttons, so a limit could only move one press at a time, and the digits were
-  clipped by the stepper beside them. They are a number field now, sharing one binding
-  with the buttons, so the two cannot disagree and the daemon's own bounds are enforced
-  in one place.
+- **The round and turn limits can be typed.** *(build 340)* They were a read-only label
+  beside the up and down buttons, so a limit could only move one press at a time, and
+  the digits were clipped by the stepper beside them. They are a number field now,
+  sharing one binding with the buttons, so the two cannot disagree and the daemon's own
+  bounds are enforced in one place.
 
 ## [2.0.0] - 2026-12-09
 
@@ -1902,18 +1902,26 @@ carries the detail.
 
 ## 2.0.1 - build 340
 
-The daemon ships the product's version and the product's build counter now, so the
-section above it - a separate version and a separate counter - is history.
+- **A build could ship without being documented, published or running.** The version
+  gate read the files, and the files agreed with each other while disagreeing with the
+  host: the app shipped as 340, the published release had reached 339, and the daemon
+  was still running 338. Nothing compared the three, because nothing looked. Three
+  checks do now - the release has to exist for the declared build with both
+  architectures, the daemon that is running has to be the declared build, and the
+  changelog has to name it. Each refuses rather than warns, and they run on both ship
+  paths.
 
-- **A command got thirty seconds, and a turn that needed sixty paid for it three
-  times over.** The cap was thirty seconds, so a command that needed a minute was
-  killed, told it timed out, and the only way forward was `background` plus `process`
-  polls. Each of those is a full provider round trip, and a slow one is twenty to sixty
-  seconds, so one command cost several minutes and read as the model being slow. The
-  provider was not slow: the same cloud model answers a fifty thousand character prompt
-  in just over a second. Two minutes covers an ordinary build, test run or remote read
-  in one call, and a turn that needs longer still has `background`. The tool description
-  names the same number, and a test holds it to that.
+## 2.0.1 - build 338
+
+- **One bad write took the settings surface down.** Four settings rows were stored as
+  bytes rather than text, and SQLite leaves a blob unchanged even in a `TEXT` column.
+  Every reader that asked for a string failed on them, which emptied the model picker
+  and made the daemon answer 503 for a turn that needed its own catalog. The readers
+  decode a blob as the text it is, which is what every one of those values holds, and
+  the rows are normalised. Failing on them would have let one bad write take the whole
+  surface down, which is what happened.
+
+## 2.0.1 - build 337
 
 - **A provider that accepted the connection and then went silent held the turn
   forever.** The stall guard bounded the silence between events, which only means
@@ -1932,14 +1940,17 @@ section above it - a separate version and a separate counter - is history.
   be a provider. The preparation phases log their elapsed time now, so the next slow
   turn names its own cause instead of needing an inference.
 
-- **One bad write took the settings surface down.** Four settings rows were stored as
-  bytes rather than text, and SQLite leaves a blob unchanged even in a `TEXT` column.
-  Every reader that asked for a string failed on them, which emptied the model picker
-  and made the daemon answer 503 for a turn that needed its own catalog. The readers
-  decode a blob as the text it is, which is what every one of those values holds, and
-  the rows are normalised. A build without a release is a half-shipped product too, so
-  the release and the running daemon are now compared against the declared build before
-  anything ships.
+## 2.0.1 - build 336
+
+- **A command got thirty seconds, and a turn that needed sixty paid for it three
+  times over.** The cap was thirty seconds, so a command that needed a minute was
+  killed, told it timed out, and the only way forward was `background` plus `process`
+  polls. Each of those is a full provider round trip, and a slow one is twenty to sixty
+  seconds, so one command cost several minutes and read as the model being slow. The
+  provider was not slow: the same cloud model answers a fifty thousand character prompt
+  in just over a second. Two minutes covers an ordinary build, test run or remote read
+  in one call, and a turn that needs longer still has `background`. The tool
+  description names the same number, and a test holds it to that.
 
 ## 2.0.0 - build 332
 
