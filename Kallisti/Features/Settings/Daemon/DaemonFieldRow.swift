@@ -77,18 +77,20 @@ struct DaemonFieldRow: View {
 
         case .int:
             HStack(spacing: Design.Spacing.sm) {
-                Text(numberValue)
+                // A number field, so the value can be typed, beside the up and down
+                // buttons. It was a read-only Text before: the only way to change a
+                // round limit was one press at a time, and the digits were clipped by
+                // the stepper beside them.
+                TextField("", value: numberBinding, format: .number)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
                     .font(Design.Typography.caption)
-                    .foregroundStyle(Design.Colors.tertiaryForeground)
-                if let bounds = setting.intBounds {
-                    Stepper("", value: Binding(
-                        get: { Int(draft.isEmpty ? setting.value : draft) ?? bounds.lowerBound },
-                        set: { next in
-                            draft = String(min(max(next, bounds.lowerBound), bounds.upperBound))
-                            onDirty()
-                        }
-                    ), in: bounds)
+                    .foregroundStyle(Design.Colors.foreground)
                     .labelsHidden()
+                    .frame(width: 52)
+                if let bounds = setting.intBounds {
+                    Stepper("", value: numberBinding, in: bounds)
+                        .labelsHidden()
                 }
             }
 
@@ -109,7 +111,22 @@ struct DaemonFieldRow: View {
         }
     }
 
-    private var numberValue: String {
-        draft.isEmpty ? setting.value : draft
+    /// The number the field and the stepper share.
+    ///
+    /// One binding for both, so the typed value and the pressed buttons can never
+    /// disagree, and the daemon's own bounds are enforced in one place: a value the
+    /// daemon would refuse is clamped before it is offered.
+    private var numberBinding: Binding<Int> {
+        let bounds = setting.intBounds
+        return Binding(
+            get: {
+                Int(draft.isEmpty ? setting.value : draft) ?? bounds?.lowerBound ?? 0
+            },
+            set: { next in
+                let clamped = bounds.map { min(max(next, $0.lowerBound), $0.upperBound) } ?? next
+                draft = String(clamped)
+                onDirty()
+            }
+        )
     }
 }
