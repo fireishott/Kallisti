@@ -4820,12 +4820,23 @@ async fn the_device_list_reports_pairing_and_administration_per_device() {
         "an ordinary code grants no administration: {chatty_row}"
     );
 
-    // No activity has been recorded for either device, so the honest answer is
-    // null rather than a stamp invented for the field.
+    // The device that just asked has been seen - it made a request to get this
+    // list, and a request is the evidence. The one that has never spoken has
+    // nothing, so its honest answer is null rather than a stamp invented for the
+    // field.
+    //
+    // This asserted that the ADMIN row was null as well, and it passed only
+    // while authentication did not stamp anything. Every authenticated request
+    // stamps the caller now, which is the whole point of the column - so a device
+    // that lists its own devices is seen by doing it.
+    assert!(
+        admin_row["last_seen"].is_string(),
+        "the device that just asked has been seen: {admin_row}"
+    );
     assert_eq!(
-        admin_row["last_seen"],
+        chatty_row["last_seen"],
         serde_json::Value::Null,
-        "nothing recorded means null: {admin_row}"
+        "nothing recorded means null: {chatty_row}"
     );
 
     // Once the daemon records an audited change made as that device, the derived
