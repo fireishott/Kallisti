@@ -8618,6 +8618,30 @@ pub(crate) async fn create_turn_with(
     // turn it is running for: a delegated run started from this turn carries the
     // same link the browser's turn does.
     let mut policy = TurnPolicy::from_engine(service.engine());
+    // The budget follows the model THIS turn runs on.
+    //
+    // It came from the daemon's primary instead, so a chat pinned to a local model
+    // with a hundred-thousand token window was budgeted against the cloud
+    // primary's million. Nothing in that turn was ever bounded, and it overflowed a
+    // window a quarter of the size it believed it had - the turn reported itself at
+    // a quarter full and was then refused.
+    if let Some(conversation_id) = &conversation
+        && let Some(model) =
+            crate::web::chat::conversation_model(service.engine().db(), conversation_id)
+                .ok()
+                .flatten()
+    {
+        policy.context_budget = crate::web::chat::context_budget_for_turn(
+            service.engine(),
+            &model,
+            service
+                .engine()
+                .setting(crate::web::chat::SETTING_CONTEXT_SHARE)
+                .ok()
+                .flatten()
+                .as_deref(),
+        );
+    }
     policy.sandbox = policy
         .sandbox
         .clone()

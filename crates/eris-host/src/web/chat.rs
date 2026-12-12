@@ -3179,6 +3179,45 @@ pub const SETTING_CONTEXT_SHARE: &str = crate::web::context::SETTING_SHARE;
 /// budget invented from nothing would cut tool results for no reason a reader
 /// could see, which is worse than letting the provider report the overflow.
 #[must_use]
+/// The window the turn's OWN model serves, for the budget.
+///
+/// The budget has to come from the model the turn is running on. It came from the
+/// primary instead, and a turn pinned to a local model with a hundred-thousand token
+/// window was budgeted against the cloud primary's million - so nothing in that turn
+/// was ever bounded, and it overflowed a window a quarter of the size it believed it
+/// had. The turn reported itself at a quarter full and was then refused.
+pub fn context_budget_for_turn(
+    engine: &SetupEngine,
+    model: &str,
+    share: Option<&str>,
+) -> Option<u64> {
+    let model = model.trim();
+    if model.is_empty() {
+        return None;
+    }
+    let registry = provider_registry(engine).ok()?;
+    // A qualified name names its provider; a bare one belongs to the primary.
+    let (provider, bare) = match model.split_once('/') {
+        Some((head, rest)) if registry.iter().any(|entry| entry.id == head) => {
+            (head.to_owned(), rest.to_owned())
+        }
+        _ => (
+            engine
+                .setting(crate::providers::SETTING_PRIMARY)
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            model.to_owned(),
+        ),
+    };
+    let window = engine
+        .provider_contexts_for(&provider)
+        .ok()
+        .and_then(|contexts| contexts.get(&bare).copied())
+        .filter(|window| *window > 0)?;
+    Some(window * u64::from(crate::web::context::share(share)) / 100)
+}
+
 pub fn context_budget_for(engine: &SetupEngine, share: Option<&str>) -> Option<u64> {
     let choice = model_choice(engine).ok().flatten()?;
     let window = engine
@@ -5340,6 +5379,78 @@ fn truncated_tool_failure(failure: &TurnFailure) -> TurnFailure {
     )
 }
 
+/// How much of one tool result is kept when the prompt has to be cut back.
+const RUNNING_TOOL_PREVIEW: usize = 2_000;
+
+/// What a tool result is replaced with when even a preview will not fit.
+const REMOVED_OUTPUT_MARKER: &str = "[output removed to fit the window]";
+
+/// Cut the running prompt back until it fits the window.
+///
+/// The oldest tool results go first and are shortened rather than removed: a command
+/// that ran is evidence the model may need, and the shape of it - the name, whether
+/// it failed, the first lines of what it printed - is worth more than the middle of a
+/// hundred kilobytes of stdout.
+///
+/// The system prompt and the operator's own messages are never touched. They are the
+/// turn's subject, and a summary of them would answer a different question.
+fn bound_running_prompt(messages: &mut Vec<ChatMessage>, budget: Option<u64>) {
+    let Some(budget) = budget.filter(|value| *value > 0) else {
+        return;
+    };
+    let total = |messages: &Vec<ChatMessage>| -> u64 {
+        messages
+            .iter()
+            .map(|message| message.content.chars().count() as u64 / 4)
+            .sum()
+    };
+    if total(messages) <= budget {
+        return;
+    }
+    // Two passes, oldest result first. The first shortens every result to a preview,
+    // because the shape of a command's output - its name, whether it failed, the first
+    // lines of what it printed - is usually worth keeping. The second removes the
+    // results entirely when the previews alone still do not fit.
+    //
+    // The total is recomputed rather than tracked: a counter that is adjusted by
+    // what each edit freed drifts, and a drifted counter stops the pass early and
+    // leaves the prompt over the budget - which is the failure this exists to stop.
+    for pass in 0..2 {
+        let mut order: Vec<usize> = messages
+            .iter()
+            .enumerate()
+            .filter(|(_, message)| message.role == ChatRole::Tool)
+            .map(|(index, _)| index)
+            .collect();
+        order.reverse();
+        for index in order {
+            if total(messages) <= budget {
+                break;
+            }
+            let content = messages[index].content.clone();
+            if pass == 0 {
+                if content.chars().count() <= RUNNING_TOOL_PREVIEW {
+                    continue;
+                }
+                let kept: String = content.chars().take(RUNNING_TOOL_PREVIEW).collect();
+                messages[index].content = format!(
+                    "{kept}\n\n[the rest of this output was cut so the request would fit the model's window]"
+                );
+            } else {
+                if content.chars().count() <= REMOVED_OUTPUT_MARKER.len() {
+                    continue;
+                }
+                messages[index].content = REMOVED_OUTPUT_MARKER.to_owned();
+            }
+        }
+    }
+    tracing::info!(
+        prompt_tokens = total(messages),
+        budget_tokens = budget,
+        "the running prompt was cut back so it would fit the model's window"
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn drive_tool_loop(
     execute: &mut ToolExecute<'_>,
@@ -5529,6 +5640,21 @@ pub fn drive_tool_loop(
             tools_allowed,
         });
         let mut completion = loop {
+            // The prompt this round sends has to fit the window, and the prompt is
+            // more than the transcript: every tool result this turn has produced is
+            // still in it.
+            //
+            // Nothing bounded that. A turn that ran forty tools carried a hundred
+            // thousand tokens of command output into its own request, and the planner
+            // could not see any of it - the transcript it sized against held the
+            // conversation, not the turn. So the turn reported itself at a quarter of
+            // the window and then overflowed it, which is the refusal that read as
+            // "auto compress does not work".
+            //
+            // The oldest tool results are cut back first. They are the least useful
+            // and the most numerous, and the newest ones are what the model is
+            // actually reasoning about.
+            bound_running_prompt(&mut messages, budget);
             match stream(&messages, tools_allowed, &mut *sink) {
                 Ok(completion) => break completion,
                 // The answer round exists to write, not to discover. A provider
@@ -7485,6 +7611,49 @@ mod tests {
             "the composer means this model on the endpoint it is already talking to"
         );
         assert_eq!(config.model, "other/model");
+    }
+
+    /// The running prompt has to fit the window too.
+    ///
+    /// The transcript planner cannot see it: a turn's own tool results are still in
+    /// the request, and forty of them are a hundred thousand tokens. The turn
+    /// reported itself at a quarter full and was then refused for overflowing.
+    #[test]
+    fn a_running_prompt_over_the_budget_is_cut_back() {
+        let mut messages = vec![ChatMessage::text(ChatRole::User, "the question")];
+        for index in 0..20 {
+            messages.push(ChatMessage::tool_result(
+                format!("call{index}"),
+                "x".repeat(4_000),
+            ));
+        }
+        let before: u64 = messages
+            .iter()
+            .map(|message| message.content.chars().count() as u64 / 4)
+            .sum();
+        assert!(before > 10_000, "the fixture has to overflow the budget");
+
+        super::bound_running_prompt(&mut messages, Some(2_000));
+
+        let after: u64 = messages
+            .iter()
+            .map(|message| message.content.chars().count() as u64 / 4)
+            .sum();
+        assert!(
+            after <= 2_000,
+            "the prompt is still over the budget: {after} tokens"
+        );
+        // The operator's own message is never cut.
+        assert_eq!(messages[0].content, "the question");
+    }
+
+    /// A prompt that already fits is left exactly as it was.
+    #[test]
+    fn a_running_prompt_inside_the_budget_is_untouched() {
+        let mut messages = vec![ChatMessage::tool_result("call0", "x".repeat(400))];
+        let before = messages[0].content.clone();
+        super::bound_running_prompt(&mut messages, Some(100_000));
+        assert_eq!(messages[0].content, before);
     }
 
     #[test]
