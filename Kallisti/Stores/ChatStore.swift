@@ -456,6 +456,24 @@ final class ChatStore {
     /// agree on the count.
     @MainActor private var activeToolCount = 0
 
+    /// Whether a tool is running, by any means the app can tell.
+    ///
+    /// The counter alone was not enough. It only moves on the live `.toolStarted`
+    /// event, so a tool that was already running when the app reattached - or that
+    /// the transcript showed as running after a refresh - counted as nothing, and
+    /// the stall watchdog fired on a tool that was genuinely working. The banner
+    /// then read "Stream stalled" beside "last tool: run_command (44s)", which is
+    /// the contradiction the operator was looking at.
+    ///
+    /// The transcript is the other witness: a tool row the daemon has not finished
+    /// is marked active there.
+    @MainActor private var hasRunningTool: Bool {
+        if activeToolCount > 0 { return true }
+        return conversation?.messages.contains { message in
+            message.toolActivities.contains { $0.isActive }
+        } ?? false
+    }
+
     /// When the app was backgrounded while a stream was in flight (if any).
     /// The watchdog pauses while the app is suspended - iOS freezes the task,
     /// no events can arrive, and counting that wall time would make every
@@ -2205,7 +2223,17 @@ final class ChatStore {
                 // Curtis saw while `tool: terminal (263s)` was legitimately
                 // executing. When the server confirms the job lives, keep
                 // the waiting label but do NOT mark the turn stalled.
-                let serverRunning = await self.heraldClient.resumeActiveSessionIfNeeded()
+                // Only a daemon that says the turn is GONE may declare a stall.
+                //
+                // The probe used to answer with a plain boolean, so a read that failed
+                // came back as "not running" and the watchdog declared a turn dead
+                // while the daemon was still twenty minutes into it - which is how a
+                // live turn was reported to the operator as a model that timed out.
+                //
+                // "Could not tell" is not "gone". The watchdog's own deadline governs
+                // then, and a probe that cannot reach the daemon buys the turn time
+                // rather than ending it.
+                let serverRunning = await self.heraldClient.turnLiveness() != .gone
                 if serverRunning {
                     // The job is alive on the host, so this turn has not stalled:
                     // it is working with no output reaching this phone. Leave the
@@ -2345,7 +2373,7 @@ final class ChatStore {
             // it stalled, the outbox auto-retried, and the SAME image gen ran
             // again: double billing and the "took too long" restart loop.
             // Only the absolute deadline above still applies as the hard cap.
-            if elapsed > stallTimeout && self.activeToolCount == 0 {
+            if elapsed > stallTimeout && !self.hasRunningTool {
                 // Build 84 Option C-A (probe-through-phantom): before
                 // declaring a stall, force a REAL socket probe. A zombie
                 // socket (iOS suspended the WS, receive() never surfaced
@@ -2378,7 +2406,17 @@ final class ChatStore {
                 // (the consumer's reconnect + terminal events will finish the
                 // turn normally). Only declare stall when the server agrees
                 // the job is gone.
-                let serverRunning = await self.heraldClient.resumeActiveSessionIfNeeded()
+                // Only a daemon that says the turn is GONE may declare a stall.
+                //
+                // The probe used to answer with a plain boolean, so a read that failed
+                // came back as "not running" and the watchdog declared a turn dead
+                // while the daemon was still twenty minutes into it - which is how a
+                // live turn was reported to the operator as a model that timed out.
+                //
+                // "Could not tell" is not "gone". The watchdog's own deadline governs
+                // then, and a probe that cannot reach the daemon buys the turn time
+                // rather than ending it.
+                let serverRunning = await self.heraldClient.turnLiveness() != .gone
                 if serverRunning {
                     appendLog(level: .info, "watchdog: server reports job still running - resetting stall clock")
                     self.streamingProgressAt = .now
@@ -3445,7 +3483,7 @@ final class ChatStore {
             // watchdog - long tool calls (image gen) legitimately run minutes
             // with no deltas, so the no-progress stall must not fire while a
             // tool is executing. The absolute deadline above is the hard cap.
-            if elapsed > stallTimeout && self.activeToolCount == 0 {
+            if elapsed > stallTimeout && !self.hasRunningTool {
                 // Build 128.52: mirror the legacy watchdog's probe-through-
                 // phantom before declaring a visible stall. A long tool run
                 // (terminal pipelines, image lanes) can emit zero deltas for
@@ -3457,7 +3495,17 @@ final class ChatStore {
                 // parked session and returns true when an in-flight job is
                 // still running. Only declare the stall when the server agrees
                 // the job is gone.
-                let serverRunning = await self.heraldClient.resumeActiveSessionIfNeeded()
+                // Only a daemon that says the turn is GONE may declare a stall.
+                //
+                // The probe used to answer with a plain boolean, so a read that failed
+                // came back as "not running" and the watchdog declared a turn dead
+                // while the daemon was still twenty minutes into it - which is how a
+                // live turn was reported to the operator as a model that timed out.
+                //
+                // "Could not tell" is not "gone". The watchdog's own deadline governs
+                // then, and a probe that cannot reach the daemon buys the turn time
+                // rather than ending it.
+                let serverRunning = await self.heraldClient.turnLiveness() != .gone
                 if serverRunning {
                     appendLog(level: .info, "attemptWatchdog: server reports job still running - resetting stall clock")
                     self.streamingProgressAt = .now

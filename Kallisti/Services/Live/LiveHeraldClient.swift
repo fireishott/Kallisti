@@ -1349,6 +1349,13 @@ extension LiveHeraldClient {
         false
     }
 
+    /// This path cannot tell whether a turn is running, so it says so.
+    ///
+    /// It used to answer "not running" through the boolean, and the watchdog read
+    /// that as a finished turn. "Unknown" leaves the caller's own deadline in charge,
+    /// which can only delay a stall and never cause a false one.
+    func turnLiveness() async -> TurnLiveness { .unknown }
+
     func sendMessage(_ text: String, conversationID: UUID, clientMessageID: UUID) async throws -> Message {
         let effort = reasoningEffortProvider?()
         // Build 108 Workstream E: separate displayText from client context

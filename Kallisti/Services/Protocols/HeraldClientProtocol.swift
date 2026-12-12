@@ -166,6 +166,18 @@ protocol HeraldClientProtocol {
     /// reconnect). Returns true when the session is live and still running,
     /// so the caller can keep the stream alive instead of declaring a stall.
     func resumeActiveSessionIfNeeded() async -> Bool
+
+    /// Whether the turn this conversation is showing is still running on the daemon.
+    ///
+    /// Three answers, not two, because "could not tell" is not "gone".
+    ///
+    /// The stall watchdog asks this before declaring that a turn has died, and it
+    /// used to get a plain boolean. A failed read came back as `false`, which the
+    /// watchdog read as a finished job - so a turn the daemon was still working
+    /// was declared dead, and the operator was told the model had timed out while
+    /// the daemon was twenty minutes into the same turn. A read that fails says
+    /// nothing about the turn, and the watchdog's own deadline is what governs then.
+    func turnLiveness() async -> TurnLiveness
     /// Whether the server-side turn is parked waiting on the USER
     /// (a clarify question or approval prompt) rather than the model working.
     /// Server-turn watch uses this to tear down the synthetic Thinking bubble:
@@ -221,8 +233,25 @@ protocol HeraldClientProtocol {
     var supportsServerTurnInterrupt: Bool { get }
 }
 
+/// What a liveness probe could say about a turn.
+public enum TurnLiveness: Sendable {
+    /// The daemon is still working on it.
+    case live
+    /// The daemon has finished with it.
+    case gone
+    /// The probe could not read the turn. Nothing is claimed either way.
+    case unknown
+}
+
 // MARK: - Default implementations
 extension HeraldClientProtocol {
+    /// A client that cannot tell must not invent death.
+    ///
+    /// The stall watchdog treats `.gone` as a finished turn and `.unknown` as "leave it
+    /// to my own deadline". A default of `.unknown` is the safe one: it can only ever
+    /// delay a stall, never cause a false one.
+    func turnLiveness() async -> TurnLiveness { .unknown }
+
     /// Legacy transports never dispatch subagents.
     func subagents(for localID: UUID?) async -> [ErisSubagent] { [] }
 
