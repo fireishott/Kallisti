@@ -1919,6 +1919,22 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 344
+
+- **A turn reported itself at a quarter full and was then refused.** The budget came
+  from the daemon's primary model rather than the model the turn was running on, so a
+  chat pinned to a local model with a hundred-thousand token window was budgeted
+  against the cloud primary's million - and nothing in that turn was ever bounded. The
+  budget follows the model the turn uses now.
+
+- **The running prompt was never bounded at all.** The transcript planner sized the
+  conversation, and the conversation is not what the model is asked: every tool result
+  the turn has produced is still in the request. Forty of them are a hundred thousand
+  tokens of command output, and none of it was visible to the planner - so the turn
+  measured itself at a quarter of the window and overflowed it anyway. The prompt is cut
+  back now, oldest result first, each shortened to a preview and removed entirely when
+  even the previews will not fit.
+
 ## 2.0.1 - build 343
 
 - **A conversation that overflowed the window was never compacted.** The planner sized
