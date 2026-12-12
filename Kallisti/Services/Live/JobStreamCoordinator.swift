@@ -63,7 +63,16 @@ actor JobStreamCoordinator {
     /// Set to 60s — large models can take 30-45s to load/prefill before the
     /// first token. The relay sends heartbeats during model loading; if those
     /// stop for 60s, the stream is genuinely dead.
-    private static let watchdogTimeoutSeconds: TimeInterval = 60.0
+    /// How long the stream may be silent before the coordinator reconnects.
+    ///
+    /// It has to be longer than the longest silent gap the daemon can produce. A
+    /// command runs for as long as the daemon's command cap allows - two minutes -
+    /// and emits nothing while it runs, so a sixty second watchdog read every long
+    /// command as a dead stream and reconnected under it.
+    ///
+    /// A command has no way to report progress mid-flight, so this is a ceiling on
+    /// how long the silence can last rather than a sign of trouble.
+    private static let watchdogTimeoutSeconds: TimeInterval = 150.0
     private var lastSSEDataTime: Date = .distantPast
 
     struct JobStatusSnapshot: Sendable {

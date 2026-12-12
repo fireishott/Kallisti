@@ -151,6 +151,10 @@ extension ResilientHeraldClient {
         await primary.jobState(daemonJobID: daemonJobID)
     }
 
+    func turnLiveness() async -> TurnLiveness {
+        await primary.turnLiveness()
+    }
+
     func resumeActiveSessionIfNeeded() async -> Bool {
         await primary.resumeActiveSessionIfNeeded()
     }

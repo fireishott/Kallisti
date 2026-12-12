@@ -13,7 +13,7 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.1] - 2026-12-11
+## [2.0.1] - 2026-12-12
 
 A parked question can be answered, and an install can install.
 
@@ -62,6 +62,25 @@ A parked question can be answered, and an install can install.
   restarted. The app asks the daemon what it is doing before it reports a failure, and
   asks more than once, because the daemon is briefly down while it swaps. The host row
   is refreshed afterwards, so the version it names is the version that is running.
+
+- **A live turn was declared dead while the daemon was still working on it.** The
+  stall watchdog asked the daemon whether the turn was finished, and a read that
+  failed came back as "not running" - so the watchdog ended a turn the daemon was
+  twenty minutes into, and the operator was told the model had timed out. A read that
+  fails says nothing about the turn, and the watchdog's own deadline governs then.
+  The answer is three-valued now: running, finished, or could not tell - and only
+  "finished" may end a turn.
+
+- **A tool that was running did not stop the stall banner.** The exemption counted
+  tools seen live, and a tool that was already running when the app reattached was
+  marked active in the transcript but never counted - so the banner read "Stream
+  stalled" beside "last tool: run_command", which is the contradiction the operator
+  was looking at. The transcript is the other witness, and it is asked now.
+
+- **The stream watchdog was shorter than the longest command.** A command runs for as
+  long as the daemon allows - two minutes - and emits nothing while it runs, so a
+  sixty second watchdog read every long command as a dead stream and reconnected under
+  it. It waits longer than a command can now.
 
 - **The round and turn limits can be typed.** *(build 340)* They were a read-only label
   beside the up and down buttons, so a limit could only move one press at a time, and
@@ -1899,6 +1918,30 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.0.1 - build 343
+
+- **A conversation that overflowed the window was never compacted.** The planner sized
+  the prompt against the transcript and the transcript alone. The tool schemas, the
+  system prompt, the memory recall and the attachment descriptions travel with every
+  request and share the window with it, so a conversation could measure inside the
+  budget and still overflow once thirty schemas were added to it - and the overflow
+  arrived as a provider refusal with nothing to say the prompt had been too big. The
+  planner holds that room back now, measured from the schemas the daemon actually
+  offers rather than guessed.
+
+- **An explicit "summarise this" found nothing to summarise.** The button used the
+  row-count cut - everything past the newest twenty-four rows - so a conversation
+  shorter than that had nothing to summarise, and the answer was "there is no settled
+  history to summarise yet" for a conversation with a hundred rows in it. An explicit
+  request now summarises the settled history the operator asked about.
+
+- **The summariser was handed more than it could hold.** Forty rows of prose and
+  command output is thirty-six thousand tokens, and it was sent to a summariser whose
+  window was eight thousand - so every compression failed with a context refusal, and
+  the failure was indistinguishable from a provider being down. The input is bounded
+  to what the summariser can answer now, and the rows are taken newest first, so what
+  is left out is the oldest, which the previous summary already covers.
 
 ## 2.0.1 - build 342
 

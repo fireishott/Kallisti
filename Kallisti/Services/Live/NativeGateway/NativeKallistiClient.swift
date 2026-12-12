@@ -2621,6 +2621,16 @@ final class NativeKallistiClient: HeraldClientProtocol {
 
     func getJobStatus(_ jobId: UUID) async -> LiveHeraldClient.JobStatusResponse? { nil }
 
+    /// Whether the turn is still running, as far as this transport can tell.
+    ///
+    /// A resume that succeeds means the job is live. A resume that finds nothing is
+    /// a genuine "gone" on this path - the gateway is the authority - but a transport
+    /// that cannot reach it is "unknown", because a read that failed says nothing
+    /// about the turn.
+    func turnLiveness() async -> TurnLiveness {
+        await resumeActiveSessionIfNeeded() ? .live : .unknown
+    }
+
     /// Reattach to a parked gateway session (desktop parity: Electron calls
     /// session.resume on reconnect). The gateway parks a live session when the
     /// WS detaches; resume rebinds the transport so a still-running job's

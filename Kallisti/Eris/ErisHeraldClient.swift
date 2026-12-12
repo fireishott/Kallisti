@@ -1280,6 +1280,39 @@ final class ErisHeraldClient: HeraldClientProtocol {
     /// id it handed back when the turn was accepted. No id means there is no
     /// turn this conversation started, which is an honest `false` rather than a
     /// guess.
+    func turnLiveness() async -> TurnLiveness {
+        guard let localID = currentConversation?.id else { return .unknown }
+        guard let client = await pairedClient() else { return .unknown }
+
+        var daemonJobID = Self.nonEmpty(trackedJobIDByLocalConversation[localID])
+            ?? Self.nonEmpty(durableJobIDProvider?(localID))
+        if daemonJobID == nil {
+            daemonJobID = await liveTurnForConversation(client, localID: localID)
+        }
+        guard let daemonJobID else {
+            // Nothing attributable to this chat. That is not the same as a finished
+            // turn - the daemon may hold one this device never recorded - so it is
+            // reported as unknown and the caller's own deadline governs.
+            Self.logger.info("turnLiveness: no daemon job attributable to this chat - unknown")
+            return .unknown
+        }
+        switch await isJobLive(client, daemonJobID) {
+        case .some(true):
+            trackedJobIDByLocalConversation[localID] = daemonJobID
+            return .live
+        case .some(false):
+            if trackedJobIDByLocalConversation[localID] == daemonJobID {
+                trackedJobIDByLocalConversation.removeValue(forKey: localID)
+            }
+            return .gone
+        case .none:
+            // A read that fails is NOT "finished". Saying so here is what let the
+            // watchdog declare a live turn dead.
+            Self.logger.info("turnLiveness: could not read job \(daemonJobID.prefix(8)) - unknown")
+            return .unknown
+        }
+    }
+
     func resumeActiveSessionIfNeeded() async -> Bool {
         guard let localID = currentConversation?.id else { return false }
         guard let client = await pairedClient() else { return false }
