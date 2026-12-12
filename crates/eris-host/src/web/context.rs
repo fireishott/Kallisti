@@ -66,6 +66,14 @@ pub const MIN_KEEP: usize = 4;
 /// previous summary stands for everything older.
 pub const COMPRESS_SLICE: usize = 40;
 
+/// The most the summariser is handed, in characters.
+///
+/// Four characters to a token, and the smallest summariser this daemon will be pointed
+/// at has an eight thousand token window - so thirty-two thousand characters is the
+/// most that fits with room to answer. The rows are taken newest first, so what is
+/// left out is the oldest, which the previous summary already covers.
+pub const COMPRESS_INPUT_CHARS: u64 = 32_000;
+
 /// The shortest a compression failure backs off for, in seconds.
 ///
 /// A minute is long enough that a provider hiccup does not cost two calls on the
@@ -212,6 +220,18 @@ pub fn share(stored: Option<&str>) -> u8 {
         .unwrap_or(DEFAULT_SHARE)
 }
 
+/// What a turn must hold back for everything that is not a transcript row.
+///
+/// The system prompt, the tool schemas, the memory recall and the attachment
+/// descriptions all travel with the request, so they share the window with the
+/// transcript. The schemas are the largest of them and the easiest to measure, so they
+/// are what is counted here.
+pub fn overhead_reserve(db: &crate::db::Db) -> u64 {
+    let settings = |key: &str| crate::web::store::settings_get(db, key).ok().flatten();
+    let on = |key: &str| settings(key).as_deref() == Some("true");
+    crate::tools::schema_overhead(on("agents_enabled"), on("tool_index_enabled"))
+}
+
 /// The settled messages a turn may carry, oldest first, and never the answer row
 /// being written.
 fn settled<'a>(transcript: &'a [Message], answering: &str) -> Vec<&'a Message> {
@@ -235,7 +255,13 @@ fn settled<'a>(transcript: &'a [Message], answering: &str) -> Vec<&'a Message> {
 /// The old fixed window stands: a turn that invented a budget would cut a
 /// conversation for no reason a reader could see.
 #[must_use]
-pub fn plan(transcript: &[Message], answering: &str, window: Option<u64>, share_pct: u8) -> Plan {
+pub fn plan(
+    transcript: &[Message],
+    answering: &str,
+    window: Option<u64>,
+    share_pct: u8,
+    reserve: u64,
+) -> Plan {
     let all = settled(transcript, answering);
     let Some(window) = window.filter(|window| *window > 0) else {
         let keep = all.len().min(HISTORY_MESSAGES);
@@ -251,7 +277,16 @@ pub fn plan(transcript: &[Message], answering: &str, window: Option<u64>, share_
         };
     };
 
-    let budget = window * u64::from(share_pct) / 100;
+    // The window is shared between the transcript and everything else the request
+    // carries: the system prompt, the tool schemas, what the memory recall added and
+    // what the attachments described. The planner counted only the transcript, so a
+    // conversation that measured inside the budget could still overflow the window once
+    // the schemas were added - and the overflow arrived as a provider refusal, with
+    // nothing to say the prompt had been too big.
+    //
+    // The reserve is held back from the budget rather than added to the estimate, so
+    // every row the planner keeps is a row that fits.
+    let budget = (window * u64::from(share_pct) / 100).saturating_sub(reserve);
     let mut estimate = 0u64;
     let mut keep = 0usize;
     for message in all.iter().rev() {
@@ -701,6 +736,37 @@ pub enum Outcome {
     Failed,
 }
 
+/// The text handed to the summariser, bounded by what it can hold.
+///
+/// The rows are taken newest first, and a row that does not fit is left out rather
+/// than half-written: a truncated command output reads as a complete one. A tool
+/// call is how the work was done and often the only record of what it found, so
+/// its output travels with the prose - up to the bound.
+#[must_use]
+pub fn summarise_input(rows: &[Message]) -> String {
+    let mut lines = String::new();
+    let mut budget = COMPRESS_INPUT_CHARS;
+    for message in rows.iter().rev() {
+        let who = match message.role {
+            Role::User => "operator",
+            Role::Assistant => "assistant",
+        };
+        let body: String = message.body.chars().take(1200).collect();
+        let mut row = format!("{who}: {body}\n");
+        for record in message.tools.iter().take(6) {
+            let output: String = record.output.chars().take(400).collect();
+            let verdict = if record.is_error { "failed" } else { "ran" };
+            row.push_str(&format!("  {verdict} {}: {output}\n", record.name));
+        }
+        if row.chars().count() as u64 > budget {
+            break;
+        }
+        budget -= row.chars().count() as u64;
+        lines.insert_str(0, &row);
+    }
+    lines
+}
+
 /// Turn the rows outside the window into a summary, updating one that already
 /// exists.
 ///
@@ -730,23 +796,20 @@ pub fn compress(
     let fresh = &turns[covered..];
     let slice = &fresh[fresh.len().saturating_sub(COMPRESS_SLICE)..];
 
-    let mut lines = String::new();
-    for message in slice {
-        let who = match message.role {
-            Role::User => "operator",
-            Role::Assistant => "assistant",
-        };
-        let body: String = message.body.chars().take(1200).collect();
-        lines.push_str(&format!("{who}: {body}\n"));
-        // A tool call is how the work was done and often the only record of what
-        // it found: a summary that dropped every command output would say "ran
-        // some commands" and leave out the answer.
-        for record in message.tools.iter().take(6) {
-            let output: String = record.output.chars().take(400).collect();
-            let verdict = if record.is_error { "failed" } else { "ran" };
-            lines.push_str(&format!("  {verdict} {}: {output}\n", record.name));
-        }
-    }
+    // The prompt handed to the summariser has to fit the model that has to answer it.
+    //
+    // It did not. Forty rows of prose and command output is thirty-six thousand tokens,
+    // and it was sent to a summariser whose window was eight thousand - so every
+    // compression failed with a context refusal, and the failure was indistinguishable
+    // from "the provider is down". The breaker then held it off, so a conversation that
+    // needed compacting never was compacted and the turn came back as a refusal of its
+    // own.
+    //
+    // The bound is a character count, because that is what the summariser's window can
+    // be expressed in without knowing which model is pinned: four characters to a token,
+    // and a summariser with an eight thousand token window has room for thirty-two
+    // thousand characters.
+    let lines = summarise_input(slice);
 
     let (system, user) = match previous {
         Some(previous) => (
@@ -792,6 +855,47 @@ pub fn compress(
 
 #[cfg(test)]
 mod tests {
+
+    /// The planner must hold back room for what is not a transcript row.
+    ///
+    /// The tool schemas travel with every request and the planner only counted
+    /// transcript rows, so a conversation that measured inside the budget could still
+    /// overflow the window once the schemas were added. That arrived as a provider
+    /// refusal with nothing to say the prompt had been too big.
+    #[test]
+    fn a_reserve_makes_the_planner_keep_less() {
+        let rows = vec![message("m1", Role::User, &"a".repeat(400))];
+        let without = plan(&rows, "", Some(1_000), 80, 0);
+        let with = plan(&rows, "", Some(1_000), 80, 900);
+        assert!(
+            with.keep < without.keep || with.budget < without.budget,
+            "a reserve must make room: {without:?} {with:?}"
+        );
+        assert_eq!(without.budget, Some(800));
+        assert_eq!(
+            with.budget,
+            Some(0),
+            "a reserve larger than the budget leaves nothing for the transcript"
+        );
+    }
+
+    /// The summariser's prompt has to fit the model that has to answer it.
+    ///
+    /// It did not: forty rows of prose and command output is thirty-six thousand
+    /// tokens, sent to a summariser with an eight thousand token window. Every
+    /// compression failed with a context refusal and nothing said why.
+    #[test]
+    fn the_summariser_is_handed_no_more_than_it_can_hold() {
+        let rows: Vec<Message> = (0..40)
+            .map(|index| message(&format!("m{index}"), Role::Assistant, &"b".repeat(4_000)))
+            .collect();
+        let prompt = summarise_input(&rows);
+        assert!(
+            prompt.chars().count() as u64 <= COMPRESS_INPUT_CHARS,
+            "the summariser was handed {} characters, over the {COMPRESS_INPUT_CHARS} it can hold",
+            prompt.chars().count()
+        );
+    }
 
     #[test]
     fn a_message_with_prose_and_tools_costs_both() {
@@ -853,7 +957,7 @@ mod tests {
     #[test]
     fn a_window_nobody_could_resolve_keeps_the_old_fixed_count() {
         let rows = transcript(20, 10);
-        let plan = plan(&rows, "", None, DEFAULT_SHARE);
+        let plan = plan(&rows, "", None, DEFAULT_SHARE, 0);
         assert_eq!(plan.keep, HISTORY_MESSAGES);
         assert_eq!(plan.budget, None);
         assert!(!plan.over, "no window means no verdict to give");
@@ -864,7 +968,7 @@ mod tests {
         // 40 messages of 4000 characters is 1000 estimated tokens each. A 12 000
         // token window at 80% holds 9600, so nine of them.
         let rows = transcript(20, 4000);
-        let plan = plan(&rows, "", Some(12_000), DEFAULT_SHARE);
+        let plan = plan(&rows, "", Some(12_000), DEFAULT_SHARE, 0);
         assert_eq!(plan.budget, Some(9_600));
         assert!(
             plan.keep < HISTORY_MESSAGES,
@@ -882,7 +986,7 @@ mod tests {
     #[test]
     fn a_large_window_keeps_exactly_the_old_count() {
         let rows = transcript(40, 4000);
-        let plan = plan(&rows, "", Some(1_000_000), DEFAULT_SHARE);
+        let plan = plan(&rows, "", Some(1_000_000), DEFAULT_SHARE, 0);
         assert_eq!(plan.keep, HISTORY_MESSAGES);
         assert!(!plan.over);
     }
@@ -895,7 +999,7 @@ mod tests {
             message("a", Role::Assistant, "short"),
             message("b", Role::User, &"y".repeat(400_000)),
         ];
-        let plan = plan(&rows, "", Some(100_000), DEFAULT_SHARE);
+        let plan = plan(&rows, "", Some(100_000), DEFAULT_SHARE, 0);
         assert_eq!(plan.keep, 1, "the newest message is the turn's subject");
         assert!(plan.over, "and the turn is told the window is over budget");
     }
@@ -906,7 +1010,7 @@ mod tests {
             message("q", Role::User, "question"),
             message("a", Role::Assistant, "partial answer"),
         ];
-        let plan = plan(&rows, "a", Some(100_000), DEFAULT_SHARE);
+        let plan = plan(&rows, "a", Some(100_000), DEFAULT_SHARE, 0);
         assert_eq!(plan.keep, 1);
         let outside = outside(&rows, "a", 1);
         assert!(outside.is_empty(), "the answer is not history either");

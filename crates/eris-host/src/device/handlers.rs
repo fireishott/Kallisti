@@ -1533,7 +1533,13 @@ pub async fn conversation(
         let window = totals.context_window.filter(|value| *value > 0);
         let share_pct =
             crate::web::context::share(settings(crate::web::context::SETTING_SHARE).as_deref());
-        let plan = crate::web::context::plan(&messages, &conversation_id, window, share_pct);
+        let plan = crate::web::context::plan(
+            &messages,
+            &conversation_id,
+            window,
+            share_pct,
+            crate::web::context::overhead_reserve(db),
+        );
         let dropping = messages.len().saturating_sub(plan.keep);
         let covered = crate::web::context::stored(db, &conversation_id)
             .ok()
@@ -1812,7 +1818,13 @@ pub async fn compress_conversation(
     // Everything settled is fair game for an explicit request: the point is to
     // summarise the history the operator is worried about, not only the slice a turn
     // would have trimmed.
-    let dropped = chat::dropped(&messages, "");
+    //
+    // The comment said that and the code did the opposite. It used the row-count
+    // cut - everything past the newest twenty-four rows - so a conversation shorter
+    // than that had nothing to summarise and the answer was "there is no settled
+    // history to summarise yet" for a conversation with a hundred rows in it. An
+    // explicit request keeps everything but the newest row.
+    let dropped = chat::dropped_keeping(&messages, "", 0);
     if dropped.is_empty() {
         return axum::Json(serde_json::json!({
             "ok": false,
