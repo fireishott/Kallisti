@@ -561,6 +561,44 @@ pub fn specs_shaped(mode: SandboxMode, agents: bool, index: bool) -> Vec<ToolSpe
     shape(specs_offering(mode, agents), index)
 }
 
+/// The schema overhead has to be a real number, not a guess.
+///
+/// It is measured from the schemas this daemon offers, so it is printed here rather
+/// than asserted against a constant that would drift.
+#[test]
+fn the_schema_overhead_is_measured_from_the_schemas_offered() {
+    let overhead = schema_overhead(false, false);
+    println!("tool schema overhead: {overhead} tokens");
+    assert!(
+        overhead > 1_000 && overhead < 60_000,
+        "the offered schemas cost {overhead} tokens, which is not a believable figure"
+    );
+}
+
+/// What the tool schemas cost a request, in tokens.
+///
+/// Every request carries the schema of every tool the turn may call, and the prompt
+/// planner only ever counted transcript rows. So a conversation that measured eighty per
+/// cent of the window by rows could still overflow once thirty schemas were added to it -
+/// which is how a turn came back as a provider refusal while the app reported the
+/// conversation at half the window.
+///
+/// Measured, not guessed: these are the schemas this daemon actually offers, shaped the
+/// way a chat turn shapes them. The auxiliary tools an MCP server or a subagent adds are
+/// not counted here, so the figure is a floor rather than a ceiling - which is the safe
+/// direction to be wrong in, because a floor makes the planner keep less.
+#[must_use]
+pub fn schema_overhead(agents: bool, index: bool) -> u64 {
+    let specs = specs_shaped(SandboxMode::Full, agents, index);
+    let mut characters: u64 = 0;
+    for spec in &specs {
+        characters += spec.name.chars().count() as u64;
+        characters += spec.description.chars().count() as u64;
+        characters += spec.parameters.to_string().chars().count() as u64;
+    }
+    characters.div_ceil(4)
+}
+
 /// [`specs_shaped`] over a list the caller already holds, so a test can hand in a
 /// longer one than this build actually offers.
 #[must_use]

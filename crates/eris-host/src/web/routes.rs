@@ -9244,7 +9244,13 @@ fn build_chat_view(state: &AppState, requested: Option<&str>) -> Result<ChatView
                 .flatten()
                 .as_deref(),
         );
-        let plan = crate::web::context::plan(&transcript, "", context_window, share_pct);
+        let plan = crate::web::context::plan(
+            &transcript,
+            "",
+            context_window,
+            share_pct,
+            crate::web::context::overhead_reserve(db),
+        );
         let dropping = transcript.len().saturating_sub(plan.keep);
         let covered = crate::web::context::stored(db, &conversation)
             .ok()
@@ -10937,7 +10943,13 @@ async fn chat_send(
             .flatten()
             .as_deref(),
     );
-    let plan = crate::web::context::plan(&transcript, &answer_id, context_window, share_pct);
+    let plan = crate::web::context::plan(
+        &transcript,
+        &answer_id,
+        context_window,
+        share_pct,
+        crate::web::context::overhead_reserve(&db),
+    );
     let carried = crate::web::context::stored(&db, &conversation)
         .ok()
         .flatten();
@@ -11479,7 +11491,10 @@ async fn chat_compress(
         Ok(transcript) => transcript,
         Err(error) => return refusal(FormError::new(None, "chat_unreadable", error.to_string())),
     };
-    let dropped = chat::dropped(&transcript, "");
+    // An explicit request summarises the settled history the operator is asking
+    // about. The row-count cut left a conversation shorter than twenty-four rows
+    // with nothing to summarise, which is the whole of a normal chat.
+    let dropped = chat::dropped_keeping(&transcript, "", 0);
     if dropped.is_empty() {
         return refusal(FormError::new(
             None,
