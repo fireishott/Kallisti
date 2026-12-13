@@ -1828,6 +1828,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
             // finished is not a streaming row, and saying otherwise is what left a
             // finished turn showing an empty bubble.
             message.isStreaming = msg.state == "streaming"
+            message.serverState = msg.state
             if msg.state == "failed" {
                 message.status = .failed
             }
