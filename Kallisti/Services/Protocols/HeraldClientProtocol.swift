@@ -261,6 +261,14 @@ extension HeraldClientProtocol {
         false
     }
 
+    /// The daemon job id of any turn the daemon still holds for one chat.
+    ///
+    /// The app's own record of a send can be settled while the daemon is still
+    /// working on the turn - the stream dropped, the app was reloaded - and then
+    /// the app has no way back to it. The daemon knows. A client that cannot ask
+    /// says nothing, which leaves the caller with what it already had.
+    func runningJobID(forConversation localID: UUID) async -> String? { nil }
+
     /// Default: no-op for clients without a probeable transport (mocks,
     /// legacy relay path). The native gateway client overrides this with
     /// its 8s session.list probe + forced fresh connect.

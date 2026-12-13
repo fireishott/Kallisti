@@ -1359,6 +1359,17 @@ final class ErisHeraldClient: HeraldClientProtocol {
     /// `session.turns` carries a state but not a conversation, and `turn.state`
     /// carries both, so the session narrows the candidates and `turn.state`
     /// scopes them. A session with nothing non-terminal costs one request.
+    /// The daemon job id of any turn the daemon still holds for one chat.
+    ///
+    /// This is how the app gets back to a turn it has lost: the daemon knows what it
+    /// is working on, and the app's own record of the send may have been settled
+    /// already - which is what left the operator looking at a frozen turn that the
+    /// daemon was still running.
+    func runningJobID(forConversation localID: UUID) async -> String? {
+        guard let client = await pairedClient() else { return nil }
+        return await liveTurnForConversation(client, localID: localID)
+    }
+
     private func liveTurnForConversation(_ client: ErisClient, localID: UUID) async -> String? {
         guard let conversationID = conversationIDByLocalID[localID],
               let sessionID = store.lastSessionID,
