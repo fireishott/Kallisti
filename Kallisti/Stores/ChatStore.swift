@@ -6128,7 +6128,7 @@ final class ChatStore {
             let remote = refreshedConversation.messages[index]
 
             // Prefer exact UUID match (works when the relay echoes back the same ID).
-            let local: Message?
+            var local: Message?
             if let byID = localConversation.messages.first(where: { $0.id == remote.id }) {
                 local = byID
             } else if let remoteClientMessageID = remote.clientMessageID {
