@@ -1811,7 +1811,7 @@ final class NativeKallistiClient: HeraldClientProtocol {
                 resolvedContent = resolved.text
                 resolvedAttachments = resolved.attachments
             }
-            return Message(
+            var message = Message(
                 id: Self.historyMessageID(
                     nativeSessionID: nativeId,
                     rowID: msg.rowId,
@@ -1824,6 +1824,14 @@ final class NativeKallistiClient: HeraldClientProtocol {
                 timestamp: Self.historyTimestamp(for: msg, rowTimestamps: rowTimestamps),
                 attachments: resolvedAttachments
             )
+            // The daemon says whether the row is still being written. A row it has
+            // finished is not a streaming row, and saying otherwise is what left a
+            // finished turn showing an empty bubble.
+            message.isStreaming = msg.state == "streaming"
+            if msg.state == "failed" {
+                message.status = .failed
+            }
+            return message
         }
         let conv = Conversation(
             id: id,

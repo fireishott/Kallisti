@@ -6178,8 +6178,15 @@ final class ChatStore {
             // identity and liveness, and merge in whatever the server knows.
             if local.isStreaming {
                 refreshedConversation.messages[index].id = local.id
-                refreshedConversation.messages[index].isStreaming = true
-                refreshedConversation.messages[index].status = local.status
+                // The daemon's row knows whether the turn is over. A row it has
+                // finished must not keep the app's streaming state - that is an
+                // empty bubble that never fills, and no refresh would ever change
+                // it.
+                let finished = !refreshedConversation.messages[index].isStreaming
+                refreshedConversation.messages[index].isStreaming = !finished
+                refreshedConversation.messages[index].status = finished
+                    ? remote.status
+                    : local.status
                 if local.content.count > refreshedConversation.messages[index].content.count {
                     refreshedConversation.messages[index].content = local.content
                 }

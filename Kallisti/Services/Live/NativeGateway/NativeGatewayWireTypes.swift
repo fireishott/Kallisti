@@ -434,6 +434,12 @@ struct NativeHistoryMessage: Decodable {
     let content: String
     let timestamp: String?
     let rowId: Int?
+    /// The daemon's own word for the row: "complete", "streaming" or "failed".
+    ///
+    /// Without it a row that is still being written looks the same as one that is
+    /// finished, and the app keeps its streaming state over an answer the daemon
+    /// had already written - an empty bubble that never fills.
+    let state: String?
 
     enum CodingKeys: String, CodingKey {
         case role
@@ -441,11 +447,13 @@ struct NativeHistoryMessage: Decodable {
         case content
         case timestamp
         case rowId = "row_id"
+        case state
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         role = try container.decodeIfPresent(String.self, forKey: .role) ?? ""
+        state = try container.decodeIfPresent(String.self, forKey: .state)
         content = try container.decodeIfPresent(String.self, forKey: .text)
             ?? container.decodeIfPresent(String.self, forKey: .content)
             ?? ""

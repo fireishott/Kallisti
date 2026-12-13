@@ -2530,6 +2530,72 @@ pub async fn answer_asked(
 // GET /v1/sessions/{id}
 // ---------------------------------------------------------------------------
 
+/// `session.history` - the transcript of the conversation a session is in.
+///
+/// The app loads a conversation from this, and the daemon did not serve it. Every
+/// other way the app had of seeing a finished answer was the live stream, so a turn
+/// whose stream dropped left an empty bubble that no refresh could fill - the daemon
+/// had the answer written and stored, and the app had no route to it.
+///
+/// A session is a device's view of a conversation, so the transcript is the
+/// conversation the session's turns belong to, oldest row first. A session with no
+/// turns yet has no conversation and no rows, which is an empty list rather than an
+/// error: a new chat is not a failure.
+///
+/// The shape is the one the app already decodes: `role`, `content`, `timestamp` and
+/// `row_id`.
+pub fn session_history(
+    engine: &crate::onboarding::SetupEngine,
+    session_id: &str,
+) -> Result<serde_json::Value, DeviceError> {
+    let db = engine.db();
+    // The conversation this session's turns belong to. The most recent turn names
+    // it; a session that has run several turns in one chat names the same one each
+    // time.
+    let found = db.with_conn(|conn| {
+        let mut statement = conn.prepare(
+            "SELECT conversation_id FROM jobs WHERE session_id = ?1 \
+             AND conversation_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+        )?;
+        let mut rows = statement.query([session_id])?;
+        let value = match rows.next()? {
+            Some(row) => Some(row.get::<_, String>(0)?),
+            None => None,
+        };
+        Ok(value)
+    });
+    let conversation: Option<String> = match found {
+        Ok(value) => value,
+        Err(error) => {
+            return Err(DeviceError::db_unavailable(format!(
+                "cannot find the session: {error}"
+            )));
+        }
+    };
+    let Some(conversation) = conversation else {
+        return Ok(serde_json::json!({ "messages": [] }));
+    };
+    let messages = crate::web::chat::load(db, &conversation).map_err(|error| {
+        DeviceError::db_unavailable(format!("cannot read the transcript: {error}"))
+    })?;
+    let rows: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|message| {
+            serde_json::json!({
+                "role": message.role.as_str(),
+                "content": message.body,
+                "timestamp": message.created_at,
+                "row_id": message.id,
+                "state": message.state.as_str(),
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "messages": rows,
+        "conversation_id": conversation,
+    }))
+}
+
 /// The snapshot a `buffer_miss` points at: the session and every turn in it.
 pub async fn session(
     State(service): State<DeviceService>,
@@ -8661,6 +8727,81 @@ pub(crate) async fn create_turn_with(
         })),
     )
         .into_response()
+}
+
+/// The transcript a session is in has to be readable.
+///
+/// The app loads a conversation from `session.history` and the daemon did not
+/// serve it, so a turn whose stream dropped left an empty bubble that no
+/// refresh could fill - the answer was written and stored and the app had no
+/// route to it.
+#[test]
+fn a_session_can_read_its_own_transcript() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let paths = crate::config::Paths::for_root(root.path());
+    let db = crate::db::Db::open(&paths.db_file).expect("database");
+    let engine = crate::onboarding::SetupEngine::new(db.clone(), paths.clone());
+
+    let conversation = "conv-1";
+    let session = "session-1";
+    crate::web::chat::append(
+        &db,
+        conversation,
+        crate::web::chat::Role::User,
+        "look at dispatcharr",
+        crate::web::chat::State::Complete,
+    )
+    .expect("the question");
+    crate::web::chat::append(
+        &db,
+        conversation,
+        crate::web::chat::Role::Assistant,
+        "The stream was up and the picture was fine.",
+        crate::web::chat::State::Complete,
+    )
+    .expect("the answer");
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO devices (id, name, platform, created_at) \
+                 VALUES ('device-1', 'iPad', 'ios', ?1)",
+            ["2026-01-01T00:00:00Z"],
+        )?;
+        conn.execute(
+            "INSERT INTO sessions (id, device_id, user_agent, created_at, expires_at) \
+                 VALUES (?1, 'device-1', 'test', ?2, ?3)",
+            rusqlite::params![session, "2026-01-01T00:00:00Z", "2027-01-01T00:00:00Z"],
+        )?;
+        conn.execute(
+            "INSERT INTO chat_conversations (id, title, created_at, updated_at) \
+                 VALUES (?1, 'Test', ?2, ?2)",
+            rusqlite::params![conversation, "2026-01-01T00:00:00Z"],
+        )?;
+        conn.execute(
+            "INSERT INTO jobs (id, kind, status, created_at, updated_at, session_id, \
+                 conversation_id, device_id) \
+                 VALUES (?1, 'chat', 'succeeded', ?2, ?2, ?3, ?4, 'device-1')",
+            rusqlite::params!["job-1", "2026-01-01T00:00:00Z", session, conversation],
+        )?;
+        Ok(())
+    })
+    .expect("the job");
+
+    let history =
+        crate::device::handlers::session_history(&engine, session).expect("the transcript");
+    let messages = history["messages"].as_array().expect("the rows");
+    assert_eq!(messages.len(), 2, "the question and the answer: {history}");
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["content"], "look at dispatcharr");
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(
+        messages[1]["content"], "The stream was up and the picture was fine.",
+        "the finished answer has to be readable"
+    );
+
+    // A session with no turns is an empty list, not a failure.
+    let empty =
+        crate::device::handlers::session_history(&engine, "session-nobody").expect("no turns");
+    assert_eq!(empty["messages"].as_array().map(Vec::len), Some(0));
 }
 
 #[cfg(test)]
