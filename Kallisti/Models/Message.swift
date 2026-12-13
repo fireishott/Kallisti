@@ -162,6 +162,15 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
     /// The height the daemon capped the page at, when it said.
     var pageHeightCap: Int?
     var isStreaming: Bool
+    /// The daemon's own word for the row: "complete", "streaming" or "failed".
+    ///
+    /// Only the daemon's transcript carries it, and it is what tells a row the
+    /// daemon has finished from one it is still writing. Without it a finished turn
+    /// keeps the app's streaming state, which is an empty bubble that never fills.
+    ///
+    /// It is not persisted: it is the daemon's word about a row at the moment it
+    /// was read, and a cached row keeps its own.
+    var serverState: String?
     var voiceSessionDuration: TimeInterval?
     var attachments: [MessageAttachment]
     /// Streamed chain-of-thought / reasoning text, shown dimmed while the answer
@@ -210,6 +219,7 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
         toolActivities: [ToolActivity] = [],
         codeDiff: CodeDiff? = nil,
         isStreaming: Bool = false,
+        serverState: String? = nil,
         voiceSessionDuration: TimeInterval? = nil,
         attachments: [MessageAttachment] = [],
         reasoning: String = "",
@@ -230,6 +240,7 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
         self.toolActivities = toolActivities
         self.codeDiff = codeDiff
         self.isStreaming = isStreaming
+        self.serverState = serverState
         self.voiceSessionDuration = voiceSessionDuration
         self.attachments = attachments
         self.reasoning = reasoning
@@ -267,6 +278,7 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
         route = try container.decodeIfPresent(TurnRoute.self, forKey: .route)
         accounting = try container.decodeIfPresent(TurnAccounting.self, forKey: .accounting)
         isStreaming = false
+        serverState = nil
         voiceSessionDuration = nil
         errorCategory = nil
     }

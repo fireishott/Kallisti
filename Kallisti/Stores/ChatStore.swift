@@ -6178,11 +6178,17 @@ final class ChatStore {
             // identity and liveness, and merge in whatever the server knows.
             if local.isStreaming {
                 refreshedConversation.messages[index].id = local.id
-                // The daemon's row knows whether the turn is over. A row it has
-                // finished must not keep the app's streaming state - that is an
-                // empty bubble that never fills, and no refresh would ever change
-                // it.
-                let finished = !refreshedConversation.messages[index].isStreaming
+                // The daemon's row knows whether the turn is over - but only when
+                // the daemon said so. A row that arrives mid-turn carries no word,
+                // and it must keep the placeholder's thinking state: the stream
+                // still targets that placeholder, and a row that lost it froze on
+                // its first words.
+                //
+                // A row the daemon has finished must not keep the app's streaming
+                // state. That is an empty bubble that never fills, and no refresh
+                // would ever change it.
+                let finished = remote.serverState == "complete"
+                    || remote.serverState == "failed"
                 refreshedConversation.messages[index].isStreaming = !finished
                 refreshedConversation.messages[index].status = finished
                     ? remote.status

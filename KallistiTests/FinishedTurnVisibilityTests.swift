@@ -30,14 +30,16 @@ struct FinishedTurnVisibilityTests {
         _ content: String,
         jobID: UUID? = nil,
         isStreaming: Bool = false,
-        status: MessageStatus = .sent
+        status: MessageStatus = .sent,
+        serverState: String? = nil
     ) -> Message {
         var message = Message(
             id: id,
             sender: sender,
             content: content,
             jobID: jobID,
-            status: status
+            status: status,
+            serverState: serverState
         )
         message.isStreaming = isStreaming
         return message
@@ -85,13 +87,40 @@ struct FinishedTurnVisibilityTests {
         ]
         let refreshed = [
             makeMsg(UUID(), .user, "look at dispatcharr"),
-            makeMsg(serverRow, .herald, "The stream was up and the picture was fine.")
+            makeMsg(
+                serverRow,
+                .herald,
+                "The stream was up and the picture was fine.",
+                serverState: "complete"
+            )
         ]
 
         let merged = merge(local: local, refreshed: refreshed)
         let answer = merged.first { $0.sender == .herald }
         #expect(answer?.content == "The stream was up and the picture was fine.")
         #expect(answer?.isStreaming == false, "a finished row must not keep the app's streaming state")
+    }
+
+    /// A row that arrives mid-turn keeps the placeholder's thinking state.
+    ///
+    /// The daemon writes the answer row at turn start, so a refresh during the turn
+    /// can return the same reply under the server's id. The stream still targets the
+    /// placeholder, and a row that lost its thinking state froze on its first words.
+    @Test("A row that arrives mid-turn keeps the placeholder's thinking state")
+    func aMidTurnRowKeepsTheThinkingState() {
+        let placeholder = UUID()
+        let job = UUID()
+
+        let local = [
+            makeMsg(placeholder, .herald, "I'll dig", jobID: job, isStreaming: true)
+        ]
+        let refreshed = [
+            makeMsg(UUID(), .herald, "I'll dig", jobID: job)
+        ]
+
+        let merged = merge(local: local, refreshed: refreshed)
+        #expect(merged.first?.isStreaming == true, "the row lost its thinking state")
+        #expect(merged.first?.id == placeholder, "the stream's target id was replaced")
     }
 
     /// A placeholder with a job id still matches the way it always did.
