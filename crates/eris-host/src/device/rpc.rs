@@ -43,6 +43,8 @@ pub enum Method {
     TurnState,
     /// Start a turn.
     TurnCreate,
+    /// The transcript of the conversation a session is in.
+    SessionHistory,
 }
 
 impl Method {
@@ -55,6 +57,7 @@ impl Method {
             Self::TurnCancel => "turn.cancel",
             Self::TurnState => "turn.state",
             Self::TurnCreate => "turn.create",
+            Self::SessionHistory => "session.history",
         }
     }
 
@@ -67,6 +70,7 @@ impl Method {
             "turn.cancel" => Some(Self::TurnCancel),
             "turn.state" => Some(Self::TurnState),
             "turn.create" => Some(Self::TurnCreate),
+            "session.history" => Some(Self::SessionHistory),
             _ => None,
         }
     }
@@ -114,7 +118,7 @@ pub fn parse_envelope(body: &Value) -> Result<(Method, Value), Refusal> {
             404,
             "method_unknown",
             format!(
-                "`{name}` is not a method. The methods are: models.list, ping, turn.cancel, turn.create, turn.state"
+                "`{name}` is not a method. The methods are: models.list, ping, session.history, turn.cancel, turn.create, turn.state"
             ),
         )
     })?;
@@ -188,6 +192,27 @@ pub fn dispatch(
                 "state": job.status,
                 "conversation_id": job.conversation_id,
             }))
+        }
+        Method::SessionHistory => {
+            let session_id = params
+                .get("session_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    Refusal::new(
+                        400,
+                        "session_id_missing",
+                        "session.history needs a `session_id`",
+                    )
+                })?;
+            crate::device::handlers::session_history(engine, session_id).map_err(|error| {
+                Refusal::new(
+                    503,
+                    "db_unavailable",
+                    format!("cannot read the session's transcript: {}", error.message()),
+                )
+            })
         }
         Method::TurnCancel => {
             let job_id = params

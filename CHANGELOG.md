@@ -1919,6 +1919,34 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 345
+
+- **The daemon never served the transcript the app loads.** The app reads a
+  conversation through `session.history`, and the daemon's RPC served five methods
+  that were not it - so every refresh came back with nothing, and the app kept
+  whatever it had on screen. A turn whose stream dropped left an empty bubble that
+  no refresh could fill, while the answer sat written and stored in the daemon's
+  transcript. The daemon serves the transcript now, oldest row first, with the row's
+  own state so the app can tell a finished row from one still being written.
+
+- **A turn the app had lost could not be picked up again.** The reattach looked for
+  the send in the app's outbox, and the outbox entry is settled when the app
+  believes the turn is over - which is what a dropped stream looks like. After that
+  there was nothing to reattach to, and a turn the daemon was still working on
+  stayed frozen until the operator sent another message to shake it loose. The
+  daemon knows what it is running, so the app asks it.
+
+- **A placeholder that never learned its job id could not be matched to the answer.**
+  The match needs the job id, and the job id comes from the acknowledgement - an
+  acknowledgement that never arrived left the placeholder without one, so the
+  daemon's finished answer had nothing to attach to.
+
+- **The app's own live rows counted against the daemon.** A streaming placeholder is
+  a row the daemon has not been told about, and counting it as a row the daemon owed
+  made the daemon look permanently behind - so the refresh skipped the message
+  merge entirely, and the answer never appeared however many times the chat was
+  refreshed.
+
 ## 2.0.1 - build 344
 
 - **A turn reported itself at a quarter full and was then refused.** The budget came
