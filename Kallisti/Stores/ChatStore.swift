@@ -3848,8 +3848,34 @@ final class ChatStore {
     /// Deliberately not conditioned on send state. It used to require `sendPhase != .idle`,
     /// and the phase returns to idle as soon as a send settles - which is precisely the
     /// window a new chat sits in, so the protection switched itself off when it was needed.
-    nonisolated static func serverIsBehind(serverRows: Int, screenRows: Int) -> Bool {
-        serverRows < screenRows
+    /// Whether the daemon is behind the screen.
+    ///
+    /// `inFlightRows` are the rows on the screen that are the APP's own - a
+    /// streaming placeholder for a turn the daemon has not been told about yet, and
+    /// a question the outbox has not had acknowledged. They are not rows the daemon
+    /// is missing; they are rows it does not know about.
+    ///
+    /// Counting them as rows the daemon owes made the daemon look permanently
+    /// behind, and the refresh then skipped the message merge entirely. So a turn
+    /// that had already finished on the daemon - with its answer written and stored -
+    /// kept showing an empty bubble, and no number of refreshes would ever change
+    /// it. The operator's own words for that were "it showed no response after
+    /// multiple refreshing".
+    nonisolated static func serverIsBehind(
+        serverRows: Int,
+        screenRows: Int,
+        inFlightRows: Int = 0
+    ) -> Bool {
+        serverRows < screenRows - inFlightRows
+    }
+
+    /// How many of the rows on the screen are the app's own live rows.
+    ///
+    /// A streaming placeholder and a question the outbox has not had acknowledged
+    /// are the two kinds. Both are rows the daemon has not been told about.
+    func inFlightScreenRows() -> Int {
+        guard let messages = conversation?.messages else { return 0 }
+        return messages.filter { $0.isStreaming || $0.status == .sending }.count
     }
 
     /// The title from a payload that is otherwise behind on rows, when it is worth taking.
@@ -3964,7 +3990,11 @@ final class ChatStore {
         // A server that reports fewer rows than are already on screen is behind,
         // whatever the send phase says. Refreshing only the title keeps the row and
         // leaves the next load - by then the daemon has caught up - to reconcile.
-        if Self.serverIsBehind(serverRows: serverCount, screenRows: localCount) {
+        if Self.serverIsBehind(
+            serverRows: serverCount,
+            screenRows: localCount,
+            inFlightRows: inFlightScreenRows()
+        ) {
             if let better = Self.titleWorthTaking(from: refreshed) {
                 conversation?.title = better
             }
@@ -5531,13 +5561,30 @@ final class ChatStore {
         guard let conversationID = conversation?.id else { return }
         guard let placeholderID = streamingMessageID else { return }
         guard conversation?.messages.contains(where: { $0.id == placeholderID }) == true else { return }
-        // Only a job this device sent has a daemon id in its outbox record. A
-        // turn started elsewhere is the server-turn watch's problem, not this.
-        guard let record = outboxItems.first(where: {
+        // A job this device sent has a daemon id in its outbox record. A turn
+        // started elsewhere is the server-turn watch's problem, not this.
+        //
+        // The outbox record is not always there to be found, and that is the whole
+        // problem. The record is settled when the app believes the turn is over, and
+        // an app that lost the stream - backgrounded, reloaded, disconnected -
+        // settles it while the daemon is still working. After that the reattach
+        // had nothing to reattach to, and the turn was frozen on the screen for as
+        // long as it took the operator to send another message to shake it loose.
+        //
+        // The daemon knows what it is running, so ask it.
+        let record = outboxItems.first(where: {
             $0.conversationID == conversationID && $0.state == .accepted
-        }) else { return }
-        guard let daemonJobID = record.daemonJobID, !daemonJobID.isEmpty else { return }
-        guard let jobID = record.jobID ?? acceptedJobID else { return }
+        })
+        let daemonJobID: String
+        if let record, let id = record.daemonJobID, !id.isEmpty {
+            daemonJobID = id
+        } else if let asked = await heraldClient.runningJobID(forConversation: conversationID) {
+            daemonJobID = asked
+        } else {
+            return
+        }
+        let jobID = record?.jobID ?? acceptedJobID
+        guard let jobID else { return }
         // Ask before attaching. A turn the daemon no longer holds would answer
         // only an error frame, and writing a failure onto a bubble whose reply
         // is already in the transcript is worse than leaving it alone.
@@ -5603,7 +5650,9 @@ final class ChatStore {
             // The turn ended while the app was gone. Its answer is written to
             // the transcript, so refresh that instead of attaching to a
             // finished job.
+            if let record {
             launchReattachAttempted.insert(record.clientMessageID)
+        }
             appendLog(
                 level: .info,
                 "Job \(daemonJobID) is \(job.status) after relaunch - refreshing the transcript instead of reattaching"
@@ -5810,7 +5859,7 @@ final class ChatStore {
     /// implementation and the phases settle exactly as they do for a live
     /// turn.
     private func startReattachConsumer(
-        record: ChatOutboxRecord,
+        record: ChatOutboxRecord?,
         conversationID: UUID,
         placeholderID: UUID,
         jobID: UUID,
@@ -5867,7 +5916,7 @@ final class ChatStore {
                 conversationID: conversationID,
                 // The outbox record's id is the user row this turn belongs to,
                 // so a terminal frame settles the same item a live send would.
-                clientMessageID: record.clientMessageID,
+                clientMessageID: record?.clientMessageID ?? placeholderID,
                 placeholderID: placeholderID,
                 sendStartedAt: .now,
                 // Nothing races this consumer for a watchdog: the terminal
@@ -5896,7 +5945,8 @@ final class ChatStore {
                   self.activeAttemptID == attemptID,
                   self.conversation?.id == conversationID,
                   self.outboxItems.contains(where: {
-                      $0.clientMessageID == record.clientMessageID && $0.state == .accepted
+                      $0.clientMessageID == (record?.clientMessageID ?? placeholderID)
+                        && $0.state == .accepted
                   }) else { return }
             await self.settleReattachFromTranscript(
                 conversationID: conversationID,
@@ -6068,6 +6118,12 @@ final class ChatStore {
         // *did* return.
         var localToRefreshedIndex: [UUID: Int] = [:]
 
+        // The app's live assistant rows that never learned a job id. Each one is a
+        // turn the daemon finished but the app could not match to it.
+        let unjobbedPlaceholders = localConversation.messages.filter {
+            $0.sender == .herald && $0.isStreaming && $0.jobID == nil
+        }
+
         for index in refreshedConversation.messages.indices {
             let remote = refreshedConversation.messages[index]
 
@@ -6093,6 +6149,18 @@ final class ChatStore {
                         && $0.sender == remote.sender
                         && $0.sender == .herald
                 })
+                // A placeholder that never learned its job id cannot be matched that
+                // way. The id comes from the ack, and an ack that never arrived
+                // leaves it without one - so the match above finds nothing and the
+                // daemon's finished answer sits in the transcript while the app
+                // shows an empty bubble that no refresh will ever fill.
+                //
+                // When there is exactly one such placeholder, it belongs to the
+                // server's row: the app has one live assistant row and the daemon
+                // has one assistant row it could not be matched to.
+                if local == nil, remote.sender == .herald, unjobbedPlaceholders.count == 1 {
+                    local = unjobbedPlaceholders[0]
+                }
             } else {
                 local = nil
             }
