@@ -5650,9 +5650,7 @@ final class ChatStore {
             // The turn ended while the app was gone. Its answer is written to
             // the transcript, so refresh that instead of attaching to a
             // finished job.
-            if let record {
             launchReattachAttempted.insert(record.clientMessageID)
-        }
             appendLog(
                 level: .info,
                 "Job \(daemonJobID) is \(job.status) after relaunch - refreshing the transcript instead of reattaching"
@@ -5867,7 +5865,9 @@ final class ChatStore {
         reason: String
     ) {
         // Whatever brought us here, this record has had its attempt.
-        launchReattachAttempted.insert(record.clientMessageID)
+        if let record {
+            launchReattachAttempted.insert(record.clientMessageID)
+        }
         // One reader per turn. The suspended consumer is not coming back, and
         // cancelling it releases the send path's watchdog: that reports the
         // stall the existing polling fallback already settles, while this feed
