@@ -1089,11 +1089,11 @@ mod tests {
         for _ in 0..40 {
             std::thread::sleep(std::time::Duration::from_millis(250));
             let runs = crate::harness_runs::snapshot();
-            if let Some(run) = runs.iter().find(|run| run.task.contains(marker)) {
-                if run.stdout_tail.contains("working on it") {
-                    saw_progress = true;
-                    break;
-                }
+            if let Some(run) = runs.iter().find(|run| run.task.contains(marker))
+                && run.stdout_tail.contains("working on it")
+            {
+                saw_progress = true;
+                break;
             }
         }
         let _ = handle.join();
