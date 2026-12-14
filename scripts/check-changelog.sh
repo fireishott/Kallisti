@@ -36,6 +36,33 @@ if ! grep -qE "^## ${version//./\\.} - build ${build}$" CHANGELOG.md; then
   note "a build that ships without a section of its own documents nothing"
 fi
 
+# The sections have to be CONTIGUOUS.
+#
+# Build 339 shipped - there is a release and a tag for it - and it had no section
+# for nine builds, because nothing looked. The gap was only found by reading the
+# whole file against the release list, and a reader looking for 339 would have
+# found nothing.
+#
+# So the sections must not have a hole in them: the numbers present have to run
+# without a gap up to the build being shipped. A gap means a build shipped without
+# being described, and this refuses rather than warns.
+sections=$(grep -oE "^## ${version//./\\.} - build [0-9]+$" CHANGELOG.md |
+    grep -oE "[0-9]+$" | sort -n -u)
+if [ -n "$sections" ]; then
+    lowest=$(printf '%s\n' "$sections" | head -1)
+    highest=$(printf '%s\n' "$sections" | tail -1)
+    expected=$lowest
+    for number in $sections; do
+        if [ "$number" -ne "$expected" ]; then
+            bad "the ${version} sections have a gap: build $expected has none"
+            note "a build shipped without being described"
+            note "the sections run $lowest to $highest, and $expected is missing"
+            break
+        fi
+        expected=$((expected + 1))
+    done
+fi
+
 # The app keeps one section per version, and the entries inside it say which build
 # each change shipped in. A change with no build named cannot be traced to one.
 if ! grep -qE "^## \[$version\]" CHANGELOG.md; then
