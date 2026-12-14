@@ -1049,6 +1049,71 @@ mod tests {
         assert_eq!(argv.last().map(String::as_str), Some("do it"));
     }
 
+    /// The panel has to fill while the run is still going.
+    ///
+    /// The harness was started in print mode, which answers with the final result
+    /// and nothing before it - so the panel showed "No output yet" for the whole
+    /// run and a working harness was reported as stalled. The run's stdout is what
+    /// the panel draws, so it has to carry the events as they arrive.
+    #[test]
+    fn the_run_reports_as_it_goes() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        // A harness that reports one event, waits, and reports another. A print-mode
+        // harness would have said nothing until it was done.
+        let script = stub(
+            dir.path(),
+            "chatty.sh",
+            "#!/bin/sh\n\
+             printf '%s\\n' '{\"type\":\"system\",\"subtype\":\"init\"}'\n\
+             sleep 3\n\
+             printf '%s\\n' '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"working on it\"}]}}'\n\
+             sleep 3\n\
+             printf '%s\\n' '{\"type\":\"result\",\"result\":\"all done\",\"is_error\":false}'\n\
+             ",
+        );
+        let mut config = stub_config(&script, Harness::ClaudeCode);
+        config.timeout_secs = 30;
+        let sandbox = full_sandbox(dir.path()).with_harness(Some(config));
+        let marker = "reports-as-it-goes-marker";
+
+        let handle = std::thread::spawn(move || {
+            super::super::execute(
+                TOOL,
+                &serde_json::json!({"task": format!("work {marker}")}),
+                &sandbox,
+            )
+        });
+
+        // While the run is still going, the registry already carries its progress.
+        let mut saw_progress = false;
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let runs = crate::harness_runs::snapshot();
+            if let Some(run) = runs.iter().find(|run| run.task.contains(marker)) {
+                if run.stdout_tail.contains("working on it") {
+                    saw_progress = true;
+                    break;
+                }
+            }
+        }
+        let _ = handle.join();
+
+        assert!(
+            saw_progress,
+            "the run's output has to reach the panel while the run is still going"
+        );
+        let runs = crate::harness_runs::snapshot();
+        let run = runs
+            .iter()
+            .find(|run| run.task.contains(marker))
+            .expect("the run is in the registry");
+        assert!(
+            run.stdout_tail.contains("all done"),
+            "the answer is in the report: {:?}",
+            run.stdout_tail
+        );
+    }
+
     /// A stub harness that records what it was given, then exits as told.
     fn stub(root: &std::path::Path, name: &str, body: &str) -> PathBuf {
         let path = root.join(name);
