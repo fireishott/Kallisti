@@ -205,6 +205,17 @@ impl Harness {
             Self::ClaudeCode | Self::Antigravity => true,
         }
     }
+
+    /// Whether this harness reports its progress as it goes.
+    ///
+    /// `claude --print` answers with the final result and nothing before it. A
+    /// delegated run therefore looked dead for its whole length: the panel showed
+    /// "No output yet", the silent timer never reset, and a working harness was
+    /// reported as stalled. The stream-json output format reports every event as it
+    /// happens, which is what makes a ten-minute run legible.
+    fn reports_progress(self) -> bool {
+        matches!(self, Self::ClaudeCode)
+    }
 }
 
 /// What the operator configured for delegated tasks.
@@ -326,6 +337,11 @@ pub fn argv(config: &Config, task: &str) -> Vec<String> {
     {
         argv.push("--model".to_owned());
         argv.push(model.to_owned());
+    }
+    if config.harness.reports_progress() {
+        argv.push("--output-format".to_owned());
+        argv.push("stream-json".to_owned());
+        argv.push("--verbose".to_owned());
     }
     argv.extend(
         config
@@ -583,11 +599,12 @@ pub fn run(
     // The sink is what makes a ten-minute harness run visible: without it the
     // tool row sits still and the phone's stall watchdog has nothing to reset.
     let (live_tx, live_rx) = std::sync::mpsc::channel::<String>();
-    let stdout = stream_with_live(
+    let stdout = stream_rendered(
         child.stdout.take(),
         run_id.clone(),
         Sink::Stdout,
         Some(live_tx),
+        config.harness.reports_progress(),
     );
     let stderr = stream(child.stderr.take(), run_id.clone(), Sink::Stderr);
 
@@ -750,6 +767,124 @@ impl Sink {
     }
 }
 
+/// Claude Code's stream-json events, rendered as the log a person reads.
+///
+/// The events are one JSON object per line. What the panel needs is not the JSON:
+/// it is what the harness is doing. A tool call reads as "running Bash", the
+/// assistant's text reads as itself, and the final result reads as the answer.
+///
+/// A line can arrive split across two reads, so the half-line is kept until its
+/// newline arrives.
+#[derive(Debug, Default)]
+struct EventLog {
+    pending: String,
+}
+
+impl EventLog {
+    /// Feed one chunk and return the text it completed.
+    fn render(&mut self, chunk: &[u8]) -> String {
+        self.pending.push_str(&String::from_utf8_lossy(chunk));
+        let mut out = String::new();
+        while let Some(index) = self.pending.find('\n') {
+            let line: String = self.pending.drain(..=index).collect();
+            if let Some(rendered) = render_event(line.trim()) {
+                out.push_str(&rendered);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    /// The last line, when the harness ended without a newline.
+    fn flush(&mut self) -> String {
+        let line = std::mem::take(&mut self.pending);
+        match render_event(line.trim()) {
+            Some(rendered) => format!("{rendered}\n"),
+            None => String::new(),
+        }
+    }
+}
+
+/// One event, as the line a person reads.
+///
+/// A line that is not an event is passed through as it is. The harness may print
+/// something that is not part of its event stream - an authentication failure, a
+/// crash notice - and swallowing it would leave the panel showing nothing at all
+/// about a run that died.
+fn render_event(line: &str) -> Option<String> {
+    if line.is_empty() {
+        return None;
+    }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Some(line.to_owned());
+    };
+    let blocks = |key: &str| -> Vec<serde_json::Value> {
+        value
+            .get(key)
+            .and_then(|message| message.get("content"))
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    match value.get("type").and_then(serde_json::Value::as_str) {
+        Some("system") => Some("session started".to_owned()),
+        Some("assistant") => {
+            let text: String = blocks("message")
+                .iter()
+                .filter(|block| {
+                    block.get("type").and_then(serde_json::Value::as_str) == Some("text")
+                })
+                .filter_map(|block| block.get("text").and_then(serde_json::Value::as_str))
+                .collect::<Vec<_>>()
+                .join("");
+            let text = text.trim();
+            if text.is_empty() {
+                None
+            } else {
+                Some(text.to_owned())
+            }
+        }
+        Some("user") => {
+            // A tool the harness asked for. Its result comes back as another user
+            // message, and that one is skipped - the call is what a reader wants.
+            let names: Vec<String> = blocks("message")
+                .iter()
+                .filter(|block| {
+                    block.get("type").and_then(serde_json::Value::as_str) == Some("tool_use")
+                })
+                .filter_map(|block| block.get("name").and_then(serde_json::Value::as_str))
+                .map(str::to_owned)
+                .collect();
+            if names.is_empty() {
+                None
+            } else {
+                Some(format!("running {}", names.join(", ")))
+            }
+        }
+        Some("result") => {
+            let failed = value
+                .get("is_error")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let result = value
+                .get("result")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if result.is_empty() {
+                Some(if failed {
+                    "the harness failed".to_owned()
+                } else {
+                    "the harness finished".to_owned()
+                })
+            } else {
+                Some(result.to_owned())
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Start draining one stream to its cap.
 ///
 /// The pipe keeps being read after the cap, because a harness that prints past
@@ -766,6 +901,23 @@ fn stream_with_live(
     sink: Sink,
     live: Option<std::sync::mpsc::Sender<String>>,
 ) -> Stream {
+    stream_rendered(pipe, run_id, sink, live, false)
+}
+
+/// The same drain, rendering the harness's own event stream as it reads it.
+///
+/// A harness that reports its progress does it in a machine format: one JSON
+/// object per line. A panel showing that raw is unreadable and a report that
+/// quotes it is unreadable too, so the events are rendered into the lines a
+/// person reads - and the rendering is what both the panel and the report see,
+/// so they cannot disagree.
+fn stream_rendered(
+    pipe: Option<impl std::io::Read + Send + 'static>,
+    run_id: String,
+    sink: Sink,
+    live: Option<std::sync::mpsc::Sender<String>>,
+    render: bool,
+) -> Stream {
     let snapshot = std::sync::Arc::new(std::sync::Mutex::new(Captured::default()));
     let (sender, finished) = std::sync::mpsc::channel();
     let shared = std::sync::Arc::clone(&snapshot);
@@ -775,13 +927,29 @@ fn stream_with_live(
             return;
         };
         let mut buffer = [0u8; 8192];
+        let mut log = EventLog::default();
         loop {
             match pipe.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(count) => {
-                    sink.feed(&run_id, &buffer[..count]);
+                    let chunk = &buffer[..count];
+                    if render {
+                        let text = log.render(chunk);
+                        if !text.is_empty() {
+                            sink.feed(&run_id, text.as_bytes());
+                            if let Some(live) = live.as_ref() {
+                                let _ = live.send(text.clone());
+                            }
+                            let mut captured = shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            captured.absorb(text.as_bytes(), MAX_COMMAND_OUTPUT_BYTES);
+                        }
+                        continue;
+                    }
+                    sink.feed(&run_id, chunk);
                     if let Some(live) = live.as_ref() {
-                        let text = String::from_utf8_lossy(&buffer[..count]).into_owned();
+                        let text = String::from_utf8_lossy(chunk).into_owned();
                         let _ = live.send(text);
                     }
                     let mut captured = shared
@@ -789,9 +957,22 @@ fn stream_with_live(
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     // Keeps the newest bytes, not the first ones: a harness
                     // report is written at the end. See `Captured::absorb`.
-                    captured.absorb(&buffer[..count], MAX_COMMAND_OUTPUT_BYTES);
+                    captured.absorb(chunk, MAX_COMMAND_OUTPUT_BYTES);
                 }
                 Err(_) => break,
+            }
+        }
+        if render {
+            let tail = log.flush();
+            if !tail.is_empty() {
+                sink.feed(&run_id, tail.as_bytes());
+                if let Some(live) = live.as_ref() {
+                    let _ = live.send(tail.clone());
+                }
+                let mut captured = shared
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                captured.absorb(tail.as_bytes(), MAX_COMMAND_OUTPUT_BYTES);
             }
         }
         let _ = sender.send(());
@@ -804,6 +985,69 @@ mod tests {
     use super::*;
     use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt as _;
+
+    /// The events have to read as what the harness is doing.
+    ///
+    /// The panel and the report both show this text, so it is what a person reads
+    /// about a run that takes minutes.
+    #[test]
+    fn the_harness_events_read_as_a_log() {
+        let mut log = EventLog::default();
+        let rendered = log.render(
+            br#"{"type":"system","subtype":"init","session_id":"x"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at it now"}]}}
+{"type":"user","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}
+{"type":"result","subtype":"success","result":"It is fixed.","is_error":false}
+"#,
+        );
+        let lines: Vec<&str> = rendered.lines().collect();
+        assert_eq!(
+            lines,
+            vec![
+                "session started",
+                "Looking at it now",
+                "running Bash",
+                "It is fixed."
+            ],
+            "the events read as a log: {rendered}"
+        );
+    }
+
+    /// A line split across two reads is still one line.
+    ///
+    /// The drain reads eight kilobytes at a time, and a long event can straddle
+    /// two of them. A half-parsed line is a line lost.
+    #[test]
+    fn an_event_split_across_two_reads_still_reads() {
+        let mut log = EventLog::default();
+        let first = log.render(br#"{"type":"result","result":"hello "#);
+        assert!(first.is_empty(), "the half-line is not rendered yet");
+        let second = log.render(br#"world","is_error":false}"#);
+        assert!(
+            second.is_empty(),
+            "the line is not complete until its newline"
+        );
+        let third = log.render(b"\n");
+        assert_eq!(third.trim(), "hello world", "the line completes: {third}");
+    }
+
+    /// A harness that reports progress is asked to.
+    ///
+    /// `claude --print` answers with the final result and nothing before it, so
+    /// the panel showed "No output yet" for a run that was working the whole time.
+    #[test]
+    fn claude_is_asked_to_report_as_it_goes() {
+        let mut config = stub_config(std::path::Path::new("/usr/bin/true"), Harness::ClaudeCode);
+        config.command = None;
+        config.model = Some("sonnet".to_owned());
+        let argv = super::argv(&config, "do it");
+        assert!(
+            argv.windows(2)
+                .any(|pair| pair == ["--output-format", "stream-json"]),
+            "claude has to be asked to report as it goes: {argv:?}"
+        );
+        assert_eq!(argv.last().map(String::as_str), Some("do it"));
+    }
 
     /// A stub harness that records what it was given, then exits as told.
     fn stub(root: &std::path::Path, name: &str, body: &str) -> PathBuf {
@@ -938,7 +1182,18 @@ mod tests {
         config.harness = Harness::ClaudeCode;
         assert_eq!(
             argv(&config, "do it"),
-            vec!["claude", "--model", "a-model", "-p", "do it"]
+            vec![
+                "claude",
+                "--model",
+                "a-model",
+                // The harness reports as it goes, so a run that takes minutes looks
+                // like it is working rather than dead.
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "-p",
+                "do it"
+            ]
         );
 
         config.harness = Harness::Antigravity;
