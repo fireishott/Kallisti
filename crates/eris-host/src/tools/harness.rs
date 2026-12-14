@@ -46,6 +46,49 @@ pub const SETTING_CWD: &str = "routing.harness.cwd";
 
 /// `settings` row: how long one delegated task may run.
 pub const SETTING_TIMEOUT_SECS: &str = "routing.harness.timeout_secs";
+/// How the harness is allowed to act without a person answering.
+///
+/// A delegated harness runs headless: it cannot ask a question and wait, because
+/// there is nobody watching it answer. With the harness's own default, every
+/// write and every command was refused, and the run came back saying it could not
+/// write files or run anything - so a delegation that was supposed to get the job
+/// done got a report instead of the work.
+///
+/// `bypassPermissions` is the mode for an unattended run and it is the default
+/// here, because the operator asked for the work to be done and the harness is
+/// bounded by its working directory and its deadline. The setting is there so the
+/// operator can turn it down.
+pub const SETTING_PERMISSION_MODE: &str = "routing.harness.permission_mode";
+
+/// The permission mode a headless harness runs under.
+pub const DEFAULT_PERMISSION_MODE: &str = "bypassPermissions";
+
+/// Every permission mode this harness understands.
+pub const PERMISSION_MODES: &[&str] = &[
+    "bypassPermissions",
+    "acceptEdits",
+    "plan",
+    "default",
+    "auto",
+    "dontAsk",
+];
+
+/// The permission modes this harness understands.
+///
+/// `bypassPermissions` approves everything, `acceptEdits` approves file edits and
+/// asks about the rest, `plan` allows no action at all, and `default` is the
+/// harness's own answer - which refuses everything it cannot ask about.
+fn permission_mode(stored: Option<&str>) -> String {
+    let mode = stored
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_PERMISSION_MODE);
+    if PERMISSION_MODES.contains(&mode) {
+        mode.to_owned()
+    } else {
+        DEFAULT_PERMISSION_MODE.to_owned()
+    }
+}
 
 /// The provider key the Claude Code sign-in is sealed under.
 ///
@@ -232,6 +275,8 @@ pub struct Config {
     pub model: Option<String>,
     /// Where the task runs, when the operator pinned one.
     pub cwd: Option<PathBuf>,
+    /// How the harness may act without a person answering.
+    pub permission_mode: Option<String>,
     /// How long one task may run.
     pub timeout_secs: u64,
     /// The Claude Code sign-in token, when one was stored through the app.
@@ -265,6 +310,7 @@ pub fn config(db: &Db) -> Option<Config> {
         command: nonempty(read(SETTING_COMMAND)),
         model: nonempty(read(SETTING_MODEL)),
         cwd: nonempty(read(SETTING_CWD)).map(PathBuf::from),
+        permission_mode: Some(permission_mode(read(SETTING_PERMISSION_MODE).as_deref())),
         timeout_secs: timeout_secs(read(SETTING_TIMEOUT_SECS).as_deref()),
         claude_token: sealed_claude_token(),
     })
@@ -342,6 +388,14 @@ pub fn argv(config: &Config, task: &str) -> Vec<String> {
         argv.push("--output-format".to_owned());
         argv.push("stream-json".to_owned());
         argv.push("--verbose".to_owned());
+        // A harness that cannot ask a question has to be told what it may do.
+        argv.push("--permission-mode".to_owned());
+        argv.push(
+            config
+                .permission_mode
+                .clone()
+                .unwrap_or_else(|| DEFAULT_PERMISSION_MODE.to_owned()),
+        );
     }
     argv.extend(
         config
@@ -827,7 +881,19 @@ fn render_event(line: &str) -> Option<String> {
             .unwrap_or_default()
     };
     match value.get("type").and_then(serde_json::Value::as_str) {
-        Some("system") => Some("session started".to_owned()),
+        Some("system") => {
+            let subtype = value
+                .get("subtype")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            match subtype {
+                "init" => Some("session started".to_owned()),
+                // Every other system event is named, rather than all of them
+                // reading as "session started" thirteen times.
+                "" => None,
+                other => Some(format!("system: {other}")),
+            }
+        }
         Some("assistant") => {
             let text: String = blocks("message")
                 .iter()
@@ -871,15 +937,36 @@ fn render_event(line: &str) -> Option<String> {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .trim();
+            let mut lines: Vec<String> = Vec::new();
+            // What the harness was not allowed to do.
+            //
+            // A refusal that is not shown is a refusal that looks like the harness
+            // chose not to, and the report then reads as a wrong answer rather than
+            // a blocked one. The operator could not see what needed approving and
+            // could not approve it - so the refusal names itself.
+            let denials = value
+                .get("permission_denials")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for denial in denials {
+                let name = denial
+                    .get("tool_name")
+                    .or_else(|| denial.get("tool"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("a tool");
+                lines.push(format!("not allowed: {name}"));
+            }
             if result.is_empty() {
-                Some(if failed {
+                lines.push(if failed {
                     "the harness failed".to_owned()
                 } else {
                     "the harness finished".to_owned()
-                })
+                });
             } else {
-                Some(result.to_owned())
+                lines.push(result.to_owned());
             }
+            Some(lines.join("\n"))
         }
         _ => None,
     }
@@ -1114,12 +1201,82 @@ mod tests {
         );
     }
 
+    /// A harness that runs headless has to be told what it may do.
+    ///
+    /// It cannot ask a question and wait - there is nobody watching it answer. With
+    /// the harness's own default every write and every command was refused, so a
+    /// delegation that was supposed to get the job done came back with a report
+    /// saying it could not do anything.
+    #[test]
+    fn the_harness_is_told_what_it_may_do() {
+        let mut config = stub_config(std::path::Path::new("/usr/bin/true"), Harness::ClaudeCode);
+        config.command = None;
+        config.model = Some("sonnet".to_owned());
+        config.permission_mode = Some("acceptEdits".to_owned());
+        let argv = super::argv(&config, "do it");
+        assert!(
+            argv.windows(2)
+                .any(|pair| pair == ["--permission-mode", "acceptEdits"]),
+            "the harness has to be told: {argv:?}"
+        );
+    }
+
+    /// The default lets the delegated work actually happen.
+    #[test]
+    fn the_default_permission_mode_lets_the_work_happen() {
+        let mut config = stub_config(std::path::Path::new("/usr/bin/true"), Harness::ClaudeCode);
+        config.command = None;
+        let argv = super::argv(&config, "do it");
+        assert!(
+            argv.windows(2)
+                .any(|pair| pair == ["--permission-mode", DEFAULT_PERMISSION_MODE]),
+            "the default has to be the one that works: {argv:?}"
+        );
+        assert!(
+            super::permission_mode(None) == DEFAULT_PERMISSION_MODE,
+            "an unset row is the default, not the harness's own answer"
+        );
+        assert_eq!(
+            super::permission_mode(Some("nonsense")),
+            DEFAULT_PERMISSION_MODE,
+            "a row that is not a mode is the default, not a mode the harness rejects"
+        );
+    }
+
+    /// A refusal the operator cannot see is a refusal that looks like a choice.
+    ///
+    /// The harness reported that it could not write files and ran nothing, and the
+    /// reason - that it had been refused - was nowhere in the output.
+    #[test]
+    fn a_refusal_names_itself() {
+        let rendered = super::render_event(
+            r#"{"type":"result","result":"I could not do it","is_error":false,
+                "permission_denials":[{"tool_name":"Write"}]}"#,
+        );
+        assert!(
+            rendered
+                .as_deref()
+                .unwrap_or_default()
+                .contains("not allowed: Write"),
+            "the refusal names itself: {rendered:?}"
+        );
+    }
+
     /// A stub harness that records what it was given, then exits as told.
     fn stub(root: &std::path::Path, name: &str, body: &str) -> PathBuf {
         let path = root.join(name);
         let mut file = std::fs::File::create(&path).expect("stub");
         file.write_all(body.as_bytes()).expect("write stub");
+        // Flushed to the inode before the handle closes.
+        //
+        // A script written and executed in the same breath fails with "Text file
+        // busy" when the write handle is still open somewhere - and the harness
+        // spawns its stub immediately. The error surfaced as a spawn failure
+        // rather than as a race, so it read as the harness being broken. Syncing
+        // and then reading the file back closes every handle on it first.
+        file.sync_all().expect("sync stub");
         drop(file);
+        std::fs::read(&path).expect("the stub reads back");
         let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
         permissions.set_mode(0o755);
         std::fs::set_permissions(&path, permissions).expect("chmod");
@@ -1134,6 +1291,7 @@ mod tests {
             model: None,
             cwd: None,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            permission_mode: None,
             claude_token: None,
         }
     }
@@ -1156,6 +1314,7 @@ mod tests {
             model: None,
             cwd: None,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            permission_mode: None,
             claude_token: None,
         };
         let spec = spec(&config);
@@ -1192,6 +1351,7 @@ mod tests {
             model: None,
             cwd: None,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            permission_mode: None,
             claude_token: None,
         };
         let argv = argv(&config, task);
@@ -1216,6 +1376,7 @@ mod tests {
             model: None,
             cwd: None,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            permission_mode: None,
             claude_token: None,
         };
         assert_eq!(
@@ -1233,6 +1394,7 @@ mod tests {
             model: Some("a-model".to_owned()),
             cwd: None,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            permission_mode: None,
             claude_token: None,
         };
         // dsh names its profile and takes the task positionally: `-p` is not an
@@ -1256,6 +1418,9 @@ mod tests {
                 "--output-format",
                 "stream-json",
                 "--verbose",
+                // A headless harness has to be told what it may do.
+                "--permission-mode",
+                DEFAULT_PERMISSION_MODE,
                 "-p",
                 "do it"
             ]

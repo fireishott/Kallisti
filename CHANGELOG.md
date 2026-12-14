@@ -1919,6 +1919,24 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 347
+
+- **A delegated harness could not do anything.** It runs headless: there is nobody
+  watching it answer a question, so it cannot ask one and wait. With the harness's own
+  default, every write and every command was refused - and the refusal was silent, so
+  the run came back saying it could not write files or run anything and the operator
+  read that as the harness choosing not to. It is told what it may do now, and the
+  default is the mode that lets the delegated work actually happen. The operator can
+  hold it tighter - edit files but ask about commands, or plan and change nothing -
+  from the settings.
+
+- **A refusal the operator cannot see is a refusal that looks like a choice.** The
+  harness reported that it could not do the work, and the reason - that it had been
+  refused - was nowhere in the output. A refusal now names itself in the run's log.
+
+- **The harness's own system events all read as "session started".** Thirteen of them
+  in a row told the operator nothing. Every system event is named for what it is now.
+
 ## 2.0.1 - build 346
 
 - **A delegated run looked dead for its whole length.** The coding harness was

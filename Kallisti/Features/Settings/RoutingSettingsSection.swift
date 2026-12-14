@@ -29,6 +29,7 @@ private struct RoutingPayload: Decodable {
     let harness: String?
     let harnesses: [String]?
     let harnessModel: String?
+    let harnessPermissionMode: String?
     let models: [RoutingModel]?
 
     enum CodingKeys: String, CodingKey {
@@ -39,6 +40,7 @@ private struct RoutingPayload: Decodable {
         case harness
         case harnesses
         case harnessModel = "harness_model"
+        case harnessPermissionMode = "harness_permission_mode"
         case models
     }
 }
@@ -159,6 +161,7 @@ struct RoutingSettingsSection: View {
     @State private var heavyModel = ""
     @State private var generalModel = ""
     @State private var harnessModel = ""
+    @State private var harnessPermissionMode = ""
     /// The daemon's configured model ids. The fields are pickers over this, so a
     /// value that no provider holds cannot be typed in and then silently fail.
     @State private var routingModels: [RoutingModel] = []
@@ -334,6 +337,7 @@ struct RoutingSettingsSection: View {
             modelField("General model", field: .general, text: $generalModel)
             if harness != "none" {
                 harnessModelField
+                harnessPermissionModeField
             }
 
             Button {
@@ -427,6 +431,38 @@ struct RoutingSettingsSection: View {
     /// tool's `models` and the empty tag means "let the tool decide". A value the
     /// rows do not list is kept as a tag of its own so the stored value is not
     /// silently hidden before `Save` gets a chance to clear it.
+    /// How the delegated harness may act without a person answering.
+    ///
+    /// A harness that runs headless cannot ask a question and wait, so it has to be
+    /// told what it may do. The default lets it work, which is the point of
+    /// delegating; an operator who wants it held tighter can say so here.
+    private var harnessPermissionModeField: some View {
+        VStack(alignment: .leading, spacing: Design.Spacing.xxxs) {
+            Text("Harness permissions")
+                .font(Design.Typography.caption)
+                .foregroundStyle(Design.Colors.secondaryForeground)
+
+            Picker("Harness permissions", selection: $harnessPermissionMode) {
+                Text("Do the work").tag("bypassPermissions")
+                Text("Edit files, ask about commands").tag("acceptEdits")
+                Text("Plan only, change nothing").tag("plan")
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(Design.Colors.foreground)
+            .padding(Design.Spacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Design.Colors.background)
+            .overlay(
+                RoundedRectangle(cornerRadius: Design.CornerRadius.lg)
+                    .stroke(Design.Colors.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.lg))
+            .disabled(!hasLoaded || isSaving || harness == "none")
+            .accessibilityIdentifier("settings.routing.harnessPermissionMode")
+        }
+    }
+
     private var harnessModelField: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.xxxs) {
             Text("Harness model")
@@ -1221,6 +1257,7 @@ struct RoutingSettingsSection: View {
             "heavy_model": trimmed(heavyModel),
             "general_model": trimmed(generalModel),
             "harness_model": trimmed(harnessModel),
+            "harness_permission_mode": trimmed(harnessPermissionMode),
         ]
         let outcome = await putRouting(payload)
         switch outcome {
@@ -1307,6 +1344,7 @@ struct RoutingSettingsSection: View {
         heavyModel = routing.heavyModel ?? ""
         generalModel = routing.generalModel ?? ""
         harnessModel = routing.harnessModel ?? ""
+        harnessPermissionMode = routing.harnessPermissionMode ?? ""
         if let models = routing.models {
             routingModels = models
         }
