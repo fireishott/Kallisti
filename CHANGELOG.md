@@ -1969,6 +1969,21 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 351
+
+- **The picker could name a model and the daemon would bill a different provider.**
+  The Claude models are published by both the OAuth endpoint and the gateway, so the id
+  alone does not say which one was meant - and the daemon resolved the ambiguity to the
+  primary, silently. A picker row for the OAuth models was therefore answered by the
+  gateway, every turn was billed there, and the account the operator had chosen was
+  never touched. An id that several providers publish is refused now, and the refusal
+  names every publisher, so the caller says which one it meant.
+
+- **The phone named the provider it meant.** It sent the bare id and waited for the
+  daemon to refuse it before saying which provider the row belonged to. The daemon did
+  not refuse - it guessed - and the guess was never corrected. The picker knows which
+  provider each row belongs to, so the pin says so.
+
 ## 2.0.1 - build 350
 
 - **The phone had no provider fallback at all.** A turn ran the primary and nothing
