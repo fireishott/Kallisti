@@ -4073,6 +4073,62 @@ mod tests {
         assert_eq!(normalise_source(""), "phone");
     }
 
+    /// A provider that is out of credits is not asked again.
+    ///
+    /// Every model behind one provider shares one balance, so every model behind it
+    /// answers "you have insufficient credits" - and changing the model moved the
+    /// operator from one refusal to the same refusal. The daemon remembers the
+    /// exhaustion and starts the turn on the fallback instead.
+    #[test]
+    fn an_exhausted_provider_is_routed_around() {
+        let (store, _device) = store(8);
+        let db = store.db().clone();
+        // Two providers: one the chat is pinned to, one the fallback names.
+        let registry = serde_json::json!([
+            {
+                "id": "cloud",
+                "name": "Cloud",
+                "base_url": "https://cloud.example/v1",
+                "key_ref": "env:CLOUD_KEY",
+            },
+            {
+                "id": "local",
+                "name": "Local",
+                "base_url": "http://127.0.0.1:18081/v1",
+                "key_ref": "env:LOCAL_KEY",
+            }
+        ]);
+        crate::web::store::settings_put(
+            &db,
+            crate::providers::SETTING_REGISTRY,
+            &registry.to_string(),
+        )
+        .expect("registry");
+        crate::web::store::settings_put(&db, crate::providers::SETTING_PRIMARY, "cloud")
+            .expect("primary");
+        crate::web::store::settings_put(&db, crate::onboarding::SETTING_MODEL, "cloud/some-model")
+            .expect("model");
+        crate::web::store::settings_put(&db, &crate::aux::setting_key("fallback"), "local")
+            .expect("fallback model");
+        crate::web::store::settings_put(&db, &crate::aux::provider_key("fallback"), "local")
+            .expect("fallback provider");
+
+        // Not exhausted: the pinned provider stands.
+        let config = store.provider_config().expect("read").expect("a config");
+        assert_eq!(config.provider_id, "cloud", "the pinned provider stands");
+
+        // Exhausted: the turn starts on the fallback instead.
+        let until = crate::auth::format_timestamp(
+            crate::auth::now() + std::time::Duration::from_secs(3600),
+        );
+        crate::onboarding::mark_provider_exhausted_db(&db, "cloud", &until).expect("mark it");
+        let config = store.provider_config().expect("read").expect("a config");
+        assert_eq!(
+            config.provider_id, "local",
+            "a provider that is out of credits is not asked again"
+        );
+    }
+
     /// The contract's "cancel is honoured at the next step boundary", stated as
     /// what the storage layer actually does: once the turn is cancelled, the next
     /// step finds nothing to append to. There is no window where a fragment
