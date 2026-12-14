@@ -5945,7 +5945,10 @@ pub fn drive_tool_loop_grounded(
                     crate::web::grounding::unverified(&completion.text, &seen, &ground.workspace);
                 if !missing.is_empty() {
                     grounding_retries += 1;
-                    messages.push(ChatMessage::text(ChatRole::Assistant, completion.text.clone()));
+                    messages.push(ChatMessage::text(
+                        ChatRole::Assistant,
+                        completion.text.clone(),
+                    ));
                     messages.push(ChatMessage::text(
                         ChatRole::User,
                         crate::web::grounding::correction(&missing),
@@ -7082,7 +7085,10 @@ mod tests {
         let mut calls = 0usize;
         let mut last_prompt: Vec<String> = Vec::new();
         let outcome = drive_tool_loop_grounded(
-            &mut |_call: &core_domain::ToolCall, _c: &mut dyn FnMut(&str), _a: &mut dyn FnMut(Asked), _p: &mut TurnPoll<'_>| {
+            &mut |_call: &core_domain::ToolCall,
+                  _c: &mut dyn FnMut(&str),
+                  _a: &mut dyn FnMut(Asked),
+                  _p: &mut TurnPoll<'_>| {
                 crate::tools::ToolResult::ok(serde_json::json!({}))
             },
             vec![ChatMessage::text(ChatRole::User, "place the bet")],
@@ -7109,18 +7115,29 @@ mod tests {
     fn a_local_answer_naming_a_missing_screenshot_is_sent_back_to_verify() {
         let (outcome, rounds, prompt) = answer_turn(
             true,
-            vec!["Bet placed, proof in p4.png.", "I never took a screenshot: the bet is not done."],
+            vec![
+                "Bet placed, proof in p4.png.",
+                "I never took a screenshot: the bet is not done.",
+            ],
         );
         assert_eq!(rounds, 2, "the first answer was not allowed through");
         assert!(prompt.iter().any(|m| m.contains("You named: p4.png")));
-        assert!(!outcome.text.contains("unverified claims"), "{}", outcome.text);
+        assert!(
+            !outcome.text.contains("unverified claims"),
+            "{}",
+            outcome.text
+        );
     }
 
     #[test]
     fn a_claim_that_is_still_unverified_after_two_retries_is_flagged_on_the_reply() {
         let (outcome, rounds, _) = answer_turn(true, vec!["Done, see p4.png."]);
         assert_eq!(rounds, 3, "one answer and two corrections");
-        assert!(outcome.text.starts_with("\u{26a0} unverified claims"), "{}", outcome.text);
+        assert!(
+            outcome.text.starts_with("\u{26a0} unverified claims"),
+            "{}",
+            outcome.text
+        );
         assert!(outcome.text.contains("p4.png"));
     }
 

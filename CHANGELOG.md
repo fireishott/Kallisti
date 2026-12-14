@@ -88,7 +88,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -1977,6 +1977,26 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.0.1 - build 352
+
+- **A local model could report work it never did.** The daemon let a Studio model write
+  "done" without checking it: the model cited a screenshot that was never taken and a
+  directory that was never made, and only admitted it after being pressed. A local
+  model is now told the rule up front - a file, screenshot, send or state change exists
+  only if a tool result in this turn shows it - and a final answer that names a file or
+  directory nothing shows is sent back to verify or retract it, twice at most. What
+  could not be settled is shown to the operator with the doubt attached rather than as
+  a flat statement of fact.
+
+- **The checkpoint no longer nudges a local model to stop.** It restates the operator's
+  request and asks which tool result proves each part, so anything unproven reads as
+  "not done, keep working". A weaker model read the old wording as a reason to stop,
+  and read the request as the wrong question.
+
+- **A hosted provider is not touched.** The grounding applies to the endpoints the
+  operator owns - a LAN address, a loopback or a tailnet name - and a frontier turn
+  keeps its behaviour exactly.
 
 ## 2.0.1 - build 351
 
