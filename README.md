@@ -57,6 +57,11 @@ reaches it over Tailscale, your LAN, or your own TLS endpoint.
   the phone.
 - **Notes.** Each note can carry its own chat session, so a thought and the work around
   it stay together. Sync is opt-in and iPad-first.
+- **A local model cannot report work it never did.** A local model is told that a
+  file, a screenshot, a send or a state change exists only if a tool result in this
+  turn shows it. A final answer naming a file nothing shows is sent back to verify
+  or retract it, and what still cannot be settled is shown with the doubt attached.
+  A hosted provider keeps its behaviour exactly.
 - **Continuity across devices.** Start on the iPad, continue on the iPhone. The chat
   binds to the daemon's conversation, not to the device that created it.
 - **Notifications that know where you are.** Push arrives for the chats you are not
@@ -87,7 +92,11 @@ coding tool should do it.
 - **A model per intent.** Coding, heavy and general each have a model. An empty
   field inherits the daemon's own, and the pickers offer the daemon's catalogue
   grouped by the provider that publishes each id, so the choice names where it
-  runs.
+  runs. A model id that two providers publish is never resolved by guesswork:
+  the daemon refuses it and names the publishers, and the phone sends the one
+  the picker row belongs to. A provider that answers "you have insufficient
+  credits" is remembered, and the next turn starts somewhere else rather than
+  burning the same refusal.
 - **A coding tool does the code work.** With a harness configured, a coding turn
   is offered `delegate_to_harness`: the task goes to `dsh`, Claude Code or
   Antigravity as one argument, the tool works with its own tools in the
@@ -99,9 +108,11 @@ coding tool should do it.
   tool can be installed from the phone, and a signing-in flow opens the tool's
   own authorization page and takes the code back, so the daemon needs no browser.
 - **Watched while it works.** Each run is recorded with its status and the tail
-  of its output. A run silent for ninety seconds shows as stalled without being
-  killed, the deadline still ends it, and the monitor in the web UI and in the
-  app shows the live tail with a Kill for an administrator.
+  of its output. The run reports as it goes - each event as it happens, and a
+  subagent's work as it happens rather than when it finishes - so a long run
+  looks like work rather than a wait. A run silent for five minutes shows as
+  quiet without being killed, the deadline still ends it, and the monitor in the
+  web UI and in the app shows the live tail with a Kill for an administrator.
 - **Signing a coding tool in.** The daemon opens the tool's own authorization page
   and takes the code back, so no browser is needed on the host. Paste the whole value
   the page shows, including the part after the `#`: that half is the flow's state, and
@@ -170,8 +181,8 @@ The operator's own procedures, written as markdown files, offered to every turn.
 
 ## Private beta
 
-Kallisti for iOS is in **private beta on TestFlight**. Invites are sent by link, one
-test cohort at a time.
+Kallisti for iOS is in **private beta on TestFlight** - currently shipping 2.1.0.
+Invites are sent by link, one test cohort at a time.
 
 Want in? Open an issue titled `TestFlight` with your Apple ID email and the platform
 you will run it on. You will get a TestFlight invitation and the daemon notes to pair
