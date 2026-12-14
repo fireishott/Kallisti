@@ -1919,6 +1919,23 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 346
+
+- **A delegated run looked dead for its whole length.** The coding harness was
+  started in print mode, which answers with the final result and nothing before it.
+  So the panel showed "No output yet" for every minute of the run, the silent timer
+  never reset, and a harness that was working the whole time was reported as
+  stalled. It is started in the format that reports each event as it happens now,
+  and the events are rendered into the lines a person reads - a tool call as
+  "running Bash", the assistant's text as itself, the result as the answer. The
+  panel and the report read the same rendering, so they cannot disagree.
+
+- **A harness that printed something that was not an event would have been lost.**
+  The rendering passes a line it cannot parse through as it is, because a harness
+  that dies with an authentication failure or a crash notice prints something that
+  is not part of its event stream, and swallowing that would leave the panel
+  showing nothing at all about a run that died.
+
 ## 2.0.1 - build 345
 
 - **The daemon never served the transcript the app loads.** The app reads a
