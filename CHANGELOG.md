@@ -88,6 +88,56 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
+*Builds 341, 342 and 346 carried no change to the phone. The app and the daemon share
+one build counter, so a daemon-only fix advances the app's build too. The entries
+below are the ones where the phone itself changed.*
+
+- **A live turn was declared dead while the daemon was still working on it.** *(build
+  343)* The stall watchdog asked the daemon whether the turn was finished, and a read
+  that failed came back as "not running" - so the watchdog ended a turn the daemon was
+  twenty minutes into, and the operator was told the model had timed out. A read that
+  fails says nothing about the turn, and the watchdog's own deadline governs then. The
+  answer is three-valued now: running, finished, or could not tell - and only
+  "finished" may end a turn.
+
+- **A turn the phone had lost could not be picked up again.** *(build 343)* The
+  reattach looked for the send in the phone's own outbox, and the outbox entry is
+  settled when the phone believes the turn is over - which is what a dropped stream
+  looks like. After that there was nothing to reattach to, and a turn the daemon was
+  still working on stayed frozen until the operator sent another message to shake it
+  loose. The daemon knows what it is running, so the phone asks it.
+
+- **The phone's own live rows counted against the daemon.** *(build 343)* A streaming
+  placeholder is a row the daemon has not been told about, and counting it as a row
+  the daemon owed made the daemon look permanently behind - so the refresh skipped the
+  message merge entirely, and the answer never appeared however many times the chat
+  was refreshed.
+
+- **A placeholder that never learned its job id could not be matched to the
+  answer.** *(build 344)* The match needs the job id, and the job id comes from the
+  acknowledgement - an acknowledgement that never arrived left the placeholder without
+  one, so the daemon's finished answer had nothing to attach to.
+
+- **The daemon's word about a row now decides what the phone shows.** *(build 345)*
+  Every row the daemon serves carries its own state, so the phone can tell a row it
+  has finished from one it is still writing. Without it a finished turn kept the
+  phone's streaming state, which is an empty bubble that never fills.
+
+- **The harness's permissions are a setting.** *(build 347)* A harness that runs
+  headless cannot ask a question and wait, so it has to be told what it may do. The
+  phone can now hold it tighter - edit files but ask about commands, or plan and
+  change nothing - instead of only the default.
+
+- **The phone stops asking the daemon to pair the watch on every radio flap.**
+  *(build 348)* The pairing is fetched once and reused for half the life of the token it
+  carries, so the wrist always holds a live one and the daemon is asked twice an hour
+  rather than whenever the wrist stirs.
+
+- **A run that is alive but quiet said "stalled".** *(build 349)* It is alive - the
+  daemon says so and the process is still there - and a compile or a test matrix
+  legitimately prints nothing for minutes. The pill says "quiet" now, with the time it
+  has been quiet printed beside it, so a working harness does not read as a broken one.
+
 ## [2.0.0] - 2026-12-09
 
 The version where the product started describing itself honestly.
@@ -2094,6 +2144,16 @@ carries the detail.
   reach the host, that no request reached the provider, and that this is the network
   under the daemon rather than the model - because these arrive in threes when the
   network is down, and the report otherwise sends people looking in the wrong place.
+
+## 2.0.1 - build 339
+
+- **The phone asked for a route that does not exist.** The daemon's base URL is
+  normalised to always end in `/v1`, and the paths the phone appended started with
+  `/v1` as well, so the watch pairing asked for `/v1/v1/watch/pair` and the daemon
+  answered 404 for a route it does serve. Three more requests did the same thing, and
+  every one of them carried the phone's own credentials with it. Every daemon route is
+  built in one place now, which states the prefix once, in the base, and names the
+  route in the path.
 
 ## 2.0.1 - build 340
 
