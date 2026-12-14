@@ -1919,6 +1919,21 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 348
+
+- **One wrist was a hundred devices.** The phone asks the daemon to pair the watch
+  every time the wrist wakes or the radio flaps, and the pairing always made a new
+  device row - so the device list filled with copies of the same watch, and
+  revoking them did not help, because the next ask made another. The wrist is one
+  wrist: an unrevoked device with that name is the same device, and its tokens are
+  re-minted against it instead. A device the operator revoked is gone, and the
+  next pairing of it is a new one.
+
+- **The phone stops asking for the pairing on every radio flap.** The pairing is
+  fetched once and reused for half the life of the token it carries, so the wrist
+  always holds a live one and the daemon is asked twice an hour rather than
+  whenever the wrist stirs.
+
 ## 2.0.1 - build 347
 
 - **A delegated harness could not do anything.** It runs headless: there is nobody

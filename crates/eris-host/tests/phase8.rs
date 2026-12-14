@@ -2218,6 +2218,121 @@ fn token_without(harness: &Harness, name: &str, scope: eris_host::auth::Scope) -
         .to_owned()
 }
 
+/// The wrist is one wrist.
+///
+/// The phone re-pairs the watch every time the wrist wakes or the radio flaps, and
+/// a pairing that always inserted a row left the device list with a hundred copies
+/// of the same watch - and revoking them did not help, because the next ask made
+/// another.
+#[tokio::test]
+async fn pairing_the_watch_twice_is_one_device() {
+    let provider = StubProvider::start(&["o", "k"], Duration::ZERO).await;
+    let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
+    let (_, token) = harness.device_with_token("iPhone");
+    let auth = vec![("authorization", format!("Bearer {token}"))];
+
+    let first = harness
+        .request(
+            "POST",
+            "/v1/watch/pair",
+            &auth,
+            Some(r#"{"deviceName":"watch-wrist"}"#),
+        )
+        .await;
+    assert_eq!(first.status, 201, "{}", first.body);
+    let second = harness
+        .request(
+            "POST",
+            "/v1/watch/pair",
+            &auth,
+            Some(r#"{"deviceName":"watch-wrist"}"#),
+        )
+        .await;
+    assert_eq!(second.status, 201, "{}", second.body);
+
+    let first_id = first.json()["device_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let second_id = second.json()["device_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(
+        first_id, second_id,
+        "the same wrist is the same device: {} {}",
+        first.body, second.body
+    );
+
+    let db = harness.engine.db().clone();
+    let watches = db
+        .with_conn(|conn| {
+            let mut statement =
+                conn.prepare("SELECT count(*) FROM devices WHERE platform = 'watch'")?;
+            let mut rows = statement.query([])?;
+            match rows.next()? {
+                Some(row) => Ok(row.get::<_, i64>(0)?),
+                None => Ok(0),
+            }
+        })
+        .expect("the watch rows");
+    assert_eq!(watches, 1, "one wrist, one row");
+}
+
+/// A wrist the operator revoked is gone.
+///
+/// The next pairing is a new device, because the operator said this one is not
+/// trusted any more.
+#[tokio::test]
+async fn a_revoked_wrist_pairs_again_as_a_new_device() {
+    let provider = StubProvider::start(&["o", "k"], Duration::ZERO).await;
+    let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
+    let (_, token) = harness.device_with_token("iPhone");
+    let auth = vec![("authorization", format!("Bearer {token}"))];
+
+    let first = harness
+        .request(
+            "POST",
+            "/v1/watch/pair",
+            &auth,
+            Some(r#"{"deviceName":"watch-wrist"}"#),
+        )
+        .await;
+    assert_eq!(first.status, 201, "{}", first.body);
+    let first_id = first.json()["device_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+
+    let db = harness.engine.db().clone();
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE devices SET revoked_at = '2026-01-01T00:00:00Z' WHERE id = ?1",
+            [&first_id],
+        )?;
+        Ok(())
+    })
+    .expect("revoke the wrist");
+
+    let again = harness
+        .request(
+            "POST",
+            "/v1/watch/pair",
+            &auth,
+            Some(r#"{"deviceName":"watch-wrist"}"#),
+        )
+        .await;
+    assert_eq!(again.status, 201, "{}", again.body);
+    let again_id = again.json()["device_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_ne!(
+        first_id, again_id,
+        "a revoked wrist is a new device when it pairs again"
+    );
+}
+
 #[tokio::test]
 async fn projects_require_a_bearer_and_the_sessions_scope() {
     let provider = StubProvider::start(&["o", "k"], Duration::ZERO).await;

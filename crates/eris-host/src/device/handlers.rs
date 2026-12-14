@@ -560,8 +560,26 @@ pub async fn watch_pair(
 
     let db = service.engine().db().clone();
     let tokens = TokenService::new(db);
-    let device_id = match tokens.register_device(&name, "watch") {
-        Ok(device_id) => device_id,
+    // The wrist is one wrist.
+    //
+    // The phone re-pairs it every time it wakes or the radio flaps, and a pairing
+    // that always inserted a row left the device list with a hundred copies of
+    // the same watch - and revoking them did not help, because the next ask made
+    // another. An unrevoked row with this name is the same device, so its tokens
+    // are re-minted instead.
+    let device_id = match tokens.store().live_device(&name, "watch") {
+        Ok(Some(device_id)) => device_id,
+        Ok(None) => match tokens.register_device(&name, "watch") {
+            Ok(device_id) => device_id,
+            Err(error) => {
+                return DeviceError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "device_register_failed",
+                    error.to_string(),
+                )
+                .into_response();
+            }
+        },
         Err(error) => {
             return DeviceError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
