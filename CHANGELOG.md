@@ -1919,6 +1919,25 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
+## 2.0.1 - build 349
+
+- **A harness that delegates went silent for the whole of the subagent's work.** The
+  harness hands work to another agent, and that agent's output was buffered until it
+  finished, so the parent stream said nothing for the whole of it - and a run that was
+  working was reported as stalled. A subagent's text is forwarded to the parent stream
+  now.
+
+- **The harness's own token counter crowded out its work.** It reports its thinking
+  as one progress event per chunk, and printing every one of them filled the log - and
+  the panel's four thousand character window - with the same line, and pushed the one
+  line that said what the harness had done out of view. The counter is not news and is
+  not printed; what the harness is thinking is.
+
+- **A run that is alive but quiet said "stalled".** It is alive - the daemon says so
+  and the process is still there - and a compile or a test matrix legitimately prints
+  nothing for minutes. The pill says "quiet" now, with the time it has been quiet
+  printed beside it, so a working harness does not read as a broken one.
+
 ## 2.0.1 - build 348
 
 - **One wrist was a hundred devices.** The phone asks the daemon to pair the watch

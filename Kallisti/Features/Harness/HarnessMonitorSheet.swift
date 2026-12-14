@@ -55,8 +55,15 @@ extension HarnessRun {
     /// The status the pill prints. The watchdog reports `stalled` as a flag
     /// while the status may still read `running`; the pill shows the louder of
     /// the two so a silent run does not look healthy.
+    ///
+    /// The loud one says "quiet", not "stalled". The run is alive - the daemon
+    /// says so, and the process is still there - and a compile or a test matrix
+    /// legitimately prints nothing for minutes. "Stalled" reads as broken, and
+    /// the operator is looking at a harness that is working. The time it has been
+    /// quiet is printed beside it, so nothing is hidden.
     var pillStatus: String {
-        if stalled == true, status == "running" { return "stalled" }
+        if stalled == true, status == "running" { return "quiet" }
+        if status == "stalled" { return "quiet" }
         return status
     }
 
@@ -644,7 +651,7 @@ struct HarnessMonitorSheet: View {
     private func statusColor(_ status: String) -> Color {
         switch status {
         case "running": return Design.Brand.accent
-        case "stalled": return Design.Colors.warning
+        case "quiet": return Design.Colors.warning
         case "succeeded": return Design.Colors.success
         case "failed", "timed_out": return Design.Colors.danger
         default: return Design.Colors.secondaryForeground
