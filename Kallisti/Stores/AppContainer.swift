@@ -866,21 +866,23 @@ final class AppContainer {
                     message: "No daemon is paired yet."
                 )
             }
-            // The daemon decides which provider publishes an id, and its answer is
-            // the only one that matters: a bare id is accepted when exactly one
-            // catalogue carries it, and `provider/model` is required only when two
-            // do. Ask for the bare id the daemon lists, and name a provider only
-            // when it says the id is ambiguous.
+            // The provider is named in the pin.
+            //
+            // It used to be sent bare, on the theory that the daemon would refuse an
+            // id that two catalogues publish and the phone would then name the
+            // provider it meant. The daemon did not refuse: it picked the primary
+            // silently, so the Claude models - published by both the OAuth endpoint
+            // and the gateway - went to the gateway every time. The phone showed one
+            // provider and the turns were billed to another.
+            //
+            // The picker knows which provider each row belongs to, so the pin says
+            // so, and the daemon never has to guess.
             let slug = provider.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !slug.isEmpty, !name.contains("/") else {
                 try await client.setControlModel(name)
                 return
             }
-            do {
-                try await client.setControlModel(name)
-            } catch let error as ErisError where error.code == "model_invalid" {
-                try await client.setControlModel("\(slug)/\(name)")
-            }
+            try await client.setControlModel("\(slug)/\(name)")
         }
 
         container.auxService?.erisProvider = { [erisHeraldClient] in

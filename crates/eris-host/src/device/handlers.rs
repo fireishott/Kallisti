@@ -4646,23 +4646,31 @@ pub(crate) fn resolve_model_value(engine: &SetupEngine, raw: &str) -> Result<Str
                     ));
                 }
                 _ => {
-                    // Several catalogues publish it. The primary wins, because
-                    // that is what a pin meant before providers were plural;
-                    // otherwise the caller has to say which one it meant.
-                    if publishers.iter().any(|id| id == &primary) {
-                        (primary.clone(), value.to_owned())
-                    } else {
-                        return Err(DeviceError::bad_request(
-                            "model_invalid",
-                            format!(
-                                "model does not accept {}: {} providers publish that id ({}), \
-                                 so name the one you mean as `provider/model`",
-                                shown_value(value),
-                                publishers.len(),
-                                publishers.join(", ")
-                            ),
-                        ));
-                    }
+                    // Several catalogues publish it, so the id does not say which
+                    // endpoint was meant.
+                    //
+                    // This used to pick the primary silently, because that is what
+                    // a pin meant before providers were plural. The cost of that
+                    // was not a wrong answer: it was a wrong BILL. The Claude
+                    // models are published by both the OAuth endpoint and the
+                    // gateway, so a picker row for the OAuth one - carrying its
+                    // provider - was resolved to the gateway, and every turn was
+                    // billed there while the account the operator had chosen was
+                    // never touched. A month of one balance went into the other.
+                    //
+                    // So an ambiguous id is refused, and the refusal names every
+                    // publisher. The caller knows which one it meant - it said so
+                    // in the picker - and can say it again as `provider/model`.
+                    return Err(DeviceError::bad_request(
+                        "model_invalid",
+                        format!(
+                            "model does not accept {}: {} providers publish that id ({}), \
+                             so name the one you mean as `provider/model`",
+                            shown_value(value),
+                            publishers.len(),
+                            publishers.join(", ")
+                        ),
+                    ));
                 }
             }
         }
@@ -10469,6 +10477,65 @@ mod tests {
         }
     }
 
+    /// A model two providers publish is not the caller's to guess.
+    ///
+    /// The Claude models are published by both the OAuth endpoint and the gateway.
+    /// The bare id used to resolve to the primary silently, so a picker row for the
+    /// OAuth one was billed to the gateway - and the account the operator had chosen
+    /// was never touched. A month of one balance went into the other.
+    ///
+    /// So an ambiguous id is refused, and the refusal names the publishers.
+    #[test]
+    fn a_model_two_providers_publish_is_refused_rather_than_guessed() {
+        let fx = fixture();
+        let engine = fx.service.engine();
+        let registry = r#"[
+            {"id":"commandcode","name":"Gateway","base_url":"https://gateway.example/v1",
+             "key_ref":"env:GATEWAY_KEY"},
+            {"id":"claude","name":"OAuth","base_url":"https://oauth.example/v1",
+             "key_ref":"env:OAUTH_KEY"}
+        ]"#;
+        engine
+            .set_setting(crate::providers::SETTING_REGISTRY, registry)
+            .expect("registry");
+        engine
+            .set_setting(crate::providers::SETTING_PRIMARY, "commandcode")
+            .expect("primary");
+        for (provider, models) in [
+            ("commandcode", r#"["claude-sonnet-5-5","MiniMax-M3"]"#),
+            ("claude", r#"["claude-sonnet-5-5"]"#),
+        ] {
+            engine
+                .set_setting(
+                    &crate::onboarding::SetupEngine::provider_catalog_key(provider),
+                    models,
+                )
+                .expect("catalogue");
+        }
+
+        let refusal = resolve_model_value(engine, "claude-sonnet-5-5")
+            .expect_err("an ambiguous id is refused");
+        assert_eq!(refusal.code(), "model_invalid");
+        let detail = format!("{refusal:?}");
+        assert!(
+            detail.contains("provider/model") && detail.contains("claude"),
+            "the refusal names the shape it wants and the publishers: {detail}"
+        );
+
+        // The qualified form is what the caller meant, and it is stored as it was
+        // written.
+        assert_eq!(
+            resolve_model_value(engine, "claude/claude-sonnet-5-5").expect("explicit pins"),
+            "claude/claude-sonnet-5-5",
+            "the provider the caller named is the provider that serves it"
+        );
+        // An id only one provider publishes is still fine bare.
+        assert_eq!(
+            resolve_model_value(engine, "MiniMax-M3").expect("one publisher"),
+            "MiniMax-M3"
+        );
+    }
+
     #[test]
     fn a_bare_model_id_is_pinned_on_the_provider_that_publishes_it() {
         let fx = fixture();
@@ -10538,16 +10605,30 @@ mod tests {
                 .expect("catalogue");
         }
 
-        // The primary publishes it too, so the primary is what a pin means: that
-        // is the behaviour every pin written before the registry had six
-        // providers already relied on.
-        assert_eq!(
-            resolve_model_value(engine, "shared-model").expect("primary wins"),
-            "commandcode/shared-model"
+        // Three providers publish it, the primary among them, and the pin has to
+        // name which endpoint it means instead of guessing.
+        //
+        // This used to assert that the primary wins. The test's own name and its
+        // own comment said the opposite - "must not be what answers this" - and the
+        // assertion said the primary wins anyway. The code was then made to match
+        // the assertion.
+        //
+        // The cost was a wrong BILL rather than a wrong answer: the Claude models
+        // are published by both the OAuth endpoint and the gateway, so a picker row
+        // for the OAuth one was resolved to the gateway, and every turn was billed
+        // there while the account the operator had chosen was never touched.
+        let refusal = resolve_model_value(engine, "shared-model").expect_err("ambiguous");
+        assert_eq!(refusal.code(), "model_invalid");
+        let message = format!("{refusal:?}");
+        assert!(
+            message.contains("antigravity")
+                && message.contains("claude")
+                && message.contains("commandcode"),
+            "every publisher is named: {message}"
         );
 
         // Take it out of the primary and two providers are left saying the same
-        // id. The pin has to name which endpoint it means instead of guessing.
+        // id. The pin still has to name which endpoint it means.
         engine
             .set_setting(
                 &crate::onboarding::SetupEngine::provider_catalog_key("commandcode"),
