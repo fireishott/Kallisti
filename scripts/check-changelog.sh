@@ -70,6 +70,38 @@ if ! grep -qE "^## \[$version\]" CHANGELOG.md; then
   note "the app section header is '## [${version}] - <date>'"
 fi
 
+# The phone's own section has to account for every build in its range.
+#
+# The app and the daemon share one build counter, so a daemon-only fix advances the
+# app's build too - and a build that changed the phone has to say so. Build 351 was
+# missing here for a while: the phone stopped sending a bare model id, and the
+# changelog said nothing about it, because the entry had gone into the daemon's
+# section by mistake.
+#
+# So every build in the range is either tagged in the phone's section or listed as
+# daemon-only, and a build that is neither fails this gate.
+ios_section=$(sed -n '/^## Kallisti for iOS/,/^## \[2\.0\.0\]/p' CHANGELOG.md)
+app_builds=$(printf '%s\n' "$ios_section" | grep -oE '\(build [0-9]+\)' |
+    grep -oE '[0-9]+' | sort -n -u)
+daemon_only=$(printf '%s\n' "$ios_section" |
+    grep -oE '^\*Daemon-only builds[^:]*: [0-9, ]+\.' |
+    grep -oE '[0-9]+' | sort -n -u)
+if [ -n "$app_builds" ]; then
+    lowest=$(printf '%s\n' "$app_builds" | head -1)
+    expected=$lowest
+    while [ "$expected" -le "$build" ]; do
+        if ! printf '%s\n' "$app_builds" | grep -qx "$expected" &&
+            ! printf '%s\n' "$daemon_only" | grep -qx "$expected"
+        then
+            bad "build $expected changed nothing the phone can see, or the entry is missing"
+            note "every build in the phone's range is either tagged in its section"
+            note "or listed as daemon-only in the note above them"
+            break
+        fi
+        expected=$((expected + 1))
+    done
+fi
+
 # The daemon's own status line says what is running. It is a current-state claim, so
 # it has to be current.
 if ! grep -q "Shipped and running: \*\*Kallisti-Eris ${version}, build ${build}\*\*" DAEMON.md; then
