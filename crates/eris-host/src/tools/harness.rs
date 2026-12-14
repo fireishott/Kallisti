@@ -388,6 +388,13 @@ pub fn argv(config: &Config, task: &str) -> Vec<String> {
         argv.push("--output-format".to_owned());
         argv.push("stream-json".to_owned());
         argv.push("--verbose".to_owned());
+        // A subagent's own output has to reach the parent stream.
+        //
+        // The harness delegates, and a delegated run may delegate again. Without
+        // this the subagent's work was buffered until it finished, so the parent
+        // went silent for the whole of it and the run was reported as stalled
+        // while it was working.
+        argv.push("--forward-subagent-text".to_owned());
         // A harness that cannot ask a question has to be told what it may do.
         argv.push("--permission-mode".to_owned());
         argv.push(
@@ -832,6 +839,8 @@ impl Sink {
 #[derive(Debug, Default)]
 struct EventLog {
     pending: String,
+    /// The last line rendered, so a repeat of it is not printed again.
+    last: Option<String>,
 }
 
 impl EventLog {
@@ -842,8 +851,17 @@ impl EventLog {
         while let Some(index) = self.pending.find('\n') {
             let line: String = self.pending.drain(..=index).collect();
             if let Some(rendered) = render_event(line.trim()) {
-                out.push_str(&rendered);
-                out.push('\n');
+                // A repeat of the line before it is collapsed.
+                //
+                // The harness reports its thinking as a stream of progress events,
+                // one per chunk, and printing every one of them fills the log - and
+                // the panel's window - with the same line, and pushes the content
+                // that matters out of view.
+                if self.last.as_deref() != Some(rendered.as_str()) {
+                    out.push_str(&rendered);
+                    out.push('\n');
+                    self.last = Some(rendered);
+                }
             }
         }
         out
@@ -888,6 +906,13 @@ fn render_event(line: &str) -> Option<String> {
                 .unwrap_or("");
             match subtype {
                 "init" => Some("session started".to_owned()),
+                // The token counter is not news.
+                //
+                // The harness reports its thinking as one of these per chunk, so
+                // printing them fills the log - and the panel's four thousand
+                // character window - with the same line and pushes the content out
+                // of view. What the harness is thinking is in its own text.
+                "thinking_tokens" => None,
                 // Every other system event is named, rather than all of them
                 // reading as "session started" thirteen times.
                 "" => None,
@@ -904,10 +929,32 @@ fn render_event(line: &str) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("");
             let text = text.trim();
-            if text.is_empty() {
+            if !text.is_empty() {
+                return Some(text.to_owned());
+            }
+            // The harness is thinking and has not said anything yet. A line says
+            // so, so the run does not read as silent while it works.
+            let thinking: String = blocks("message")
+                .iter()
+                .filter(|block| {
+                    block.get("type").and_then(serde_json::Value::as_str) == Some("thinking")
+                })
+                .filter_map(|block| {
+                    block
+                        .get("thinking")
+                        .or_else(|| block.get("text"))
+                        .and_then(serde_json::Value::as_str)
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let thinking = thinking.trim();
+            if thinking.is_empty() {
                 None
             } else {
-                Some(text.to_owned())
+                Some(format!(
+                    "thinking: {}",
+                    thinking.chars().take(200).collect::<String>()
+                ))
             }
         }
         Some("user") => {
@@ -1262,6 +1309,48 @@ mod tests {
         );
     }
 
+    /// The harness's own progress must not crowd out the work.
+    ///
+    /// It reports its thinking as a stream of progress events, one per chunk, and
+    /// printing every one of them fills the log - and the panel's window - with
+    /// the same line, and pushes the content that matters out of view. The
+    /// screenshot showed fourteen identical lines and the one line that said what
+    /// the harness had actually done.
+    #[test]
+    fn a_repeated_line_is_printed_once() {
+        let mut log = EventLog::default();
+        let rendered = log.render(
+            br#"{"type":"system","subtype":"thinking_tokens"}
+{"type":"system","subtype":"thinking_tokens"}
+{"type":"system","subtype":"thinking_tokens"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Good - home screen is active."}]}}
+{"type":"system","subtype":"thinking_tokens"}
+"#,
+        );
+        let lines: Vec<&str> = rendered.lines().collect();
+        assert_eq!(
+            lines,
+            vec!["Good - home screen is active."],
+            "the token counter is not news: {rendered}"
+        );
+    }
+
+    /// A subagent's work has to reach the parent stream.
+    ///
+    /// The harness delegates, and a delegated run may delegate again. Without the
+    /// subagent's text forwarded the parent went silent for the whole of it, and
+    /// the run was reported as stalled while it was working.
+    #[test]
+    fn the_harness_is_asked_to_forward_a_subagent() {
+        let mut config = stub_config(std::path::Path::new("/usr/bin/true"), Harness::ClaudeCode);
+        config.command = None;
+        let argv = super::argv(&config, "do it");
+        assert!(
+            argv.iter().any(|word| word == "--forward-subagent-text"),
+            "a subagent's output has to reach the parent stream: {argv:?}"
+        );
+    }
+
     /// A stub harness that records what it was given, then exits as told.
     fn stub(root: &std::path::Path, name: &str, body: &str) -> PathBuf {
         let path = root.join(name);
@@ -1418,6 +1507,8 @@ mod tests {
                 "--output-format",
                 "stream-json",
                 "--verbose",
+                // A subagent's output has to reach the parent stream.
+                "--forward-subagent-text",
                 // A headless harness has to be told what it may do.
                 "--permission-mode",
                 DEFAULT_PERMISSION_MODE,
