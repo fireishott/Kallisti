@@ -64,13 +64,24 @@ pub fn is_local_endpoint(base_url: &str) -> bool {
 
 const EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "heic", "webp", "pdf", "py", "rs", "sh", "md", "txt", "json",
-    "csv", "xlsx", "docx", "pptx", "log", "toml", "yaml", "yml", "db", "sql", "html", "mp4",
-    "wav", "mp3", "glb", "zip",
+    "csv", "xlsx", "docx", "pptx", "log", "toml", "yaml", "yml", "db", "sql", "html", "mp4", "wav",
+    "mp3", "glb", "zip",
 ];
 
 const NEGATIONS: &[&str] = &[
-    " no ", "not ", "n't", "never", "invented", "made up", "made that up", "fabricat",
-    "nonexistent", "non-existent", "missing", "does not exist", "did not exist",
+    " no ",
+    "not ",
+    "n't",
+    "never",
+    "invented",
+    "made up",
+    "made that up",
+    "fabricat",
+    "nonexistent",
+    "non-existent",
+    "missing",
+    "does not exist",
+    "did not exist",
 ];
 
 fn is_path_char(c: char) -> bool {
@@ -105,14 +116,13 @@ pub fn claimed_paths(text: &str) -> Vec<String> {
             .join(" ");
         for raw in without_urls.split(|c: char| !is_path_char(c)) {
             let token = raw.trim_end_matches(['.', '-', '/']).to_owned();
-            let is_dir = raw.ends_with('/') && raw.len() > 2 && token.chars().any(char::is_alphabetic);
-            let is_file = token
-                .rsplit_once('.')
-                .is_some_and(|(stem, ext)| {
-                    !stem.is_empty()
-                        && !stem.ends_with('/')
-                        && EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
-                });
+            let is_dir =
+                raw.ends_with('/') && raw.len() > 2 && token.chars().any(char::is_alphabetic);
+            let is_file = token.rsplit_once('.').is_some_and(|(stem, ext)| {
+                !stem.is_empty()
+                    && !stem.ends_with('/')
+                    && EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+            });
             if !(is_dir || is_file) {
                 continue;
             }
@@ -202,7 +212,9 @@ mod tests {
     fn lan_tailnet_and_loopback_are_local_and_public_hosts_are_not() {
         assert!(is_local_endpoint("http://192.168.1.76:8080/v1"));
         assert!(is_local_endpoint("http://127.0.0.1:8081/v1"));
-        assert!(is_local_endpoint("http://fih-mac-studio.tail4d497d.ts.net:8080/v1"));
+        assert!(is_local_endpoint(
+            "http://fih-mac-studio.tail4d497d.ts.net:8080/v1"
+        ));
         assert!(is_local_endpoint("http://172.20.0.5/v1"));
         assert!(!is_local_endpoint("https://api.commandcode.ai/provider/v1"));
         assert!(!is_local_endpoint("https://api.deepseek.com/v1"));
