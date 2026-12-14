@@ -13,7 +13,79 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.1] - 2026-12-12
+## [2.1.0] - 2026-12-14
+
+The daemon answers where you told it to, and says what it actually did.
+
+This release is the one that stopped the daemon guessing. A model id that two providers
+publish was resolved to the primary, silently, so a chat pinned to one provider was
+answered - and billed - by another. The phone named the provider it meant. A provider
+that was out of credits is now remembered and routed around, and the phone has a
+fallback at all, which it did not. Local models are held to what a tool result showed
+them. And the transcript the phone loads is served, so a finished answer is visible
+instead of waiting for the next message to shake it loose.
+
+- **The picker could name a model and the daemon would bill a different provider.**
+  *(build 351)* The Claude models are published by both the OAuth endpoint and the
+  gateway, so the id alone did not say which one was meant - and the daemon resolved
+  the ambiguity to the primary, silently. A picker row for the OAuth models was
+  answered by the gateway, every turn was billed there, and the account the operator
+  had chosen was never touched. The phone names the provider the row belongs to now,
+  because it knows it and does not have to guess.
+
+- **A local model could report work it never did.** *(build 352)* The daemon let a
+  Studio model write "done" without checking it: the model cited a screenshot that was
+  never taken and a directory that was never made, and only admitted it after being
+  pressed. A local model is told the rule up front - a file, screenshot, send or state
+  change exists only if a tool result in this turn shows it - and a final answer that
+  names a file or directory nothing shows is sent back to verify or retract it, twice
+  at most. What could not be settled is shown with the doubt attached rather than as a
+  flat statement of fact. A hosted provider is not touched.
+
+- **The checkpoint no longer nudges a local model to stop.** *(build 352)* It restates
+  the operator's request and asks which tool result proves each part, so anything
+  unproven reads as "not done, keep working". A weaker model read the old wording as a
+  reason to stop, and read the request as the wrong question.
+
+- **A live turn was not a timed-out turn.** *(build 343)* The stall watchdog asked the
+  daemon whether the turn was finished, and a read that failed came back as "not
+  running" - so it ended turns the daemon was still twenty minutes into. The answer is
+  three-valued now: running, finished, or could not tell - and only "finished" may end
+  a turn. A turn the phone had lost is asked for by name, and a placeholder that never
+  learned its job id can still be matched to the answer.
+
+- **The transcript the phone loads is served.** *(build 343)* The daemon's RPC served
+  five methods and `session.history` was not one of them, so every refresh came back
+  with nothing and the phone kept whatever it had on screen. A turn whose stream
+  dropped left an empty bubble that no refresh could fill, and the operator had to
+  send another message to shake it loose.
+
+- **A long conversation is compacted instead of refused.** *(build 342, build 344)* The
+  planner sized the prompt against the transcript and ignored the tool schemas and the
+  running turn's own output, so a conversation measured inside the budget and overflowed
+  the window anyway. The schemas are held back now, and the prompt is cut back before
+  it is sent. An explicit request to summarise found the whole settled history rather
+  than the tail of it, and the summariser is handed no more than it can hold.
+
+- **A delegated harness reports as it goes, and can do the work.** *(build 346, build
+  347, build 349)* The harness answered with its final result and nothing before it, so
+  a working run looked dead for its whole length. It reports each event as it happens
+  now, a subagent's work is forwarded to the parent stream instead of being buffered
+  until it finishes, and it is told what it may do - because a harness that runs
+  headless cannot ask a question and wait.
+
+- **One wrist is one device.** *(build 348)* The phone asked the daemon to pair the
+  watch every time the wrist woke or the radio flapped, and each ask made a new device
+  row. The device list filled with copies of the same watch, and revoking them did not
+  help, because the next ask made another.
+
+- **The app's version moved to 2.1.0.** *(build 353)* The marketing version the app
+  ships under, which the App Store and the release tags both carry.
+
+*Daemon-only builds, which carried no change to the phone: 353 carried the version
+bump itself and the changelog; the rest are listed in the section below. The app and
+the daemon share one build counter, so a daemon-only fix advances the app's build too.*
+
 
 A parked question can be answered, and an install can install.
 
@@ -1977,6 +2049,34 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 353
+
+- **The version moved to 2.1.0.** One product ships one version, so the daemon's
+  `Cargo.toml`, the app's `MARKETING_VERSION` and the release tag all carry it.
+
+- **A model two providers publish is named, not guessed.** The daemon refuses an
+  ambiguous model id and names every publisher, and the phone names the provider it
+  meant. The cost of the guess was a wrong BILL rather than a wrong answer.
+
+- **A provider out of credits is remembered.** Every model behind one provider shares
+  one balance, so every model behind it answers "you have insufficient credits" - and
+  changing the model moved the operator from one refusal to the same refusal. The
+  daemon remembers the exhaustion, starts the next turn somewhere else, and forgets it
+  when the time passes.
+
+- **The phone has a provider fallback.** A turn ran the primary and nothing else, so
+  when the provider was out of credits the turn simply failed, even with a fallback
+  pinned - because the fallback was only ever consulted by the browser's turn.
+
+- **Every auxiliary role names a model the studio serves.** The studio was reworked
+  and its presets renamed, and the fallback, the approval, the learning, the title, the
+  web-extract and the vision roles all still named the old ones - so the fallback would
+  have failed even on the browser.
+
+- **A local model is held to what a tool result showed it.** A final answer that names
+  a file or directory nothing shows is sent back to verify or retract it, twice at
+  most, and what could not be settled is shown with the doubt attached.
 
 ## 2.0.1 - build 352
 
