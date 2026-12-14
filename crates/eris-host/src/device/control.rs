@@ -1447,6 +1447,7 @@ fn routing_json(db: &crate::db::Db, provider_model: Option<&str>) -> serde_json:
         "harness": crate::routing::harness_setting(db),
         "harnesses": crate::routing::HARNESSES,
         "harness_model": crate::routing::harness_model_setting(db),
+        "harness_permission_mode": crate::routing::harness_permission_mode_setting(db),
         "provider_model": provider_model,
     })
 }
@@ -1611,6 +1612,27 @@ pub async fn routing_put(
         }
     };
 
+    // How the harness may act without a person answering.
+    let harness_permission_mode = match fields.get("harness_permission_mode") {
+        None => None,
+        Some(raw) => {
+            let value = raw.trim();
+            if !value.is_empty()
+                && !crate::tools::harness::PERMISSION_MODES.contains(&value.to_owned().as_str())
+            {
+                return DeviceError::bad_request(
+                    "harness_permission_mode_invalid",
+                    format!(
+                        "harness_permission_mode must be one of {}",
+                        crate::tools::harness::PERMISSION_MODES.join(", ")
+                    ),
+                )
+                .into_response();
+            }
+            Some(value.to_owned())
+        }
+    };
+
     let mut changes: Vec<String> = Vec::new();
     if let Some(auto) = auto {
         let value = if auto { "true" } else { "false" };
@@ -1664,6 +1686,22 @@ pub async fn routing_put(
                 .into_response();
         }
         changes.push(format!("harness={harness}"));
+    }
+    if let Some(mode) = harness_permission_mode {
+        let stored = crate::web::store::settings_put(
+            db,
+            crate::routing::SETTING_HARNESS_PERMISSION_MODE,
+            &mode,
+        );
+        match stored {
+            Ok(()) => changes.push(format!("harness_permission_mode={mode}")),
+            Err(error) => {
+                return DeviceError::db_unavailable(format!(
+                    "cannot store the harness permission mode: {error}"
+                ))
+                .into_response();
+            }
+        }
     }
     let detail = if changes.is_empty() {
         "no change".to_owned()

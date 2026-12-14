@@ -64,6 +64,8 @@ pub const HARNESS_NONE: &str = "none";
 /// A closed set on purpose: a stored name no client knows is a name nothing can
 /// act on, so the write route refuses anything outside this list by name.
 pub const SETTING_HARNESS_MODEL: &str = "routing.harness.model";
+/// How the delegated harness may act without a person answering.
+pub const SETTING_HARNESS_PERMISSION_MODE: &str = "routing.harness.permission_mode";
 
 pub const HARNESSES: [&str; 4] = [HARNESS_NONE, "dsh", "claude-code", "antigravity"];
 
@@ -322,6 +324,20 @@ pub fn harness_setting(db: &Db) -> String {
         .map(|raw| raw.trim().to_owned())
         .filter(|value| valid_harness(value))
         .unwrap_or_else(|| HARNESS_NONE.to_owned())
+}
+
+/// How the delegated harness may act without a person answering.
+///
+/// A harness that runs headless cannot ask a question and wait, so it has to be
+/// told what it may do. The default lets it work; an operator who wants it held
+/// tighter can say so.
+pub fn harness_permission_mode_setting(db: &Db) -> String {
+    settings_get(db, SETTING_HARNESS_PERMISSION_MODE)
+        .ok()
+        .flatten()
+        .map(|raw| raw.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| crate::tools::harness::DEFAULT_PERMISSION_MODE.to_owned())
 }
 
 /// The model the chosen harness should run on, when one is pinned.
