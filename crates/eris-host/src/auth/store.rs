@@ -110,6 +110,36 @@ impl AuthStore {
         &self.db
     }
 
+    /// The live device with this name and platform, when there is one.
+    ///
+    /// A device is a physical thing, not a session. The wrist is one wrist however
+    /// many times it asks to be paired, and the phone re-pairs it whenever it wakes
+    /// or the radio flaps - so a pairing that always inserted a new row left the
+    /// device list with a hundred copies of the same watch, and revoking them was
+    /// undone by the next ask.
+    ///
+    /// Only an unrevoked row matches: a device the operator revoked is gone, and
+    /// the next pairing is a new one.
+    pub fn live_device(&self, name: &str, platform: &str) -> Result<Option<String>, AuthError> {
+        let name = name.trim();
+        let platform = platform.trim();
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let found = self.db.with_conn(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT id FROM devices WHERE name = ?1 AND platform = ?2 \
+                 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1",
+            )?;
+            let mut rows = statement.query(params![name, platform])?;
+            match rows.next()? {
+                Some(row) => Ok(Some(row.get::<_, String>(0)?)),
+                None => Ok(None),
+            }
+        })?;
+        Ok(found)
+    }
+
     /// Insert a device row and return its id.
     pub fn register_device(&self, name: &str, platform: &str) -> Result<String, AuthError> {
         let name = name.trim();

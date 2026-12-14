@@ -48,6 +48,27 @@ final class PhoneWatchConnectivityCoordinator: NSObject {
     /// Builds the pairing to hand the wrist, or nil when there is nothing to give.
     private var pairingProvider: (@MainActor () async -> WatchPairingHandoff?)?
 
+    /// The pairing this phone already handed the wrist.
+    ///
+    /// The wrist is asked for its pairing every time it wakes or the radio flaps,
+    /// and each ask used to be a fresh one: a new device row on the daemon and a
+    /// new pair of tokens. The device list filled with a hundred copies of the same
+    /// watch, and revoking them was undone by the next ask.
+    ///
+    /// The pairing does not change - it is the phone's own daemon and origin - so
+    /// it is fetched once and reused. The wrist keeps the pair it was given.
+    private var cachedPairing: WatchPairingHandoff?
+
+    /// When the cached pairing was fetched.
+    private var cachedPairingAt: Date?
+
+    /// How long a fetched pairing is reused before the daemon is asked again.
+    ///
+    /// The access token the wrist is handed lives an hour, so half of that is the
+    /// safe window: the wrist always holds a live one, and the daemon is asked
+    /// twice an hour instead of every time the radio flaps.
+    private static let pairingCacheSeconds: TimeInterval = 30 * 60
+
     /// Recent Watch-originated idempotency IDs, used to collapse duplicate
     /// immediateMessage + transferUserInfo deliveries. The size is bounded
     /// by `maxIdempotencyWindow`.
@@ -69,9 +90,19 @@ final class PhoneWatchConnectivityCoordinator: NSObject {
     /// context survives a sleeping wrist: WatchConnectivity delivers it again
     /// when the watch next runs.
     func pushPairing() async {
-        guard let session, session.activationState == .activated,
-              let handoff = await pairingProvider?()
-        else { return }
+        guard let session, session.activationState == .activated else { return }
+        // The pairing is fetched once and reused. Asking the daemon again every
+        // time the wrist woke made a new device row and a new pair of tokens for
+        // every wake, which is how the device list came to hold a hundred copies
+        // of one watch.
+        let stale = cachedPairingAt.map {
+            Date().timeIntervalSince($0) > Self.pairingCacheSeconds
+        } ?? true
+        if cachedPairing == nil || stale {
+            cachedPairing = await pairingProvider?()
+            cachedPairingAt = cachedPairing == nil ? nil : Date()
+        }
+        guard let handoff = cachedPairing else { return }
         do {
             try session.updateApplicationContext(handoff.context)
         } catch {
