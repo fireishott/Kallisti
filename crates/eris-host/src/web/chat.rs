@@ -4548,7 +4548,22 @@ pub fn run_turn_with_key(
         result
     };
 
-    let outcome = drive_tool_loop(
+    // Local models get the grounding check; a hosted provider is untouched.
+    let grounding = crate::web::grounding::is_local_endpoint(&config.base_url).then(|| {
+        crate::web::grounding::Grounding {
+            workspace: sandbox.workspace().to_path_buf(),
+        }
+    });
+    let system = if grounding.is_some() {
+        Some(match system {
+            Some(base) => format!("{base}\n\n{}", crate::web::grounding::LOCAL_GROUNDING),
+            None => crate::web::grounding::LOCAL_GROUNDING.to_owned(),
+        })
+    } else {
+        system
+    };
+
+    let outcome = drive_tool_loop_grounded(
         &mut execute,
         messages,
         gate,
@@ -4558,6 +4573,7 @@ pub fn run_turn_with_key(
         settings.context_budget,
         sink,
         poll,
+        grounding.as_ref(),
         |round, tools_allowed, emit| {
             let mut forward = |event: ProviderEvent| match event {
                 ProviderEvent::Text(fragment) if !fragment.is_empty() => {
@@ -5498,8 +5514,37 @@ fn bound_running_prompt(messages: &mut Vec<ChatMessage>, budget: Option<u64>) {
     );
 }
 
+/// The tool loop as every frontier caller runs it: no grounding, behaviour unchanged.
 #[allow(clippy::too_many_arguments)]
 pub fn drive_tool_loop(
+    execute: &mut ToolExecute<'_>,
+    messages: Vec<ChatMessage>,
+    gate: &mut dyn FnMut(&core_domain::ToolCall) -> GateDecision,
+    agents: Option<&crate::subagents::Desk>,
+    max_rounds: usize,
+    wall_clock: std::time::Duration,
+    budget: Option<u64>,
+    sink: &mut dyn FnMut(StreamPart<'_>),
+    poll: &mut TurnPoll<'_>,
+    stream: impl FnMut(
+        &[ChatMessage],
+        bool,
+        &mut dyn FnMut(StreamPart<'_>),
+    ) -> Result<core_runtime::provider::Completion, TurnFailure>,
+) -> Result<TurnOutcome, TurnFailure> {
+    drive_tool_loop_grounded(
+        execute, messages, gate, agents, max_rounds, wall_clock, budget, sink, poll, None, stream,
+    )
+}
+
+/// The tool loop with an optional grounding check for local models.
+///
+/// With `grounding` set, the checkpoint restates the operator's request instead
+/// of nudging the model to stop, and a final answer that names a file or
+/// directory that neither exists nor appeared in a tool result is sent back for
+/// verification (twice at most) and then flagged on the reply.
+#[allow(clippy::too_many_arguments)]
+pub fn drive_tool_loop_grounded(
     execute: &mut ToolExecute<'_>,
     mut messages: Vec<ChatMessage>,
     gate: &mut dyn FnMut(&core_domain::ToolCall) -> GateDecision,
@@ -5510,6 +5555,7 @@ pub fn drive_tool_loop(
     budget: Option<u64>,
     sink: &mut dyn FnMut(StreamPart<'_>),
     poll: &mut TurnPoll<'_>,
+    grounding: Option<&crate::web::grounding::Grounding>,
     mut stream: impl FnMut(
         &[ChatMessage],
         bool,
@@ -5517,6 +5563,15 @@ pub fn drive_tool_loop(
     ) -> Result<core_runtime::provider::Completion, TurnFailure>,
 ) -> Result<TurnOutcome, TurnFailure> {
     let max_rounds = max_rounds.max(1);
+    // What the operator typed, captured before any notice joins the prompt. It is
+    // both what the local checkpoint restates and part of what a claim may cite.
+    let operator_words: Vec<String> = messages
+        .iter()
+        .filter(|message| message.role == ChatRole::User)
+        .map(|message| message.content.clone())
+        .collect();
+    let original_request = operator_words.last().cloned().unwrap_or_default();
+    let mut grounding_retries = 0usize;
     let mut usage: Option<core_domain::Usage> = None;
     let mut context_tokens: Option<u64> = None;
     let mut reasoning = String::new();
@@ -5650,7 +5705,11 @@ pub fn drive_tool_loop(
             checkpoint_told = true;
             messages.push(ChatMessage::text(
                 ChatRole::User,
-                efficiency_checkpoint(rounds, max_rounds),
+                if grounding.is_some() {
+                    crate::web::grounding::local_checkpoint(rounds, max_rounds, &original_request)
+                } else {
+                    efficiency_checkpoint(rounds, max_rounds)
+                },
             ));
         } else if !tools_allowed && !budget_told && !last_action_told && !answer_told {
             budget_told = true;
@@ -5870,6 +5929,30 @@ pub fn drive_tool_loop(
             // the turn is capped even though the model, not a stray call, is what
             // left it empty. A turn that was told to wrap up and did write is not
             // capped: the answer is the model's own, arrived at early.
+            // The claim guard. A local model that names a file, screenshot or
+            // directory nothing shows is sent back to verify or retract it
+            // before the operator ever reads the claim.
+            if let Some(ground) = grounding
+                && grounding_retries < 2
+                && !completion.text.trim().is_empty()
+            {
+                let mut seen: Vec<&str> = operator_words.iter().map(String::as_str).collect();
+                for record in &records {
+                    seen.push(&record.arguments);
+                    seen.push(&record.output);
+                }
+                let missing =
+                    crate::web::grounding::unverified(&completion.text, &seen, &ground.workspace);
+                if !missing.is_empty() {
+                    grounding_retries += 1;
+                    messages.push(ChatMessage::text(ChatRole::Assistant, completion.text.clone()));
+                    messages.push(ChatMessage::text(
+                        ChatRole::User,
+                        crate::web::grounding::correction(&missing),
+                    ));
+                    continue;
+                }
+            }
             let said = !completion.text.trim().is_empty();
             wrapped_up = answer_told && said;
             capped = !tools_allowed && !wrapped_up;
@@ -6076,6 +6159,20 @@ pub fn drive_tool_loop(
         // happened rather than what was hoped for.
         capped = true;
         wrapped_up = false;
+    }
+
+    // Whatever the retries could not settle is still shown to the operator, but
+    // with the doubt attached rather than as a flat statement of fact.
+    if let Some(ground) = grounding {
+        let mut seen: Vec<&str> = operator_words.iter().map(String::as_str).collect();
+        for record in &records {
+            seen.push(&record.arguments);
+            seen.push(&record.output);
+        }
+        let missing = crate::web::grounding::unverified(&text, &seen, &ground.workspace);
+        if !missing.is_empty() {
+            text = format!("{}\n\n{}", crate::web::grounding::warning(&missing), text);
+        }
     }
 
     Ok(TurnOutcome {
@@ -6971,6 +7068,67 @@ mod tests {
         let mut broken = vec![b'a'; INLINE_TEXT_BYTES - 2];
         broken.extend_from_slice(&[0xe2, 0x28]);
         assert_eq!(sniff_media_type(&broken), "application/octet-stream");
+    }
+
+    /// Runs one answer-only turn through the loop and returns the outcome plus the
+    /// number of model rounds it took. The model first names `p4.png`, then retracts.
+    fn answer_turn(
+        grounded: bool,
+        replies: Vec<&'static str>,
+    ) -> (TurnOutcome, usize, Vec<String>) {
+        let dir = std::env::temp_dir().join(format!("grounded-loop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ground = crate::web::grounding::Grounding { workspace: dir };
+        let mut calls = 0usize;
+        let mut last_prompt: Vec<String> = Vec::new();
+        let outcome = drive_tool_loop_grounded(
+            &mut |_call: &core_domain::ToolCall, _c: &mut dyn FnMut(&str), _a: &mut dyn FnMut(Asked), _p: &mut TurnPoll<'_>| {
+                crate::tools::ToolResult::ok(serde_json::json!({}))
+            },
+            vec![ChatMessage::text(ChatRole::User, "place the bet")],
+            &mut |_call| GateDecision::Run,
+            None,
+            MAX_TOOL_ROUNDS,
+            std::time::Duration::from_secs(crate::tools::DEFAULT_TURN_WALL_CLOCK_SECS),
+            None,
+            &mut |_part| {},
+            &mut || TurnSignal::Continue,
+            grounded.then_some(&ground),
+            |messages, _tools, _emit| {
+                last_prompt = messages.iter().map(|m| m.content.clone()).collect();
+                let reply = replies[calls.min(replies.len() - 1)];
+                calls += 1;
+                Ok(completion_with_calls(Vec::new(), reply))
+            },
+        )
+        .expect("the turn settles");
+        (outcome, calls, last_prompt)
+    }
+
+    #[test]
+    fn a_local_answer_naming_a_missing_screenshot_is_sent_back_to_verify() {
+        let (outcome, rounds, prompt) = answer_turn(
+            true,
+            vec!["Bet placed, proof in p4.png.", "I never took a screenshot: the bet is not done."],
+        );
+        assert_eq!(rounds, 2, "the first answer was not allowed through");
+        assert!(prompt.iter().any(|m| m.contains("You named: p4.png")));
+        assert!(!outcome.text.contains("unverified claims"), "{}", outcome.text);
+    }
+
+    #[test]
+    fn a_claim_that_is_still_unverified_after_two_retries_is_flagged_on_the_reply() {
+        let (outcome, rounds, _) = answer_turn(true, vec!["Done, see p4.png."]);
+        assert_eq!(rounds, 3, "one answer and two corrections");
+        assert!(outcome.text.starts_with("\u{26a0} unverified claims"), "{}", outcome.text);
+        assert!(outcome.text.contains("p4.png"));
+    }
+
+    #[test]
+    fn a_frontier_turn_is_not_touched_by_the_claim_guard() {
+        let (outcome, rounds, _) = answer_turn(false, vec!["Done, see p4.png."]);
+        assert_eq!(rounds, 1);
+        assert_eq!(outcome.text, "Done, see p4.png.");
     }
 
     #[test]
