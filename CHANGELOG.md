@@ -88,9 +88,18 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*A build that carries no change to the phone says so here. The app and the daemon
-share one build counter, so a daemon-only fix advances the app's build too, and the
-entries below are the ones where the phone itself changed.*
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350. The app
+and the daemon share one build counter, so a daemon-only fix advances the app's build
+too. Every other build in this range has an entry below, and the changelog gate
+refuses one that does not.*
+
+- **The picker could name a model and the daemon would bill a different provider.**
+  *(build 351)* The Claude models are published by both the OAuth endpoint and the
+  gateway, so the id alone does not say which one was meant - and the daemon resolved
+  the ambiguity to the primary, silently. A picker row for the OAuth models was
+  answered by the gateway, every turn was billed there, and the account the operator
+  had chosen was never touched. The phone names the provider the row belongs to now,
+  because it knows it and does not have to guess.
 
 - **A live turn was declared dead while the daemon was still working on it.** *(build
   343)* The stall watchdog asked the daemon whether the turn was finished, and a read
