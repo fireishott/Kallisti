@@ -1343,6 +1343,55 @@ impl TurnStore {
             })
             .and_then(|map| map.get(&choice.model).copied())
             .unwrap_or_else(|| crate::providers::dialect_of(chosen));
+        // A provider that is out of credits is not asked again.
+        //
+        // Every model behind one provider shares one balance, so changing the model
+        // does not change the account and the operator was moved from one refusal to
+        // the same refusal. The daemon remembers the exhaustion and starts the turn
+        // on the fallback instead of failing the primary first.
+        if crate::onboarding::provider_is_exhausted(&self.db, &chosen.id)
+            && let Some(fallback) =
+                crate::web::chat::aux_pinned_config_from_db(&self.db, "fallback")
+            && fallback.base_url != chosen.base_url
+        {
+            let fallback_provider = registry
+                .iter()
+                .find(|provider| provider.base_url == fallback.base_url);
+            if let Some(fallback_provider) = fallback_provider {
+                let Ok(fallback_key) = SecretRef::try_from(fallback_provider.key_ref.as_str())
+                else {
+                    return Ok(None);
+                };
+                let fallback_dialect = self
+                    .db
+                    .with_conn(|conn| {
+                        read(
+                            conn,
+                            &crate::onboarding::SetupEngine::provider_dialects_key(
+                                &fallback_provider.id,
+                            ),
+                        )
+                    })?
+                    .and_then(|raw| {
+                        serde_json::from_str::<
+                            std::collections::BTreeMap<String, core_domain::ApiDialect>,
+                        >(&raw)
+                        .ok()
+                    })
+                    .and_then(|map| map.get(&fallback.model).copied())
+                    .unwrap_or_else(|| crate::providers::dialect_of(fallback_provider));
+                return Ok(Some(ProviderConfig {
+                    provider_id: fallback_provider.id.clone(),
+                    base_url: fallback_provider.base_url.clone(),
+                    key_ref: fallback_key,
+                    model: fallback.model,
+                    dialect: fallback_dialect,
+                    reasoning_split: crate::providers::reasoning_split_of(fallback_provider),
+                    direct: crate::providers::direct_of(fallback_provider),
+                    project: crate::providers::project_of(fallback_provider),
+                }));
+            }
+        }
         Ok(Some(ProviderConfig {
             provider_id: chosen.id.clone(),
             base_url: chosen.base_url.clone(),
@@ -2264,6 +2313,21 @@ impl TurnHub {
             })
             .await
         };
+        // The fallback the phone never had.
+        //
+        // A phone turn ran the primary and nothing else. When the provider was out
+        // of credits - or unreachable, or refusing - the turn simply failed, even
+        // with a fallback pinned, because the fallback was only ever consulted by
+        // the browser's turn. The operator changed the model and hit the same
+        // exhausted account, because every model behind one provider shares one
+        // balance.
+        //
+        // So the phone runs the same resilient turn the browser runs: the primary,
+        // and on its failure the fallback once.
+        let fallback = crate::web::chat::aux_pinned_config_from_db(store.db(), "fallback");
+        // The audit below happens inside the turn's own task, which takes the store
+        // with it, so the database is cloned here.
+        let fallback_db = store.db().clone();
         let mut config = match config {
             Ok(Ok(Some(config))) => config,
             _ => {
@@ -2994,6 +3058,9 @@ impl TurnHub {
             }
         };
 
+        // Which provider this turn is running on, so a refusal can be remembered
+        // against it.
+        let provider_id = config.provider_id.clone();
         let turn_config = crate::web::chat::TurnConfig {
             base_url: config.base_url,
             key_ref: config.key_ref,
@@ -3490,9 +3557,29 @@ impl TurnHub {
                 .with_key(key.clone())
             });
             let search = crate::search::Access::new(desk_db.clone());
-            let outcome = crate::web::chat::run_turn_with_key(
+            // The fallback the phone never had.
+            //
+            // A phone turn ran the primary and nothing else. When the provider was
+            // out of credits - or unreachable, or refusing - the turn simply
+            // failed, even with a fallback pinned, because the fallback was only
+            // ever consulted by the browser's turn. The operator changed the model
+            // and hit the same exhausted account, because every model behind one
+            // provider shares one balance.
+            //
+            // So the phone runs the same resilient turn the browser runs: the
+            // primary, and on its failure the fallback once.
+            // The key is already resolved - this path resolved it when it built
+            // the turn - so the variant that takes it is the one used. The one
+            // that resolves it again reads the environment, and a turn whose key
+            // came from somewhere else would fail before it began.
+            let fallback_key = fallback
+                .as_ref()
+                .and_then(|config| crate::oauth::credential::resolve_key_now(&config.key_ref).ok());
+            let (outcome, resilient_note) = crate::web::chat::run_turn_resilient_with_keys(
                 &turn_config,
                 &key,
+                fallback.as_ref(),
+                fallback_key.as_ref(),
                 system,
                 messages,
                 &sandbox,
@@ -3543,6 +3630,57 @@ impl TurnHub {
                     });
                 }
                 Err((code, message)) => {
+                    // A provider that answers "you have insufficient credits" is not
+                    // having a bad minute.
+                    //
+                    // Every model behind one provider shares one balance, so every
+                    // model behind it will say the same thing. Remembering it means
+                    // the next turn starts somewhere else instead of burning the
+                    // same refusal - and the operator changing the model and
+                    // hitting the same account does not happen again.
+                    if code == "rate_limit" || code == "insufficient_quota" {
+                        let until = crate::auth::format_timestamp(
+                            crate::auth::now() + std::time::Duration::from_secs(3600),
+                        );
+                        let _ = crate::onboarding::mark_provider_exhausted_db(
+                            &fallback_db,
+                            &provider_id,
+                            &until,
+                        );
+                    }
+                    // Say what the fallback did.
+                    //
+                    // A phone turn that failed after the fallback ran looks exactly
+                    // like one that failed on the primary, so the operator cannot
+                    // tell that the answer came from somewhere else - and cannot
+                    // tell that the provider they are looking at is the one that
+                    // failed.
+                    match &resilient_note {
+                        crate::web::chat::ResilientNote::Retried {
+                            primary_model,
+                            primary_code,
+                            model,
+                        } => {
+                            let detail = format!(
+                                "primary={primary_model}; primary_code={primary_code}; \
+                                 fallback={model}"
+                            );
+                            let _ = crate::auth::AuthStore::new(fallback_db.clone()).audit(
+                                "device",
+                                "chat.fallback",
+                                Some(&detail),
+                            );
+                        }
+                        crate::web::chat::ResilientNote::FallbackUnusable(reason) => {
+                            let detail = format!("the fallback could not be used: {reason}");
+                            let _ = crate::auth::AuthStore::new(fallback_db.clone()).audit(
+                                "device",
+                                "chat.fallback",
+                                Some(&detail),
+                            );
+                        }
+                        crate::web::chat::ResilientNote::Primary => {}
+                    }
                     let _ = tx.send(Signal::Failed { code, message });
                 }
             }

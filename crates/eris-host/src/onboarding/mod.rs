@@ -393,6 +393,34 @@ pub struct SetupEngine {
     paths: Paths,
 }
 
+/// Whether a provider is out of credits as far as this daemon knows.
+///
+/// The row holds the time the exhaustion ends. A row that is missing, empty or in the
+/// past means the provider is worth asking, and a row nobody can read must not take a
+/// provider away - the row exists to spare the operator a wasted turn, not to strand
+/// them.
+pub fn mark_provider_exhausted_db(
+    db: &crate::db::Db,
+    provider_id: &str,
+    until: &str,
+) -> Result<(), OnboardingError> {
+    crate::web::store::settings_put(db, &SetupEngine::provider_exhausted_key(provider_id), until)
+        .map_err(OnboardingError::from)
+}
+
+pub fn provider_is_exhausted(db: &crate::db::Db, provider_id: &str) -> bool {
+    let Ok(Some(until)) =
+        crate::web::store::settings_get(db, &SetupEngine::provider_exhausted_key(provider_id))
+    else {
+        return false;
+    };
+    let until = until.trim();
+    if until.is_empty() {
+        return false;
+    }
+    crate::auth::parse_timestamp(until).is_ok_and(|end| end > crate::auth::now())
+}
+
 impl SetupEngine {
     /// Wrap the state database and the paths the daemon resolved.
     #[must_use]
@@ -963,6 +991,35 @@ impl SetupEngine {
         self.set_setting(&Self::provider_unreachable_key(provider_id), &dead)
     }
 
+    /// The row that remembers a provider is out of credits until a time.
+    pub fn provider_exhausted_key(provider_id: &str) -> String {
+        format!("provider.exhausted.{provider_id}")
+    }
+
+    /// Remember that a provider is out of credits, until `until`.
+    ///
+    /// A provider that answers "you have insufficient credits" is not having a bad
+    /// minute. Every model behind it shares one balance, so every model behind it
+    /// will say the same thing - and a turn that keeps picking it keeps burning
+    /// the same refusal. The operator changed the model and hit the same account.
+    ///
+    /// This is what the next turn reads to route around it.
+    pub fn mark_provider_exhausted(
+        &self,
+        provider_id: &str,
+        until: &str,
+    ) -> Result<(), OnboardingError> {
+        self.set_setting(&Self::provider_exhausted_key(provider_id), until)
+    }
+
+    /// Whether a provider is out of credits as far as this daemon knows.
+    ///
+    /// The row holds the time the exhaustion ends. A row that is missing, empty or
+    /// in the past means the provider is worth asking.
+    pub fn provider_exhausted(&self, provider_id: &str) -> bool {
+        provider_is_exhausted(&self.db, provider_id)
+    }
+
     /// One provider's per-model request shapes.
     pub fn provider_dialects(
         &self,
@@ -1348,6 +1405,44 @@ impl SetupEngine {
     pub fn config_dir(&self) -> &Path {
         &self.paths.config_dir
     }
+}
+
+/// A provider that is out of credits is remembered, and forgotten when the
+/// time passes.
+///
+/// Every model behind one provider shares one balance, so changing the model
+/// does not change the account. A turn that keeps picking the provider keeps
+/// burning the same refusal.
+#[test]
+fn an_exhausted_provider_is_remembered_until_its_time_passes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let paths = crate::config::Paths::for_root(dir.path());
+    let db = crate::db::Db::open(&paths.db_file).expect("database");
+
+    assert!(
+        !provider_is_exhausted(&db, "commandcode"),
+        "a provider nobody has refused is worth asking"
+    );
+
+    let until =
+        crate::auth::format_timestamp(crate::auth::now() + std::time::Duration::from_secs(3600));
+    mark_provider_exhausted_db(&db, "commandcode", &until).expect("mark it");
+    assert!(
+        provider_is_exhausted(&db, "commandcode"),
+        "a provider that is out of credits is not asked again"
+    );
+
+    // A provider nobody refused is untouched.
+    assert!(!provider_is_exhausted(&db, "mm"));
+
+    // A time in the past is not an exhaustion.
+    let past =
+        crate::auth::format_timestamp(crate::auth::now() - std::time::Duration::from_secs(60));
+    mark_provider_exhausted_db(&db, "studio_local", &past).expect("mark it");
+    assert!(
+        !provider_is_exhausted(&db, "studio_local"),
+        "a row nobody can act on must not take a provider away"
+    );
 }
 
 #[cfg(test)]

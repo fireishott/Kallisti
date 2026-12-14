@@ -88,9 +88,9 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Builds 341, 342 and 346 carried no change to the phone. The app and the daemon share
-one build counter, so a daemon-only fix advances the app's build too. The entries
-below are the ones where the phone itself changed.*
+*A build that carries no change to the phone says so here. The app and the daemon
+share one build counter, so a daemon-only fix advances the app's build too, and the
+entries below are the ones where the phone itself changed.*
 
 - **A live turn was declared dead while the daemon was still working on it.** *(build
   343)* The stall watchdog asked the daemon whether the turn was finished, and a read
@@ -1968,6 +1968,28 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.0.1 - build 350
+
+- **The phone had no provider fallback at all.** A turn ran the primary and nothing
+  else, so when the provider was out of credits, or unreachable, or refusing, the turn
+  simply failed - even with a fallback pinned, because the fallback was only ever
+  consulted by the browser's turn. The phone runs the same resilient turn the browser
+  runs now: the primary, and on its failure the fallback once. What the fallback did
+  is recorded, so a turn that failed after the fallback ran is not mistaken for one
+  that failed on the primary.
+
+- **The fallback pointed at a model that does not exist.** The studio was reworked and
+  its presets were renamed, and every auxiliary role still named the old ones - the
+  fallback, the approval, the learning, the title and the web-extract roles, and the
+  vision role. So the fallback would have failed even on the browser, with a refusal
+  about a model. Every one of them names a model the studio serves now.
+
+- **A provider that is out of credits is remembered.** Every model behind one provider
+  shares one balance, so every model behind it answers "you have insufficient
+  credits" - and changing the model moved the operator from one refusal to the same
+  refusal. The daemon remembers the exhaustion, starts the next turn somewhere else
+  rather than burning the same refusal, and forgets it when the time passes.
 
 ## 2.0.1 - build 349
 

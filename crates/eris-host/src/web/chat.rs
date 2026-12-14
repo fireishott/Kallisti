@@ -1071,6 +1071,53 @@ pub fn aux_pinned_config(
     }))
 }
 
+/// The same resolution, from a database rather than an engine.
+///
+/// The phone resolves its turn's provider from the database, and it needs the
+/// fallback the same way. Everything the resolution reads is a settings row or
+/// the registry, so the database is enough - and the phone never had an engine
+/// to hand.
+pub fn aux_pinned_config_from_db(db: &Db, role: &str) -> Option<TurnConfig> {
+    let read = |key: &str| crate::web::store::settings_get(db, key).ok().flatten();
+    let stored_model = read(&crate::aux::setting_key(role));
+    if crate::aux::inherits(stored_model.as_deref()) && !required_unpinned(role) {
+        return None;
+    }
+    let registry = crate::providers::parse(&read(crate::providers::SETTING_REGISTRY)?).ok()?;
+    if registry.is_empty() {
+        return None;
+    }
+    let primary = read(crate::providers::SETTING_PRIMARY)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| crate::providers::DEFAULT_ID.to_owned());
+    let stored_provider = read(&crate::aux::provider_key(role));
+    let provider = crate::aux::provider_for(stored_provider.as_deref(), &registry, &primary)?;
+    let key_ref = SecretRef::try_from(provider.key_ref.as_str()).ok()?;
+    let primary_model = read(SETTING_MODEL).unwrap_or_default();
+    let inherited = crate::web::chat::split_model_value(&primary_model, &registry, &primary).model;
+    let model = crate::aux::effective(stored_model.as_deref(), &inherited);
+    // The request shape the provider's own probe recorded, when it recorded one.
+    let dialects = read(&crate::onboarding::SetupEngine::provider_dialects_key(
+        &provider.id,
+    ))
+    .and_then(|raw| {
+        serde_json::from_str::<std::collections::BTreeMap<String, core_domain::ApiDialect>>(&raw)
+            .ok()
+    });
+    let dialect = dialects
+        .and_then(|map| map.get(&model).copied())
+        .unwrap_or_else(|| crate::providers::dialect_of(provider));
+    Some(TurnConfig {
+        base_url: provider.base_url.clone(),
+        key_ref,
+        model,
+        dialect,
+        reasoning_split: crate::providers::reasoning_split_of(provider),
+        direct: crate::providers::direct_of(provider),
+        project: crate::providers::project_of(provider),
+    })
+}
+
 /// The first thing the operator said in a conversation, when there is one.
 ///
 /// This is what the conversation was named from, so it is the only question whose
