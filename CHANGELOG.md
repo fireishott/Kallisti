@@ -160,7 +160,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2049,23 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 354
+
+- **A model on the operator's own machine reads as free.** The rule that priced a
+  local model at zero was a marker in the model id - `ollama/`, `local/`,
+  `:11434/` - so every model a studio on the LAN serves reported no cost at all
+  rather than a cost of zero. Those are different answers: one says the daemon did
+  not know, the other says it did. The rule is now the endpoint: a model a LAN, a
+  loopback or a tailnet address serves is free, whatever it is called.
+
+- **The daemon stopped taking itself offline.** It held one database connection
+  behind one lock, so every reader queued behind the writer - and the writer's
+  commit fsyncs. On a busy disk that fsync took eight seconds once, and for those
+  eight seconds the daemon answered nothing: both ports timed out while the service
+  still said "active", because the process was alive and waiting rather than dead.
+  The readers have connections of their own now, which is the thing WAL was for, so
+  a slow commit costs the commit and nobody else.
 
 ## 2.1.0 - build 353
 

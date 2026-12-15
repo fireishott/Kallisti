@@ -1545,8 +1545,65 @@ pub struct Db {
     inner: Arc<Inner>,
 }
 
+/// A connection borrowed from the pool, returned when the guard is dropped.
+///
+/// The connection goes back however the caller leaves - an early return, a `?`, a
+/// panic - because a pool that loses connections on an error path is a pool that
+/// grows.
+struct Pooled<'a> {
+    pool: &'a Mutex<Vec<Connection>>,
+    returned: &'a std::sync::Condvar,
+    conn: Option<Connection>,
+}
+
+impl std::ops::Deref for Pooled<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.conn.as_ref().expect("a pooled connection")
+    }
+}
+
+impl std::ops::DerefMut for Pooled<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.conn.as_mut().expect("a pooled connection")
+    }
+}
+
+impl Drop for Pooled<'_> {
+    fn drop(&mut self) {
+        const MAX_POOLED: usize = 8;
+        if let Some(conn) = self.conn.take()
+            && let Ok(mut pool) = self.pool.lock()
+        {
+            if pool.len() < MAX_POOLED {
+                pool.push(conn);
+            }
+            // A caller waiting for a connection - which only an in-memory
+            // database ever has - is woken now that one is back.
+            drop(pool);
+            self.returned.notify_one();
+        }
+    }
+}
+
 struct Inner {
-    conn: Mutex<Connection>,
+    /// The connections the daemon reads and writes through.
+    ///
+    /// A pool, not one connection behind a mutex. WAL only buys its concurrency
+    /// when the readers are on their OWN connections: with one connection every
+    /// reader queues behind the writer, and the writer's commit fsyncs. On a busy
+    /// disk that fsync took eight seconds once, and for those eight seconds the
+    /// daemon answered nothing at all - both ports timed out and the service still
+    /// said "active", because the process was alive and waiting rather than dead.
+    ///
+    /// A reader on a separate connection reads the last committed snapshot while
+    /// the writer is still in its fsync, so a slow commit costs the commit and
+    /// nobody else.
+    pool: Mutex<Vec<Connection>>,
+    /// Signalled when a connection goes back, so a caller waiting for one is
+    /// woken rather than left to poll.
+    returned: std::sync::Condvar,
+    /// The file this database lives in, for opening a second connection.
     path: Option<PathBuf>,
 }
 
@@ -1578,7 +1635,8 @@ impl Db {
         migrate(&mut conn)?;
         Ok(Self {
             inner: Arc::new(Inner {
-                conn: Mutex::new(conn),
+                pool: Mutex::new(vec![conn]),
+                returned: std::sync::Condvar::new(),
                 path: Some(path.to_path_buf()),
             }),
         })
@@ -1596,7 +1654,8 @@ impl Db {
         migrate(&mut conn)?;
         Ok(Self {
             inner: Arc::new(Inner {
-                conn: Mutex::new(conn),
+                pool: Mutex::new(vec![conn]),
+                returned: std::sync::Condvar::new(),
                 path: None,
             }),
         })
@@ -1618,30 +1677,67 @@ impl Db {
         &self,
         run: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
     ) -> Result<T, DbError> {
-        let mut conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
-        run(&mut conn).map_err(DbError::Sqlite)
+        let mut guard = self.borrow()?;
+        run(&mut guard).map_err(DbError::Sqlite)
+    }
+
+    /// Borrow a connection from the pool for as long as the guard lives.
+    fn borrow(&self) -> Result<Pooled<'_>, DbError> {
+        let mut pool = self.inner.pool.lock().map_err(|_| DbError::Locked)?;
+        loop {
+            if let Some(conn) = pool.pop() {
+                return Ok(Pooled {
+                    pool: &self.inner.pool,
+                    returned: &self.inner.returned,
+                    conn: Some(conn),
+                });
+            }
+            if let Some(path) = self.inner.path.clone() {
+                // A file database can always open another connection, so a reader
+                // never has to wait for a writer's commit - which is the whole
+                // point of the pool.
+                let conn = Connection::open(&path)?;
+                configure(&conn)?;
+                return Ok(Pooled {
+                    pool: &self.inner.pool,
+                    returned: &self.inner.returned,
+                    conn: Some(conn),
+                });
+            }
+            // An in-memory database is one database: a second connection to
+            // `:memory:` would be a different, empty one. So the connection is
+            // waited for instead.
+            pool = self
+                .inner
+                .returned
+                .wait(pool)
+                .map_err(|_| DbError::Locked)?;
+        }
     }
 
     /// `"setup"` or `"ready"`, read from `app_state`.
     pub fn setup_state(&self) -> Result<SetupState, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
-        let value: Option<String> = conn
-            .query_row(
-                "SELECT setup_state FROM app_state WHERE id = 1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match value {
+        self.with_conn(|conn| {
+            let value: Option<String> = conn
+                .query_row(
+                    "SELECT setup_state FROM app_state WHERE id = 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(value)
+        })
+        .and_then(|value| match value {
             Some(value) => SetupState::parse(&value),
             None => Err(DbError::MissingAppState),
-        }
+        })
     }
 
     /// Move the setup state. There is no route that calls this in P5; P7 owns
     /// that transition.
     pub fn set_setup_state(&self, state: SetupState) -> Result<(), DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let changed = conn.execute(
             "UPDATE app_state SET setup_state = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = 1",
             [state.as_str()],
@@ -1654,7 +1750,8 @@ impl Db {
 
     /// The highest applied migration version.
     pub fn schema_version(&self) -> Result<i64, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let version: i64 = conn.query_row(
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
             [],
@@ -1665,7 +1762,8 @@ impl Db {
 
     /// Number of rows in `schema_migrations`. One per applied migration.
     pub fn applied_migration_count(&self) -> Result<i64, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
             row.get(0)
         })?;
@@ -1674,35 +1772,40 @@ impl Db {
 
     /// The effective journal mode, lowercased.
     pub fn journal_mode(&self) -> Result<String, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let mode: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
         Ok(mode.to_ascii_lowercase())
     }
 
     /// Whether this connection enforces foreign keys.
     pub fn foreign_keys_enabled(&self) -> Result<bool, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let enabled: i64 = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
         Ok(enabled == 1)
     }
 
     /// The durability pragma: 0 `off`, 1 `normal`, 2 `full`, 3 `extra`.
     pub fn synchronous_level(&self) -> Result<i64, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let level: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
         Ok(level)
     }
 
     /// The configured busy timeout, in milliseconds.
     pub fn busy_timeout_ms(&self) -> Result<i64, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let timeout: i64 = conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
         Ok(timeout)
     }
 
     /// User table names, sorted, with SQLite's internal tables excluded.
     pub fn table_names(&self) -> Result<Vec<String>, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let mut statement = conn.prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
         )?;
@@ -1716,7 +1819,8 @@ impl Db {
 
     /// Column names of one table, in declaration order.
     pub fn column_names(&self, table: &str) -> Result<Vec<String>, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let mut statement = conn.prepare(&format!("PRAGMA table_info({table})"))?;
         let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
         let mut names = Vec::new();
@@ -1728,7 +1832,8 @@ impl Db {
 
     /// Row count of one table.
     pub fn row_count(&self, table: &str) -> Result<i64, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
             row.get(0)
         })?;
@@ -1737,7 +1842,8 @@ impl Db {
 
     /// `PRAGMA quick_check`: `"ok"` or the first problem SQLite reports.
     pub fn quick_check(&self) -> Result<String, DbError> {
-        let conn = self.inner.conn.lock().map_err(|_| DbError::Locked)?;
+        let mut guard = self.borrow()?;
+        let conn = &mut *guard;
         let result: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
         Ok(result)
     }
@@ -1829,6 +1935,64 @@ fn migrate(conn: &mut Connection) -> Result<(), DbError> {
 
 #[cfg(test)]
 mod tests {
+    /// A reader does not wait for a writer's commit.
+    ///
+    /// The daemon had one connection behind a mutex, so a reader queued behind the
+    /// writer - and the writer's commit fsyncs. On a busy disk that fsync took
+    /// eight seconds once, and for those eight seconds the daemon answered nothing:
+    /// both ports timed out while the service still said "active".
+    ///
+    /// A reader on a connection of its own reads the last committed snapshot while
+    /// the writer is still in its transaction, so a slow commit costs the commit
+    /// and nobody else.
+    #[test]
+    fn a_reader_does_not_wait_for_a_writer() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = crate::config::Paths::for_root(dir.path());
+        let db = Db::open(&paths.db_file).expect("database");
+
+        // A writer holds the write lock, the way a commit in flight does, and
+        // holds it for as long as it likes.
+        let (holding_tx, holding_rx) = std::sync::mpsc::channel::<()>();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let writer_db = db.clone();
+        let writer = std::thread::spawn(move || {
+            let writer = writer_db.borrow().expect("a connection");
+            writer
+                .execute_batch("BEGIN IMMEDIATE")
+                .expect("take the write lock");
+            writer
+                .execute(
+                    "UPDATE app_state SET setup_state = 'ready' WHERE id = 1",
+                    [],
+                )
+                .expect("write");
+            holding_tx
+                .send(())
+                .expect("the writer is holding the connection");
+            go_rx.recv().expect("let the writer go");
+        });
+        holding_rx
+            .recv()
+            .expect("the writer is holding the connection");
+
+        // A reader must still be answered, and must see the last COMMITTED state.
+        let seen = db
+            .with_conn(|conn| {
+                let value: String = conn.query_row(
+                    "SELECT setup_state FROM app_state WHERE id = 1",
+                    [],
+                    |row| row.get(0),
+                )?;
+                Ok(value)
+            })
+            .expect("a reader must not wait for the writer");
+
+        go_tx.send(()).ok();
+        writer.join().ok();
+        assert_eq!(seen, "setup", "the reader saw the last committed state");
+    }
+
     use super::*;
 
     /// Migration 0023 adds the other half of the capped flag, and re-running the

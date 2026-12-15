@@ -87,6 +87,74 @@ pub fn parse_prices(stored: Option<&str>) -> std::collections::BTreeMap<String, 
     serde_json::from_str::<std::collections::BTreeMap<String, Price>>(raw).unwrap_or_default()
 }
 
+/// The price table with every model a local endpoint publishes marked free.
+///
+/// A local endpoint is the operator's own hardware, so a turn on it costs nothing
+/// whether or not the operator wrote a row for it.
+///
+/// The rule used to be a model-id marker - `ollama/`, `lmstudio/`, `local/`,
+/// `:11434/` - which missed every model a studio on the LAN serves. Those turns
+/// reported no cost at all rather than a cost of zero, and "no cost" and "free" are
+/// different answers: one says the daemon did not know, the other says it did.
+#[must_use]
+pub fn prices_for(
+    db: &crate::db::Db,
+    stored: Option<&str>,
+) -> std::collections::BTreeMap<String, Price> {
+    let mut table = parse_prices(stored);
+    for model in local_models(db) {
+        // A row the operator wrote is their row and is left alone.
+        table.entry(model).or_insert(Price {
+            input: Some(0.0),
+            output: Some(0.0),
+            cache: Some(0.0),
+        });
+    }
+    table
+}
+
+/// The models every local endpoint publishes.
+///
+/// An endpoint is local when it is a LAN address, a loopback, or a tailnet name -
+/// the same rule the grounding uses, so a model is free exactly when it runs on the
+/// operator's own machine.
+#[must_use]
+pub fn local_models(db: &crate::db::Db) -> Vec<String> {
+    let Ok(Some(raw)) = crate::web::store::settings_get(db, crate::providers::SETTING_REGISTRY)
+    else {
+        return Vec::new();
+    };
+    let Ok(registry) = crate::providers::parse(&raw) else {
+        return Vec::new();
+    };
+    let mut models: Vec<String> = Vec::new();
+    for provider in registry {
+        if !crate::providers::is_local_endpoint(&provider.base_url) {
+            continue;
+        }
+        let Ok(Some(raw)) = crate::web::store::settings_get(
+            db,
+            &crate::onboarding::SetupEngine::provider_catalog_key(&provider.id),
+        ) else {
+            continue;
+        };
+        let Ok(catalogue) = serde_json::from_str::<Vec<String>>(&raw) else {
+            continue;
+        };
+        for id in catalogue {
+            models.push(id.clone());
+            // The bare name too: a row records the model, and the row may carry
+            // either spelling.
+            if let Some((_, tail)) = id.split_once('/') {
+                models.push(tail.to_owned());
+            }
+        }
+    }
+    models.sort();
+    models.dedup();
+    models
+}
+
 /// Whether a model id names something that runs on this host.
 ///
 /// Matched against the id, provider-qualified as it arrives: `ds/deepseek-v4-flash`
@@ -292,6 +360,58 @@ mod tests {
     }
 
     /// A local model is free and an unpriced remote one is not.
+    /// A model served by a studio on the LAN is free.
+    ///
+    /// The rule used to be a model-id marker, so every model a studio published
+    /// reported no cost at all rather than a cost of zero - and "no cost" says the
+    /// daemon did not know, while "free" says it did.
+    #[test]
+    fn a_model_a_local_endpoint_publishes_is_free() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = crate::config::Paths::for_root(dir.path());
+        let db = crate::db::Db::open(&paths.db_file).expect("database");
+        let registry = r#"[
+            {"id":"studio_local","name":"Studio","base_url":"http://127.0.0.1:18081/v1",
+             "key_ref":"env:STUDIO_KEY"},
+            {"id":"commandcode","name":"Gateway","base_url":"https://gateway.example/v1",
+             "key_ref":"env:GATEWAY_KEY"}
+        ]"#;
+        crate::web::store::settings_put(&db, crate::providers::SETTING_REGISTRY, registry)
+            .expect("registry");
+        crate::web::store::settings_put(
+            &db,
+            &crate::onboarding::SetupEngine::provider_catalog_key("studio_local"),
+            r#"["qwen4-35b-a3b-abliterated"]"#,
+        )
+        .expect("catalogue");
+        crate::web::store::settings_put(
+            &db,
+            &crate::onboarding::SetupEngine::provider_catalog_key("commandcode"),
+            r#"["claude-sonnet-5-5"]"#,
+        )
+        .expect("catalogue");
+
+        let models = local_models(&db);
+        assert!(
+            models.contains(&"qwen4-35b-a3b-abliterated".to_owned()),
+            "a studio's model is local: {models:?}"
+        );
+        assert!(
+            !models.contains(&"claude-sonnet-5-5".to_owned()),
+            "a hosted model is not: {models:?}"
+        );
+
+        let table = prices_for(&db, None);
+        let cost = cost_of(
+            "qwen4-35b-a3b-abliterated",
+            Some(1_000),
+            Some(500),
+            None,
+            &table,
+        );
+        assert_eq!(cost, Cost::Amount(0.0), "a local turn is free: {cost:?}");
+    }
+
     #[test]
     fn a_local_model_costs_nothing_and_an_unknown_one_costs_nothing_said() {
         let empty = parse_prices(None);

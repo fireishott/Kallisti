@@ -3986,7 +3986,8 @@ fn receipt_for(
     let prompt = parsed.and_then(|usage| usage.input_tokens());
     let completion = parsed.and_then(|usage| usage.output_tokens());
     let cached = parsed.and_then(|usage| usage.cache_read_tokens());
-    let prices = crate::web::pricing::parse_prices(
+    let prices = crate::web::pricing::prices_for(
+        db,
         crate::web::store::settings_get(db, crate::web::pricing::SETTING_PRICES)
             .ok()
             .flatten()

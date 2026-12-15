@@ -4926,7 +4926,7 @@ pub fn stats_for(db: &Db, transcript: &[Message]) -> Stats {
     let stored = crate::web::store::settings_get(db, crate::web::pricing::SETTING_PRICES)
         .ok()
         .flatten();
-    let prices = crate::web::pricing::parse_prices(stored.as_deref());
+    let prices = crate::web::pricing::prices_for(db, stored.as_deref());
     stats_with_prices(transcript, &prices)
 }
 
