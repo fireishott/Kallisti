@@ -22,6 +22,7 @@ pub mod qr;
 pub mod quota;
 pub mod routes;
 pub mod store;
+pub mod tagged;
 pub mod templates;
 pub mod term;
 pub mod wallpaper;

@@ -5824,7 +5824,14 @@ pub fn drive_tool_loop_grounded(
         // Only while tools are on offer. On the tool-free round those calls
         // cannot run, so adopting them would spend a round on nothing and leave
         // the same empty answer behind.
-        if let Some(recovered) = crate::web::dsml::recover(&completion.text) {
+        //
+        // Two spellings, because two families of models write one: the DSML
+        // blocks, and the tagged form a Studio model produced when it wrote its
+        // whole call out as prose. The second one cost a turn its work: nothing
+        // ran, and the model described what it had done.
+        if let Some(recovered) = crate::web::dsml::recover(&completion.text)
+            .or_else(|| crate::web::tagged::recover(&completion.text))
+        {
             completion.text = recovered.text;
             if completion.tool_calls.is_empty() && tools_allowed {
                 completion.tool_calls = recovered.calls;
@@ -6145,6 +6152,7 @@ pub fn drive_tool_loop_grounded(
             // Markup is still not an answer, even now: the calls inside it never
             // ran, so only the prose around it is reportable.
             let prose = crate::web::dsml::recover(&completion.text)
+                .or_else(|| crate::web::tagged::recover(&completion.text))
                 .map_or(completion.text, |recovered| recovered.text);
             if !prose.trim().is_empty() {
                 text = prose;
@@ -7109,6 +7117,62 @@ mod tests {
         )
         .expect("the turn settles");
         (outcome, calls, last_prompt)
+    }
+
+    /// A tool call the model wrote as prose is run, not read as an answer.
+    ///
+    /// A Studio model asked to build a driver wrote its whole call out as text
+    /// instead of making one, so nothing ran and the model then described work it
+    /// had not done. The grounding guard caught the false claim, but a guard that
+    /// says "that did not happen" is not a repair - the call was there, spelled
+    /// out, and the daemon did not run it.
+    #[test]
+    fn a_tool_call_written_as_prose_is_run() {
+        let dir = std::env::temp_dir().join(format!("tagged-loop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ground = crate::web::grounding::Grounding { workspace: dir };
+        let mut ran: Vec<core_domain::ToolCall> = Vec::new();
+        let mut rounds = 0usize;
+        let outcome = drive_tool_loop_grounded(
+            &mut |call: &core_domain::ToolCall,
+                  _c: &mut dyn FnMut(&str),
+                  _a: &mut dyn FnMut(Asked),
+                  _p: &mut TurnPoll<'_>| {
+                ran.push(call.clone());
+                crate::tools::ToolResult::ok(serde_json::json!({}))
+            },
+            vec![ChatMessage::text(ChatRole::User, "build the driver")],
+            &mut |_call| GateDecision::Run,
+            None,
+            MAX_TOOL_ROUNDS,
+            std::time::Duration::from_secs(crate::tools::DEFAULT_TURN_WALL_CLOCK_SECS),
+            None,
+            &mut |_part| {},
+            &mut || TurnSignal::Continue,
+            Some(&ground),
+            |_messages, _tools, _emit| {
+                rounds += 1;
+                if rounds == 1 {
+                    // The markup, exactly as the model wrote it.
+                    Ok(completion_with_calls(
+                        Vec::new(),
+                        "I will do this now.\n<tool_call>\n<function=run_command>\n                         <parameter=command>\nls -la\n</parameter>\n</function>\n</tool_call>",
+                    ))
+                } else {
+                    Ok(completion_with_calls(Vec::new(), "Done, the file is there."))
+                }
+            },
+        )
+        .expect("the turn settles");
+
+        assert_eq!(ran.len(), 1, "the call was run: {ran:?}");
+        assert_eq!(ran[0].name, "run_command");
+        assert_eq!(ran[0].arguments["command"], "ls -la");
+        assert!(
+            !outcome.text.contains("tool_call"),
+            "the markup stopped being the answer: {}",
+            outcome.text
+        );
     }
 
     #[test]
