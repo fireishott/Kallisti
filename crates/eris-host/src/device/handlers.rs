@@ -1592,7 +1592,8 @@ pub async fn conversation(
     // rather than per row. An empty table is the shipped state and means every
     // cost below is `null`, which is the honest answer for a daemon that has not
     // been told what a token costs.
-    let prices = crate::web::pricing::parse_prices(
+    let prices = crate::web::pricing::prices_for(
+        db,
         crate::web::store::settings_get(db, crate::web::pricing::SETTING_PRICES)
             .ok()
             .flatten()

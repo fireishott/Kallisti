@@ -12804,7 +12804,8 @@ fn spawn_turn(
                 let turn_tool_list = chat::tool_usage(&turn.tools);
                 let turn_skill_list = chat::skill_usage(&turn.tools);
                 let turn_cost_usd = {
-                    let prices = crate::web::pricing::parse_prices(
+                    let prices = crate::web::pricing::prices_for(
+                        &db,
                         crate::web::store::settings_get(&db, crate::web::pricing::SETTING_PRICES)
                             .ok()
                             .flatten()

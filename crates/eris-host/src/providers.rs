@@ -103,6 +103,41 @@ impl RegistryError {
 /// # Errors
 ///
 /// [`RegistryError`] naming the provider and the field that is wrong.
+/// Whether a base URL points at a machine the operator owns.
+///
+/// The Studio answers on a LAN address and a loopback or tailnet name is the same
+/// kind of endpoint. A hosted provider is a public name, so a frontier turn never
+/// matches and keeps its behaviour exactly.
+///
+/// Two things ask this: a local model's turn is held to what a tool result showed
+/// it, and a local model's turn is free. Both are about the same thing - whether
+/// the model runs on hardware the operator owns - so the rule lives here.
+#[must_use]
+pub fn is_local_endpoint(base_url: &str) -> bool {
+    let rest = base_url
+        .split_once("://")
+        .map_or(base_url, |(_, rest)| rest);
+    let host = rest
+        .split(['/', ':'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".ts.net") || host.ends_with(".local") {
+        return true;
+    }
+    let octets: Vec<u8> = host
+        .split('.')
+        .filter_map(|part| part.parse::<u8>().ok())
+        .collect();
+    if octets.len() != 4 || host.split('.').count() != 4 {
+        return false;
+    }
+    matches!(
+        (octets[0], octets[1]),
+        (10, _) | (127, _) | (192, 168) | (172, 16..=31)
+    )
+}
+
 pub fn parse(raw: &str) -> Result<Vec<Provider>, RegistryError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
