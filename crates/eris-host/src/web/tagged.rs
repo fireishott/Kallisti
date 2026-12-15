@@ -9,7 +9,7 @@
 //! <tool_call>
 //! <function=run_command>
 //! <parameter=command>
-//! cd /home/fihadmin/kallisti-workspace && ls -la
+//! cd /home/operator/workspace && ls -la
 //! </parameter>
 //! </function>
 //! </tool_call>
@@ -206,7 +206,7 @@ mod tests {
 <tool_call>
 <function=run_command>
 <parameter=command>
-cd /home/fihadmin/kallisti-workspace && echo \"=== workspace md ===\" && ls -la IPHONE-STEALTH-WDA.md 2>&1
+cd /home/operator/workspace && echo \"=== workspace md ===\" && ls -la IPHONE-STEALTH-WDA.md 2>&1
 </parameter>
 </function>
 </tool_call>";
