@@ -340,7 +340,7 @@ impl PushStore {
         token_debug_suffix: Option<&str>,
     ) -> Result<String, PushError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         let existing: Option<String> = optional(transaction.query_row(
             "SELECT id FROM push_registrations WHERE device_id = ?1",

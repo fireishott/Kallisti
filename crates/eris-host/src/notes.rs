@@ -440,7 +440,7 @@ impl NotesStore {
         pinned: Option<bool>,
     ) -> Result<PatchOutcome, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         let revision: Option<i64> = optional(transaction.query_row(
             "SELECT revision FROM notes WHERE id = ?1 AND device_id = ?2",
@@ -504,7 +504,7 @@ impl NotesStore {
         storage_path: &str,
     ) -> Result<BlobUploadOutcome, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         let note_exists: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM notes WHERE id = ?1 AND device_id = ?2)",
@@ -595,7 +595,7 @@ impl NotesStore {
         user_corrected_text: Option<&str>,
     ) -> Result<RecognitionOutcome, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
         let note_exists: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM notes WHERE id = ?1 AND device_id = ?2)",
             rusqlite::params![note_id, device_id],
@@ -651,7 +651,7 @@ impl NotesStore {
         requested_directives: serde_json::Value,
     ) -> Result<RunCreateOutcome, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         let note: Option<(i64, i64)> = optional(transaction.query_row(
             "SELECT current_drawing_revision, current_text_revision
@@ -767,7 +767,7 @@ impl NotesStore {
         run_id: &str,
     ) -> Result<Option<NoteRunView>, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
         let status: Option<String> = optional(transaction.query_row(
             "SELECT status FROM note_runs WHERE id = ?1 AND device_id = ?2",
             rusqlite::params![run_id, device_id],
@@ -805,7 +805,7 @@ impl NotesStore {
     /// same run, and `attempt` rising is the record of how many times it was taken.
     pub fn claim_next(&self, lease_seconds: i64) -> Result<Option<ClaimedRun>, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
         let lease = format!("+{lease_seconds} seconds");
         let candidate: Option<(String, i64)> = optional(transaction.query_row(
             "SELECT id, attempt FROM note_runs
@@ -880,7 +880,7 @@ impl NotesStore {
         payload: serde_json::Value,
     ) -> Result<i64, NotesError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
         let seq: i64 = transaction.query_row(
             "SELECT COALESCE(MAX(seq), 0) + 1 FROM note_run_events WHERE run_id = ?1",
             [run_id],

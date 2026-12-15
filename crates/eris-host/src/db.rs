@@ -32,7 +32,16 @@ use rusqlite::Connection;
 pub const SCHEMA_VERSION: i64 = 44;
 
 /// How long a blocked writer waits before SQLite returns `SQLITE_BUSY`.
-pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a writer waits for the write lock before giving up.
+///
+/// The wait is what a second writer does while the first one is still in its
+/// commit - and a commit fsyncs, so on a busy disk that wait is measured in
+/// seconds, not milliseconds. Five seconds was short enough to fail a write that
+/// would have succeeded a moment later, and the daemon used to wait for as long
+/// as it took because everything shared one connection. Thirty seconds is longer
+/// than any commit has been observed to take, and bounded, so a lock that is
+/// never released fails instead of hanging the daemon.
+pub const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The tables the migrations create. `schema_migrations` is created by the
 /// runner, not by a migration. 0001 creates the first nine; 0002 adds
@@ -1681,6 +1690,19 @@ impl Db {
         run(&mut guard).map_err(DbError::Sqlite)
     }
 
+    /// Begin a write transaction.
+    ///
+    /// The lock is taken when the transaction starts, not when it first writes.
+    /// SQLite will not call the busy handler for a deferred transaction that
+    /// upgrades to a write - it answers `SQLITE_BUSY` at once rather than risk a
+    /// deadlock - so a deferred transaction in a daemon with more than one
+    /// connection fails instead of waiting for the writer ahead of it. Taking the
+    /// lock up front makes the writer wait, which is what it did when everything
+    /// shared one connection.
+    pub fn write_tx(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, rusqlite::Error> {
+        conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+    }
+
     /// Borrow a connection from the pool for as long as the guard lives.
     fn borrow(&self) -> Result<Pooled<'_>, DbError> {
         let mut pool = self.inner.pool.lock().map_err(|_| DbError::Locked)?;
@@ -1921,7 +1943,7 @@ fn migrate(conn: &mut Connection) -> Result<(), DbError> {
     }
 
     for migration in MIGRATIONS.iter().filter(|m| m.version > current) {
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(conn)?;
         transaction.execute_batch(migration.sql)?;
         transaction.execute(
             "INSERT INTO schema_migrations (version, name) VALUES (?1, ?2)",

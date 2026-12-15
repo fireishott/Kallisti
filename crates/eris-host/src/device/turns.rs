@@ -1631,7 +1631,7 @@ fn finish_transaction(
     buffer: i64,
     reasoning_buffer: i64,
 ) -> rusqlite::Result<Option<i64>> {
-    let transaction = conn.transaction()?;
+    let transaction = crate::db::Db::write_tx(conn)?;
     let seq: Option<i64> = transaction
         .query_row(APPEND_SQL, params![job_id, kind.as_str(), payload], |row| {
             row.get(0)

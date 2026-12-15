@@ -160,7 +160,8 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354,
+355. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2050,17 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 355
+
+- **A write waits for the writer ahead of it instead of failing.** SQLite will not
+  call its busy handler for a deferred transaction that upgrades to a write - it
+  answers "database is locked" at once rather than risk a deadlock - so a second
+  writer failed where it used to wait. That was harmless while everything shared one
+  connection, and a real fault once the readers had connections of their own: a
+  delegated task could be refused because a turn's own write was still finishing.
+  The write lock is taken when the transaction starts now, so the writer waits, and
+  the wait is bounded at thirty seconds rather than unbounded.
 
 ## 2.1.0 - build 354
 

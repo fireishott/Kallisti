@@ -366,7 +366,7 @@ pub fn reserve(db: &Db, request: &Request<'_>) -> Result<String, ReserveError> {
 
     let id_for_insert = id.clone();
     let refused = db.with_conn(|conn| {
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(conn)?;
         let running: i64 = transaction.query_row(
             "SELECT COUNT(*) FROM subagents WHERE status IN ('queued', 'running')",
             [],
