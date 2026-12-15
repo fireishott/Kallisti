@@ -1062,7 +1062,13 @@ mod tests {
     fn pasting_again_replaces_the_line_instead_of_adding_one() {
         let dir = tempfile::tempdir().expect("temp dir");
         let env_file = dir.path().join("eris.env");
-        let mut provider = one("deepseek");
+        // Its own provider, and so its own variable name.
+        //
+        // A pasted key is registered in this process as well as written to the
+        // file, and that registry is process-wide. Two tests that paste under the
+        // same name are two tests writing the same row of it, and which one the
+        // other reads depends on which thread got there first.
+        let mut provider = one("alpha");
         provider.key_ref = "sk-first".to_owned();
         adopt_submitted_key(&mut provider, &env_file).expect("first");
         provider.key_ref = "sk-second".to_owned();
@@ -1070,11 +1076,11 @@ mod tests {
 
         let written = std::fs::read_to_string(&env_file).expect("read");
         assert_eq!(
-            written.matches("DEEPSEEK_API_KEY=").count(),
+            written.matches("ALPHA_API_KEY=").count(),
             1,
             "one name, one line: {written}"
         );
-        assert!(written.contains("DEEPSEEK_API_KEY=sk-second"), "{written}");
+        assert!(written.contains("ALPHA_API_KEY=sk-second"), "{written}");
         assert!(
             !written.contains("sk-first"),
             "the old value is gone: {written}"
