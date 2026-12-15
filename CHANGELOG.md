@@ -160,7 +160,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2049,22 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 357
+
+- **A local model is held to what a tool result showed it, and it was checked against
+  a real one.** A Studio model was asked to read a file that does not exist: it ran
+  the read, got the refusal, reported what the command actually said, listed what the
+  directory really holds, and claimed nothing. The grounding rule, the checkpoint and
+  the claim guard all work on a live model, which is the thing that had never been
+  shown.
+
+- **Two tests pasted under one variable name.** A pasted key is registered in this
+  process as well as written to the file, and that registry is process-wide, so two
+  tests writing the same row of it raced. CI caught one reading the other's value.
+
+- **An example named a real home directory.** The examples say what a command looks
+  like, not whose machine it ran on, and the tree says so.
 
 ## 2.1.0 - build 356
 
