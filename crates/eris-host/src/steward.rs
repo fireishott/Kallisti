@@ -863,7 +863,7 @@ fn transact<T>(
     run: impl FnOnce(&Transaction<'_>) -> Result<T, DutyError>,
 ) -> Result<T, DutyError> {
     db.with_conn(|conn| {
-        let tx = conn.transaction()?;
+        let tx = crate::db::Db::write_tx(conn)?;
         match run(&tx) {
             Ok(value) => {
                 tx.commit()?;

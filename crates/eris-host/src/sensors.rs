@@ -394,7 +394,7 @@ impl SensorStore {
     /// `location_history`, unless it is a duplicate of the current point.
     pub fn record_location(&self, upload: &LocationUpload) -> Result<(), SensorError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         let current = optional(transaction.query_row(
             "SELECT latitude, longitude, recorded_at FROM location_current WHERE id = 1",
@@ -463,7 +463,7 @@ impl SensorStore {
     /// `health_latest`, skipping samples that are already present.
     pub fn record_health(&self, samples: &[HealthSample]) -> Result<(), SensorError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         for sample in samples {
             let duplicate: bool = transaction.query_row(
@@ -577,7 +577,7 @@ impl SensorStore {
             return Ok(0);
         }
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
         for row in rows {
             transaction.execute(
                 "INSERT INTO device_events \

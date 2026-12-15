@@ -327,7 +327,7 @@ pub fn create(db: &Db, draft: &Draft) -> Result<Agent, RosterError> {
     let id = uuid::Uuid::now_v7().to_string();
 
     let taken = db.with_conn(|conn| {
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(conn)?;
         let clash: i64 = transaction.query_row(
             "SELECT COUNT(*) FROM roster WHERE name = ?1 COLLATE NOCASE",
             params![name],
@@ -375,7 +375,7 @@ pub fn update(db: &Db, name: &str, draft: &Draft) -> Result<Agent, RosterError> 
     let memory_scope = trimmed(&draft.memory_scope);
 
     let taken = db.with_conn(|conn| {
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(conn)?;
         if rename != current.name {
             let clash: i64 = transaction.query_row(
                 "SELECT COUNT(*) FROM roster WHERE name = ?1 COLLATE NOCASE AND id != ?2",

@@ -283,7 +283,7 @@ impl InboxStore {
         actor_type: &str,
     ) -> Result<InboxActionResult, InboxError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction = crate::db::Db::write_tx(&mut conn)?;
 
         let exists: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM inbox_items WHERE id = ?1 AND device_id = ?2)",
