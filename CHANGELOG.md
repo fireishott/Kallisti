@@ -160,7 +160,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2049,18 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 356
+
+- **A local model could write its tool call out as prose and nothing would run.**
+  A Studio model asked to build a driver answered with the whole call spelled out -
+  the function, the parameter, the command - instead of making a call. The daemon
+  read that as an answer, so no command ran, and the model then described the work
+  as done. The grounding caught the false claim and said so, but a guard that says
+  "that did not happen" is not a repair: the call was there, spelled out, and the
+  daemon did not run it. The markup is read back into a real call now, and run
+  through the same gate and executor as any other call, so the model continues from
+  a tool result instead of from its own imagination.
 
 ## 2.1.0 - build 355
 
