@@ -555,6 +555,11 @@ pub struct ProviderConfig {
     /// The cloud project an Antigravity turn is billed to, when the account's
     /// login discovered one.
     pub project: Option<String>,
+    /// The header this endpoint wants on every request, when it wants one.
+    ///
+    /// Read off the same registry entry as the dialect, so a phone turn asks
+    /// the endpoint the same way a browser turn does.
+    pub session_header: Option<String>,
 }
 
 /// Everything about a turn that is decided before it starts.
@@ -1389,6 +1394,7 @@ impl TurnStore {
                     reasoning_split: crate::providers::reasoning_split_of(fallback_provider),
                     direct: crate::providers::direct_of(fallback_provider),
                     project: crate::providers::project_of(fallback_provider),
+                    session_header: crate::providers::session_header_of(fallback_provider),
                 }));
             }
         }
@@ -1401,6 +1407,7 @@ impl TurnStore {
             reasoning_split: crate::providers::reasoning_split_of(chosen),
             direct: crate::providers::direct_of(chosen),
             project: crate::providers::project_of(chosen),
+            session_header: crate::providers::session_header_of(chosen),
         }))
     }
 
@@ -3069,6 +3076,7 @@ impl TurnHub {
             reasoning_split: config.reasoning_split,
             direct: config.direct,
             project: config.project,
+            session_header: config.session_header,
         };
 
         // The turn itself: the same `run_turn_with_key` the browser drives, so a
@@ -4938,6 +4946,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
             crate::providers::Provider {
                 id: "mm".to_owned(),
@@ -4948,6 +4957,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
             // The provider whose name collides with a publisher's. This is the
             // whole point of the case below: `deepseek` is an endpoint here and a
@@ -4961,6 +4971,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
         ];
         for (provider, models) in [

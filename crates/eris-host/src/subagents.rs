@@ -1374,6 +1374,7 @@ mod tests {
             reasoning_split: false,
             direct: false,
             project: None,
+            session_header: None,
         };
         Desk::new(
             db.clone(),
@@ -1654,6 +1655,7 @@ mod tests {
             reasoning_split: false,
             direct: false,
             project: None,
+            session_header: None,
         };
         Desk::new(
             db.clone(),

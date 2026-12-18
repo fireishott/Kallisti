@@ -132,6 +132,16 @@ pub struct ProviderProfile {
     /// on the Messages dialect and the Antigravity `User-Agent` on its own.
     #[serde(default)]
     pub direct: bool,
+    /// The header this deployment wants on every request, when it wants one.
+    ///
+    /// Some endpoints require a session identifier on every request so their
+    /// prompt cache can tell one conversation's requests from another's. The
+    /// header NAME is a property of the deployment, declared on its registry
+    /// entry; the VALUE is a property of the conversation and travels with
+    /// the request. A profile that names no header sends exactly the bytes it
+    /// sent before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_header: Option<String>,
 }
 
 impl ProviderProfile {
@@ -169,6 +179,7 @@ impl ProviderProfile {
             reasoning_split: false,
             project: None,
             direct: false,
+            session_header: None,
         })
     }
 
@@ -196,6 +207,19 @@ impl ProviderProfile {
     #[must_use]
     pub fn with_project(mut self, project: Option<String>) -> Self {
         self.project = project;
+        self
+    }
+
+    /// The same profile, asking the deployment for a session header.
+    ///
+    /// The name of the header, never the value: the value is per
+    /// conversation, so it travels with the request rather than with the
+    /// profile.
+    #[must_use]
+    pub fn with_session_header(mut self, header: Option<String>) -> Self {
+        self.session_header = header
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
         self
     }
 

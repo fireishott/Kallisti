@@ -160,7 +160,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2049,21 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 358
+
+- **A provider that names a session header now gets one.** Command Code requires a
+  session identifier on every request from Dec 23, 2026, and refused requests
+  without one with HTTP 400 `session_id_required`. The daemon knew nothing about
+  per-request headers, so every turn it sent would have been refused at the
+  cutoff. A deployment can now name the header it wants on its registry entry, the
+  value travels with the request, and the main chat turn sends the conversation's
+  own id as that value - one session per conversation, so the endpoint's prompt
+  cache serves one conversation's repeated context and never another one's. A
+  request that names no session gets a freshly minted one, so two unrelated
+  conversations never share a session id. A provider that names no header sends
+  exactly the bytes it sent before, and the name is validated as a header name
+  when the registry is loaded.
 
 ## 2.1.0 - build 357
 

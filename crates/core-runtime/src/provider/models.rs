@@ -138,6 +138,12 @@ async fn list_openai_models(
     for (name, value) in vendor_headers(profile) {
         pending = pending.header(name, value);
     }
+    // A catalogue is not a conversation, so it gets its own session. The
+    // header costs nothing on an endpoint that does not want it and keeps
+    // the catalogue working if the rule ever widens to this request.
+    if let Some(name) = profile.session_header.as_deref() {
+        pending = pending.header(name, super::minted_session_id());
+    }
     let response = pending.send().await.map_err(|error| {
         classify::classify_request_failure(
             error.is_connect(),

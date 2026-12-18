@@ -7124,6 +7124,7 @@ async fn save_providers(
 fn provider_from_fields(fields: &BTreeMap<String, String>) -> crate::providers::Provider {
     let dialect = field(fields, "provider_dialect").trim();
     let project = field(fields, "provider_project").trim();
+    let session_header = field(fields, "provider_session_header").trim();
     crate::providers::Provider {
         id: field(fields, "provider_id").trim().to_owned(),
         name: field(fields, "provider_name").trim().to_owned(),
@@ -7136,6 +7137,7 @@ fn provider_from_fields(fields: &BTreeMap<String, String>) -> crate::providers::
         reasoning_split: Some(flag(fields, "provider_reasoning_split")),
         direct: Some(flag(fields, "provider_direct")),
         project: (!project.is_empty()).then(|| project.to_owned()),
+        session_header: (!session_header.is_empty()).then(|| session_header.to_owned()),
     }
 }
 
@@ -7568,6 +7570,7 @@ pub async fn probe_registry(
                 .with_reasoning_split(crate::providers::reasoning_split_of(provider))
                 .with_direct(crate::providers::direct_of(provider))
                 .with_project(crate::providers::project_of(provider))
+                .with_session_header(crate::providers::session_header_of(provider))
         }) {
             Ok(profile) => profile,
             Err(error) => {

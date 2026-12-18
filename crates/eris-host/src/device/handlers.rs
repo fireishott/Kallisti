@@ -8650,6 +8650,7 @@ pub(crate) async fn create_turn_with(
                         reasoning_split: config.reasoning_split,
                         direct: config.direct,
                         project: config.project.clone(),
+                        session_header: config.session_header.clone(),
                     })
                 });
             Some(ConversationTurn {
