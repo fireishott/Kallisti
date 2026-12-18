@@ -210,8 +210,9 @@ fn the_database_is_in_wal_mode_with_foreign_keys_a_busy_timeout_and_full_sync() 
     );
     assert_eq!(
         db.synchronous_level().expect("synchronous"),
-        2,
-        "ADR 0002 chose synchronous=FULL for a daemon that acks a turn"
+        1,
+        "ADR 0002 chose synchronous=NORMAL: a daemon that writes a frame per event \
+         is the high write-rate server FULL was wrong for"
     );
     assert_eq!(db.quick_check().expect("quick check"), "ok");
 }
