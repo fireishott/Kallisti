@@ -28,13 +28,13 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use crate::admin::{
     AppState, ROUTE_ACCOUNTS_CONNECT, ROUTE_ACCOUNTS_DISCONNECT, ROUTE_ACCOUNTS_REGISTER,
     ROUTE_ACCOUNTS_VERIFY, ROUTE_ACTIVITY, ROUTE_BACKUPS, ROUTE_BACKUPS_CREATE,
-    ROUTE_BACKUPS_RESTORE, ROUTE_CHAT, ROUTE_CHAT_ANSWER, ROUTE_CHAT_CLEAR, ROUTE_CHAT_COMPRESS,
-    ROUTE_CHAT_DELETE, ROUTE_CHAT_FILE, ROUTE_CHAT_ID, ROUTE_CHAT_LIVE, ROUTE_CHAT_MODE,
-    ROUTE_CHAT_NEW, ROUTE_CHAT_SEND, ROUTE_CHAT_SESSIONS, ROUTE_CHAT_SORT, ROUTE_CHAT_WORKSPACE,
-    ROUTE_DASHBOARD, ROUTE_DASHBOARD_PROCESS_KILL, ROUTE_DEVICE_REMOVE, ROUTE_DEVICES, ROUTE_ENV,
-    ROUTE_ENV_DELETE, ROUTE_JOB_CANCEL, ROUTE_LEARNING, ROUTE_LEARNING_CURATOR,
-    ROUTE_LEARNING_SAVE, ROUTE_LEARNING_SKILL, ROUTE_LOGIN, ROUTE_LOGOUT, ROUTE_PROJECTS,
-    ROUTE_PROJECTS_ASSIGN, ROUTE_ROSTER, ROUTE_ROSTER_DELETE, ROUTE_ROSTER_SAVE,
+    ROUTE_BACKUPS_RESTORE, ROUTE_CHAT, ROUTE_CHAT_ANSWER, ROUTE_CHAT_ATTACHMENTS, ROUTE_CHAT_CLEAR,
+    ROUTE_CHAT_COMPRESS, ROUTE_CHAT_DELETE, ROUTE_CHAT_FILE, ROUTE_CHAT_ID, ROUTE_CHAT_LIVE,
+    ROUTE_CHAT_MODE, ROUTE_CHAT_NEW, ROUTE_CHAT_SEND, ROUTE_CHAT_SESSIONS, ROUTE_CHAT_SORT,
+    ROUTE_CHAT_WORKSPACE, ROUTE_DASHBOARD, ROUTE_DASHBOARD_PROCESS_KILL, ROUTE_DEVICE_REMOVE,
+    ROUTE_DEVICES, ROUTE_ENV, ROUTE_ENV_DELETE, ROUTE_JOB_CANCEL, ROUTE_LEARNING,
+    ROUTE_LEARNING_CURATOR, ROUTE_LEARNING_SAVE, ROUTE_LEARNING_SKILL, ROUTE_LOGIN, ROUTE_LOGOUT,
+    ROUTE_PROJECTS, ROUTE_PROJECTS_ASSIGN, ROUTE_ROSTER, ROUTE_ROSTER_DELETE, ROUTE_ROSTER_SAVE,
     ROUTE_ROSTER_TOGGLE, ROUTE_SEARCH, ROUTE_SECURITY, ROUTE_SESSION, ROUTE_SESSIONS,
     ROUTE_SETTINGS, ROUTE_SETTINGS_AUX, ROUTE_SETTINGS_DELIVERY, ROUTE_SETTINGS_DEVICE,
     ROUTE_SETTINGS_FULL_ACCESS, ROUTE_SETTINGS_GOAL, ROUTE_SETTINGS_GREETING,
@@ -241,6 +241,7 @@ pub fn dashboard_routes() -> axum::Router<AppState> {
         .route(ROUTE_CHAT_SORT, post(chat_sort))
         .route(ROUTE_CHAT_LIVE, get(chat_live))
         .route(ROUTE_CHAT_FILE, get(chat_file))
+        .route(ROUTE_CHAT_ATTACHMENTS, get(chat_attachments))
         .route(ROUTE_CHAT_WORKSPACE, get(chat_workspace_file))
         .route(ROUTE_CHAT_ID, get(chat_conversation_handler))
         .route(ROUTE_CHAT_DELETE, post(chat_delete))
@@ -9149,7 +9150,7 @@ fn build_chat_view(state: &AppState, requested: Option<&str>) -> Result<ChatView
                             name: file.name.clone(),
                             size: file.size,
                             is_image: chat::is_image(file),
-                            badge: type_badge(file.media_type.as_deref()),
+                            badge: crate::web::templates::type_badge(file.media_type.as_deref()),
                             url: Some(format!("/dashboard/chat/file/{}", file.id)),
                         })
                         .collect()
@@ -9456,6 +9457,40 @@ async fn chat_conversation_handler(
         }
         Err(error) => refusal(error),
     }
+}
+
+/// `GET /dashboard/chat/attachments/{id}` - the files one answer carried.
+///
+/// The block the transcript draws, and nothing else, so a live turn can put the
+/// same thing under its bubble that a reload would have drawn.
+async fn chat_attachments(
+    State(state): State<AppState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if !session_valid(&state, &headers) {
+        return no_dashboard_session(&headers, &request_id.0);
+    }
+    let db = state.engine.db();
+    let rows = match chat::attachments_for_message(db, &id) {
+        Ok(rows) => rows,
+        Err(error) => {
+            return refusal(FormError::new(None, "chat_unreadable", error.to_string()));
+        }
+    };
+    let files: Vec<crate::web::templates::Attachment> = rows
+        .into_iter()
+        .map(|file| crate::web::templates::Attachment {
+            name: file.name.clone(),
+            size: file.size,
+            is_image: chat::is_image(&file),
+            badge: type_badge(file.media_type.as_deref()),
+            url: Some(format!("/dashboard/chat/file/{}", file.id)),
+        })
+        .collect();
+    let markup = crate::web::templates::attached_block(&files);
+    axum::response::Html(markup.into_string()).into_response()
 }
 
 /// `GET /dashboard/chat/file/{id}` - one file that came with a message.

@@ -194,6 +194,15 @@ pub const ROUTE_CHAT_LIVE: &str = "/dashboard/chat/live";
 /// other dashboard route: an upload is the operator's, not the world's.
 pub const ROUTE_CHAT_FILE: &str = "/dashboard/chat/file/{id}";
 
+/// `GET /dashboard/chat/attachments/{id}` - the files one answer carried.
+///
+/// The transcript is server-rendered, but a live turn paints its bubble from the
+/// stream, and the files that answer carried are written while the turn runs. A
+/// page that never asks again therefore shows an answer with no files under it.
+/// This route is that question, and it answers with the same block the page
+/// draws, so the two cannot drift.
+pub const ROUTE_CHAT_ATTACHMENTS: &str = "/dashboard/chat/attachments/{id}";
+
 /// `GET /dashboard/chat/workspace/{*path}` - one file a turn talked about.
 pub const ROUTE_CHAT_WORKSPACE: &str = "/dashboard/chat/workspace/{*path}";
 
