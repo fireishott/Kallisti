@@ -251,6 +251,23 @@ impl OpenAiCompatProvider {
         }
     }
 
+    /// The session header this request carries, when the deployment wants one.
+    ///
+    /// The name comes from the registry entry; the value comes from the
+    /// request, and a request that named no session gets a fresh one so two
+    /// unrelated conversations never share a session. An endpoint that names
+    /// no header gets none, and keeps receiving exactly the bytes it received
+    /// before this existed.
+    #[must_use]
+    pub fn session_header(&self, request: &ChatRequest) -> Option<(&str, String)> {
+        let name = self.profile.session_header.as_deref()?;
+        let value = match request.session_id.as_deref().map(str::trim) {
+            Some(value) if !value.is_empty() => value.to_owned(),
+            _ => super::minted_session_id(),
+        };
+        Some((name, value))
+    }
+
     /// The largest answer asked for when the caller sets no cap.
     ///
     /// `/messages` requires the field, and a turn that omits it is refused
@@ -670,6 +687,9 @@ impl OpenAiCompatProvider {
             };
             let request = ChatRequest {
                 max_output_tokens: Some(16),
+                // One session for the whole pass, so the endpoint's cache sees
+                // one conversation and not one per model.
+                session_id: Some(super::minted_session_id()),
                 ..ChatRequest::user_text("hi")
             };
             let prober = OpenAiCompatProvider::new(
@@ -687,6 +707,9 @@ impl OpenAiCompatProvider {
                 .bearer_auth(key.expose())
                 .header(reqwest::header::ACCEPT, "text/event-stream");
             for (name, value) in self.vendor_headers() {
+                pending = pending.header(name, value);
+            }
+            if let Some((name, value)) = prober.session_header(&request) {
                 pending = pending.header(name, value);
             }
             match pending.json(&body).send().await {
@@ -754,6 +777,12 @@ impl OpenAiCompatProvider {
             // API gets the headers it refuses to work without. Same body, and the
             // difference is declared on the registry entry rather than guessed.
             for (name, value) in self.vendor_headers() {
+                pending = pending.header(name, value);
+            }
+            // A deployment that names a session header gets one, carrying the
+            // session this request belongs to. The name is the deployment's
+            // own; the value is the conversation's.
+            if let Some((name, value)) = self.session_header(request) {
                 pending = pending.header(name, value);
             }
             // Bounded, because a provider that never starts answering would otherwise

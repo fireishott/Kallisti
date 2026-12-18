@@ -2801,6 +2801,7 @@ mod tests {
             reasoning_split: None,
             direct: None,
             project: None,
+            session_header: None,
         }];
         let rendered = providers_json(&registry, Some("alpha")).to_string();
         assert!(rendered.contains("\"id\":\"alpha\""), "{rendered}");
@@ -2822,6 +2823,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
             Provider {
                 id: "beta".to_owned(),
@@ -2832,6 +2834,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
         ];
         let rows = providers_json(&registry, Some("beta"));

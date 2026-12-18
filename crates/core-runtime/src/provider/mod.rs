@@ -224,6 +224,27 @@ pub struct ToolSpec {
     pub parameters: serde_json::Value,
 }
 
+/// A session id for a request that named none.
+///
+/// Unique per call, so two requests that are not part of the same
+/// conversation never share a session. That is the whole point of the
+/// header: a shared id would tell an endpoint's cache that two unrelated
+/// conversations are one, and it would serve one of them the other's
+/// context.
+#[must_use]
+pub fn minted_session_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_nanos())
+        .unwrap_or_default();
+    format!(
+        "kallisti-{nanos}-{}",
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// One turn's request.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChatRequest {
@@ -246,6 +267,15 @@ pub struct ChatRequest {
     /// images therefore carries them on its final message and the adapter emits a
     /// content array; a request without them is byte-for-byte what it was.
     pub images: Vec<String>,
+    /// The session this request belongs to, when the endpoint wants one.
+    ///
+    /// Some endpoints require a session identifier on every request so their
+    /// prompt cache can serve the repeated context of one conversation from
+    /// the cache instead of reprocessing it. The value is one per
+    /// conversation; the header it lands in is named by the profile, because
+    /// the header name is a property of the deployment and the value is a
+    /// property of the conversation.
+    pub session_id: Option<String>,
 }
 
 impl ChatRequest {

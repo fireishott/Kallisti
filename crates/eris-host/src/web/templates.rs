@@ -2673,6 +2673,8 @@ pub struct ProviderRow {
     pub direct: bool,
     /// The Antigravity cloud project, when one is named.
     pub project: String,
+    /// The session header this endpoint wants, when it wants one.
+    pub session_header: String,
     /// Whether this entry is the primary.
     pub is_primary: bool,
 }
@@ -2690,6 +2692,7 @@ impl ProviderRow {
             reasoning_split: crate::providers::reasoning_split_of(provider),
             direct: crate::providers::direct_of(provider),
             project: crate::providers::project_of(provider).unwrap_or_default(),
+            session_header: crate::providers::session_header_of(provider).unwrap_or_default(),
             is_primary: provider.id == primary,
         }
     }
@@ -3383,6 +3386,7 @@ impl SettingsTab {
             | "provider_dialect"
             | "provider_reasoning_split"
             | "provider_direct"
+            | "provider_session_header"
             | "provider_project"
             | "provider_edit_id"
             | "tools_enabled"
@@ -4540,6 +4544,15 @@ fn providers_group(view: &SettingsView) -> Markup {
                 Some("Antigravity only: the cloud project its requests bill to. A login discovers this, so leave it empty unless you know it."),
                 error,
                 first == Some("provider_project"),
+                false,
+            ))
+            (text_field(
+                "provider_session_header",
+                "Session header",
+                editing.map_or("", |row| row.session_header.as_str()),
+                Some("The header this endpoint wants on every request, when it wants one. Command Code needs CommandCode-Session-Id, so its prompt cache can tell one conversation's requests from another's. Leave it empty for an endpoint that wants no such header."),
+                error,
+                first == Some("provider_session_header"),
                 false,
             ))
             div .actions {

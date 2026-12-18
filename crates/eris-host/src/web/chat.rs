@@ -1068,6 +1068,7 @@ pub fn aux_pinned_config(
         reasoning_split: crate::providers::reasoning_split_of(provider),
         direct: crate::providers::direct_of(provider),
         project: crate::providers::project_of(provider),
+        session_header: crate::providers::session_header_of(provider),
     }))
 }
 
@@ -1115,6 +1116,7 @@ pub fn aux_pinned_config_from_db(db: &Db, role: &str) -> Option<TurnConfig> {
         reasoning_split: crate::providers::reasoning_split_of(provider),
         direct: crate::providers::direct_of(provider),
         project: crate::providers::project_of(provider),
+        session_header: crate::providers::session_header_of(provider),
     })
 }
 
@@ -2848,6 +2850,13 @@ pub struct TurnConfig {
     /// a projection nobody has connected leaves this `None` and the first turn
     /// says so by name instead of the endpoint answering an opaque 400.
     pub project: Option<String>,
+    /// The header this endpoint wants on every request, when it wants one.
+    ///
+    /// Travels with the turn for the same reason the dialect does: it is a
+    /// property of the deployment the registry entry declares, and a turn
+    /// that dropped it would leave the endpoint without the session it
+    /// requires.
+    pub session_header: Option<String>,
 }
 
 impl TurnConfig {
@@ -2873,6 +2882,7 @@ impl TurnConfig {
                 .with_reasoning_split(self.reasoning_split)
                 .with_direct(self.direct)
                 .with_project(self.project.clone())
+                .with_session_header(self.session_header.clone())
         })
     }
 }
@@ -2904,6 +2914,7 @@ pub fn turn_config(engine: &SetupEngine) -> Result<Option<TurnConfig>, Onboardin
         reasoning_split: crate::providers::reasoning_split_of(chosen),
         direct: crate::providers::direct_of(chosen),
         project: crate::providers::project_of(chosen),
+        session_header: crate::providers::session_header_of(chosen),
     }))
 }
 
@@ -3172,6 +3183,7 @@ pub fn apply_model(
         // vendor headers to a gateway, so the whole set is taken from the entry.
         config.direct = crate::providers::direct_of(chosen);
         config.project = crate::providers::project_of(chosen);
+        config.session_header = crate::providers::session_header_of(chosen);
     }
     let dialect = engine.provider_dialect_for(&provider_id, &model)?;
     config.dialect = dialect;
@@ -4587,6 +4599,10 @@ pub fn run_turn_with_key(
             let request = ChatRequest {
                 system: system.clone(),
                 messages: round.to_vec(),
+                // The session this turn belongs to, so the endpoint's cache can
+                // tell this conversation's requests from another's. A turn with
+                // no conversation gets a fresh session of its own.
+                session_id: settings.conversation.clone(),
                 // Offered on every round that may still call one: the model needs
                 // them again to answer the result it just received. Withheld on the
                 // last round so the turn ends in an answer instead of a refusal.
@@ -7814,6 +7830,7 @@ mod tests {
             reasoning_split: None,
             direct: None,
             project: None,
+            session_header: None,
         }
     }
 
@@ -7868,6 +7885,7 @@ mod tests {
             reasoning_split: false,
             direct: false,
             project: None,
+            session_header: None,
         };
         apply_model(&mut config, &engine, "commandcode/claude-opus-5-5")
             .expect("the engine is readable");
@@ -7890,6 +7908,7 @@ mod tests {
             reasoning_split: false,
             direct: false,
             project: None,
+            session_header: None,
         };
         apply_model(&mut config, &engine, "other/model").expect("readable");
         assert_eq!(
@@ -7959,6 +7978,7 @@ mod tests {
             reasoning_split: false,
             direct: false,
             project: None,
+            session_header: None,
         };
         assert!(
             summarise(&config, &[]).is_none(),

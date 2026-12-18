@@ -203,6 +203,7 @@ fn config(url: String) -> TurnConfig {
         reasoning_split: false,
         direct: false,
         project: None,
+        session_header: None,
     }
 }
 

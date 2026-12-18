@@ -81,6 +81,17 @@ pub struct Provider {
     /// than the endpoint answering an opaque 400.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The header this endpoint wants on every request, when it wants one.
+    ///
+    /// Some endpoints require a session identifier so their prompt cache can
+    /// tell one conversation's requests from another's. The NAME is declared
+    /// here; the VALUE travels with the request, because it is a property of
+    /// the conversation and not of the endpoint.
+    ///
+    /// `None` sends exactly the bytes every entry sent before this field
+    /// existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_header: Option<String>,
 }
 
 /// Why a registry could not be used.
@@ -270,6 +281,21 @@ fn validate_one(provider: &Provider) -> Result<(), RegistryError> {
                 provider.id,
                 dialect.trim(),
                 known.join(" and ")
+            )));
+        }
+    }
+    if let Some(header) = provider.session_header.as_deref() {
+        let trimmed = header.trim();
+        if trimmed.is_empty() {
+            return Err(RegistryError::new(format!(
+                "{} names an empty session header",
+                provider.id
+            )));
+        }
+        if !trimmed.chars().all(|c| c.is_ascii_graphic() && c != ':') {
+            return Err(RegistryError::new(format!(
+                "{} names the session header `{}`, which is not a header name",
+                provider.id, trimmed
             )));
         }
     }
@@ -830,6 +856,20 @@ pub fn project_of(provider: &Provider) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The session header one registry entry names, when it names one.
+///
+/// `None` for every entry that existed before the field did, which is what
+/// keeps those entries sending exactly the bytes they always sent.
+#[must_use]
+pub fn session_header_of(provider: &Provider) -> Option<String> {
+    provider
+        .session_header
+        .as_deref()
+        .map(str::trim)
+        .filter(|header| !header.is_empty())
+        .map(str::to_owned)
+}
+
 /// The provider a turn should use.
 ///
 /// A named primary wins. A primary id that is not in the list falls back to the
@@ -856,6 +896,7 @@ pub fn seed(base_url: &str, key_ref: &str) -> Vec<Provider> {
         reasoning_split: None,
         direct: None,
         project: None,
+        session_header: None,
     }]
 }
 
@@ -903,6 +944,7 @@ pub fn oauth_entry(
         project: project
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty()),
+        session_header: None,
     }
 }
 
@@ -937,7 +979,9 @@ pub fn upsert(providers: &mut Vec<Provider>, entry: Provider) -> Upserted {
                 || existing.base_url != entry.base_url
                 || existing.dialect != entry.dialect
                 || existing.direct != entry.direct
-                || (entry.project.is_some() && existing.project != entry.project);
+                || (entry.project.is_some() && existing.project != entry.project)
+                || (entry.session_header.is_some()
+                    && existing.session_header != entry.session_header);
             if !changed {
                 return Upserted::Unchanged;
             }
@@ -947,6 +991,9 @@ pub fn upsert(providers: &mut Vec<Provider>, entry: Provider) -> Upserted {
             existing.direct = entry.direct;
             if entry.project.is_some() {
                 existing.project = entry.project;
+            }
+            if entry.session_header.is_some() {
+                existing.session_header = entry.session_header;
             }
             Upserted::Updated
         }
@@ -976,6 +1023,7 @@ mod tests {
             reasoning_split: None,
             direct: None,
             project: None,
+            session_header: None,
         }
     }
 
