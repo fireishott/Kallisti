@@ -411,6 +411,38 @@ pub fn attachments_by_message(
     })
 }
 
+/// The files one message carried.
+///
+/// The per-message half of [`attachments_by_message`]: the live path asks for
+/// one answer's files as it finishes, where the transcript asks for a whole
+/// conversation's at once.
+pub fn attachments_for_message(db: &Db, message_id: &str) -> Result<Vec<Attachment>, DbError> {
+    db.with_conn(|conn| {
+        let mut statement = conn.prepare(
+            "SELECT id, name, path, size, media_type
+               FROM chat_attachments
+              WHERE message_id = ?1
+              ORDER BY created_at ASC",
+        )?;
+        let rows = statement.query_map(params![message_id], |row| {
+            let media_type: Option<String> = row.get(4)?;
+            let size: i64 = row.get(3)?;
+            Ok(Attachment {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                path: row.get(2)?,
+                size: size.max(0) as u64,
+                media_type,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    })
+}
+
 /// One attachment row, by the id a transcript link carries.
 ///
 /// The row is the authority on where the bytes are, so the serving route never

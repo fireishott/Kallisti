@@ -1620,6 +1620,81 @@ fn an_attachment_rows_path_is_confined_to_the_attachment_directory() {
     );
 }
 
+/// The files one answer carried are served on their own, so a live turn can put
+/// them under its bubble.
+///
+/// The transcript is server-rendered, but a live turn paints its bubble from the
+/// stream, and the stream carries the answer's words and not the files. The
+/// browser that ran the turn therefore never saw the block the server would
+/// have drawn - the files were there the whole time, and the page had not been
+/// told. This route is that question.
+///
+/// It answers with the same block the transcript draws, so a live turn and a
+/// reloaded page cannot draw the same file two different ways.
+#[test]
+fn the_files_one_answer_carried_are_served_on_their_own() {
+    let (_dir, engine, app, cookie) = ready_app();
+    crate::web::chat::seed_conversation(engine.db(), CONVERSATION_ID).unwrap();
+    let image = store_attachment(&engine, "shot.png", &a_png());
+    let answer = chat::append(
+        engine.db(),
+        CONVERSATION_ID,
+        Role::Assistant,
+        "here it is",
+        State::Complete,
+    )
+    .unwrap();
+    chat::claim_attachments(
+        engine.db(),
+        CONVERSATION_ID,
+        &answer,
+        std::slice::from_ref(&image.id),
+    )
+    .expect("claimed");
+
+    let reply = block_on(send(
+        &app,
+        Call::get_owned(format!("/dashboard/chat/attachments/{}", answer))
+            .html()
+            .cookie(Some(&cookie)),
+    ));
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let image_url = format!("/dashboard/chat/file/{}", image.id);
+    assert!(
+        reply.body.contains(r#"class="attached-image""#),
+        "the picture is drawn as a picture: {}",
+        reply.body
+    );
+    assert!(
+        reply.body.contains(&format!(r#"<img src="{image_url}""#)),
+        "the picture points at the route that serves it: {}",
+        reply.body
+    );
+
+    // An answer with no files answers with nothing, so the page does not paint
+    // an empty block under every reply.
+    let bare = chat::append(
+        engine.db(),
+        CONVERSATION_ID,
+        Role::Assistant,
+        "nothing to show",
+        State::Complete,
+    )
+    .unwrap();
+    let empty = block_on(send(
+        &app,
+        Call::get_owned(format!("/dashboard/chat/attachments/{}", bare))
+            .html()
+            .cookie(Some(&cookie)),
+    ));
+    assert_eq!(empty.status, StatusCode::OK, "{}", empty.body);
+    assert!(
+        !empty.body.contains("class=\"attached\""),
+        "an answer with no files has no block: {}",
+        empty.body
+    );
+}
+
 /// What the message carried is inside the message: a picture is the picture, and
 /// a file that cannot be drawn is a chip that names its type, its name and its
 /// size, and still links to the bytes.

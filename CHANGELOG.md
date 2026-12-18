@@ -82,9 +82,9 @@ instead of waiting for the next message to shake it loose.
 - **The app's version moved to 2.1.0.** *(build 353)* The marketing version the app
   ships under, which the App Store and the release tags both carry.
 
-*Daemon-only builds, which carried no change to the phone: 353 carried the version
-bump itself and the changelog; the rest are listed in the section below. The app and
-the daemon share one build counter, so a daemon-only fix advances the app's build too.*
+*Daemon-only builds, which carried no change to the phone, are listed at the end of
+the section below. The app and the daemon share one build counter, so a daemon-only
+fix advances the app's build too.*
 
 
 A parked question can be answered, and an install can install.
@@ -160,7 +160,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2049,27 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 359
+
+- **A file an answer carried appears under that answer in the browser, the way it
+  does on the phone.** The transcript is server-rendered, but a live turn paints its
+  bubble from the stream, and the stream carries the answer's words and not the files.
+  So the browser that ran the turn never saw the block the server would have drawn,
+  and an answer that attached a picture showed nothing under it until the page was
+  reloaded. The page asks the daemon for the files an answer carried and draws them
+  with the same renderer the transcript uses, so a live turn and a reloaded page
+  cannot draw the same file two different ways.
+
+  What it draws is the daemon's record, not the model's claim. The model names files
+  it saw; the daemon records the files it attached. A model that wrote
+  "[page 1](ladders-pg1.png)" has said nothing about whether that file was attached.
+
+- **A deployment can name the header its endpoint wants.** Some gateways want a
+  session identifier so their prompt cache can tell one conversation's requests from
+  another's. The name is declared on the provider; the value travels with the request,
+  because it is a property of the conversation and not of the endpoint. A provider that
+  names no header sends exactly the bytes it sent before.
 
 ## 2.1.0 - build 358
 

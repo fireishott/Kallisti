@@ -9475,6 +9475,61 @@ fn reply_next_label(state: &str) -> &'static str {
     }
 }
 
+/// The files a message carried, as the transcript states them.
+///
+/// One definition, two surfaces. The page renders it into the transcript and the
+/// attachments route serves it on its own, so a live turn and a reloaded
+/// transcript cannot draw the same file two different ways.
+///
+/// The reason the route exists at all: the transcript is server-rendered, but a
+/// live turn paints its bubble from the stream, and the files that answer carried
+/// are written to the daemon while the turn runs. A page that never asks again
+/// therefore shows an answer with no files under it - the files are there, and
+/// the page simply has not been told.
+pub fn attached_block(files: &[Attachment]) -> Markup {
+    if files.is_empty() {
+        return Markup::default();
+    }
+    html! {
+        div .attached {
+            @for file in files {
+                @if file.is_image {
+                    @if let Some(url) = &file.url {
+                        a .attached-image href=(url) target="_blank"
+                            rel="noreferrer" title=(file.name) {
+                            img src=(url) alt=(file.name) loading="lazy";
+                        }
+                    } @else {
+                        span .attached-chip {
+                            span .attached-badge { (file.badge) }
+                            span .attached-name { (file.name) }
+                        }
+                    }
+                } @else {
+                    @if let Some(url) = &file.url {
+                        a .attached-chip href=(url)
+                            download=(file.name) title=(file.name) {
+                            span .attached-badge { (file.badge) }
+                            span .attached-name { (file.name) }
+                            span .attached-size {
+                                (human_bytes(file.size))
+                            }
+                        }
+                    } @else {
+                        span .attached-chip title=(file.name) {
+                            span .attached-badge { (file.badge) }
+                            span .attached-name { (file.name) }
+                            span .attached-size {
+                                (human_bytes(file.size))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn chat_page(view: &ChatView) -> Markup {
     let body = html! {
         div .chat-shell .new-chat[view.messages.is_empty()]
@@ -9622,44 +9677,7 @@ pub fn chat_page(view: &ChatView) -> Markup {
                             }
                         }
                         (blocks(&line.body))
-                        @if !line.files.is_empty() {
-                            div .attached {
-                                @for file in &line.files {
-                                    @if file.is_image {
-                                        @if let Some(url) = &file.url {
-                                            a .attached-image href=(url) target="_blank"
-                                                rel="noreferrer" title=(file.name) {
-                                                img src=(url) alt=(file.name) loading="lazy";
-                                            }
-                                        } @else {
-                                            span .attached-chip {
-                                                span .attached-badge { (file.badge) }
-                                                span .attached-name { (file.name) }
-                                            }
-                                        }
-                                    } @else {
-                                        @if let Some(url) = &file.url {
-                                            a .attached-chip href=(url)
-                                                download=(file.name) title=(file.name) {
-                                                span .attached-badge { (file.badge) }
-                                                span .attached-name { (file.name) }
-                                                span .attached-size {
-                                                    (human_bytes(file.size))
-                                                }
-                                            }
-                                        } @else {
-                                            span .attached-chip title=(file.name) {
-                                                span .attached-badge { (file.badge) }
-                                                span .attached-name { (file.name) }
-                                                span .attached-size {
-                                                    (human_bytes(file.size))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        (attached_block(&line.files))
                     }
                     }
                     @if !line.user {
@@ -10687,6 +10705,9 @@ const CHAT_JS: &str = r##"(function () {
         target.thinkBody.textContent = final.reasoning;
         target.think.hidden = false;
       }
+      // The files this answer carried, for the same reason the sending path asks:
+      // the stream carried the words and not the files.
+      loadAnswerFiles(target, final.id);
       if (status) {
         // A capped turn does not get to look finished. The notice frame said so
         // before this one arrived, and the plain clear that followed it was the
@@ -11826,6 +11847,46 @@ const CHAT_JS: &str = r##"(function () {
     }
   }
 
+  // The files the daemon recorded for one answer, as the transcript draws them.
+  //
+  // The bubble of a live turn is painted from the stream, and the stream carries
+  // the answer's WORDS. The files that answer carried are written to the daemon
+  // while the turn runs, so the page has to go and ask for them.
+  //
+  // What it must not do is draw the markdown the model typed. The model names
+  // files it saw; the daemon records the files it attached. A model that wrote
+  // "[page 1](ladders-pg1.png)" has said nothing about whether that file was
+  // attached, and the phone renders the daemon's record rather than the model's
+  // claim - so the browser does too.
+  //
+  // The block comes from the same renderer the transcript uses, so a live turn
+  // and a reloaded page cannot draw the same file two different ways.
+  async function loadAnswerFiles(target, messageId) {
+    if (messageId === undefined || messageId === null || messageId === "") { return; }
+    try {
+      var response = await fetch(
+        "/dashboard/chat/attachments/" + encodeURIComponent(messageId),
+        { headers: { "Accept": "text/html" }, credentials: "same-origin" }
+      );
+      if (response.ok === false) { return; }
+      var html = await response.text();
+      if (html === "" || html.indexOf("class=\"attached\"") < 0) { return; }
+      var bubble = target.article.querySelector(".bubble");
+      if (bubble === null) { return; }
+      var existing = bubble.querySelector(".attached");
+      if (existing === null) { /* there was none */ } else { existing.remove(); }
+      var holder = document.createElement("div");
+      holder.innerHTML = html;
+      var block = holder.firstElementChild;
+      if (block === null) { return; }
+      // The files go at the end of the bubble, where the transcript puts them:
+      // under the words and above the receipt.
+      bubble.appendChild(block);
+    } catch (error) {
+      // A page that cannot ask is a page without the files, not a broken turn.
+    }
+  }
+
   function renderQueue() {
     if (queueBox === null) { return; }
     queueBox.textContent = "";
@@ -12239,6 +12300,9 @@ const CHAT_JS: &str = r##"(function () {
             target.settleAnswer(answer);
             target.setLive("");
             target.meta.textContent = metaFor(final);
+            // The files this answer carried, which the daemon wrote while the
+            // turn ran and the stream never mentioned.
+            loadAnswerFiles(target, final.id);
             if (typeof final.reasoning === "string" && final.reasoning.trim().length > 0) {
               target.thinkBody.textContent = final.reasoning;
               target.think.hidden = false;

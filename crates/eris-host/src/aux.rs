@@ -221,6 +221,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
             Provider {
                 id: "beta".to_owned(),
@@ -231,6 +232,7 @@ mod tests {
                 reasoning_split: None,
                 direct: None,
                 project: None,
+                session_header: None,
             },
         ];
 
