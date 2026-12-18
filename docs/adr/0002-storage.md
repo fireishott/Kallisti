@@ -31,8 +31,20 @@ segment.
   the binary, so the host's `sqlite3` (3.46.1 today) is irrelevant and there is no
   system library version drift between the dev host and a user's machine.
 - Database at `~/.local/share/kallisti/eris.db`, `journal_mode=WAL`,
-  `synchronous=FULL`, `busy_timeout` set. One writer process, so the writer
+  `synchronous=NORMAL`, `busy_timeout` set. One writer process, so the writer
   contention that WAL is good at is not the point; crash safety is.
+  **Amended**: this was `FULL`, and the consequence was measured rather than
+  argued. A turn driving the headless browsers took the disk's I/O pressure to
+  ninety-seven per cent. Every commit then fsynced the WAL, the fsync waited for
+  the filesystem journal behind the browsers' writes, and the commit held the WAL
+  write lock for the whole wait. Every other write queued behind that lock, the
+  HTTP server could not get a thread to accept its forty-deep queue, and the
+  daemon took two minutes and twenty seconds to start because its migrations
+  fsynced one at a time. It did not crash: the service said "active" and the
+  daemon answered nothing. `NORMAL` does not fsync on commit, so a commit is a
+  buffered write and the WAL is fsynced at checkpoints instead. A power cut can
+  lose the last commits and cannot corrupt anything; the turn's own fsynced event
+  log is unaffected.
 - Embedded schema version table, migrations applied on start. Migration 0001
   creates `app_state`, `admin_credential`, `sessions`, `devices`,
   `pairing_codes`, `jobs`, `job_events`, `settings`, `audit_log`.
@@ -58,7 +70,7 @@ segment.
 The relational half of this ADR is built, in `crates/eris-host/src/db.rs`:
 
 - `Db::open` sets `journal_mode=WAL` (and refuses to continue if SQLite does not
-  answer `wal`), `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=FULL`, then
+  answer `wal`), `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`, then
   runs migrations before the listener binds. `~/.local/share/kallisti` is created
   `0700`; the DB file inherits the default mode inside it.
 - Migration 0001 creates the nine tables named above. The runner keeps
@@ -81,9 +93,12 @@ now answered by a green build and the tests above, on this host, with gcc 15.x.
 
 - The `bundled` feature needs a C compiler at build time. `gcc` is present on
   this host; CI must have one too.
-- `synchronous=FULL` costs write throughput. Correct for a local daemon that
-  acks a turn; wrong if this ever becomes a high write-rate server, which is out
-  of scope.
+- `synchronous=FULL` costs write throughput, and on a busy disk it costs the
+  daemon. The rule this ADR set out was that FULL is wrong "if this ever becomes
+  a high write-rate server"; a daemon that writes a frame per event, on a disk
+  shared with other work, is that server, so the setting is `NORMAL` now. What is
+  given up is the last commits across a power cut, not integrity, and not the
+  turn's own record.
 - The event log is not a queryable store. Anything that needs a query belongs in
   SQLite, and the event log stays the durability record.
 - A stolen state directory must not yield a usable bearer (amendment 3). That

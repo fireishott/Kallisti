@@ -12,8 +12,12 @@
 //! - `busy_timeout`, so a concurrent writer waits instead of returning
 //!   `SQLITE_BUSY`.
 //!
-//! `synchronous=FULL` follows ADR 0002: this daemon acks a turn, so a commit must
-//! survive a power cut, not only a process crash.
+//! `synchronous=NORMAL` follows ADR 0002, which held that FULL was "wrong if this
+//! ever becomes a high write-rate server". A daemon that writes a frame per event,
+//! on a disk shared with other work, is that server: with FULL the daemon went
+//! away without dying, because every commit held the WAL write lock while it
+//! waited for a saturated disk. A power cut can lose the last commits and cannot
+//! corrupt anything; the turn's own fsynced event log is unaffected.
 //!
 //! Migrations are an ordered list, each applied inside one transaction, guarded
 //! by the highest version recorded in `schema_migrations`. Running the binary
@@ -1912,8 +1916,30 @@ fn configure(conn: &Connection) -> Result<(), DbError> {
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(DbError::NotWal { actual: mode });
     }
+    // `synchronous = NORMAL` in WAL mode, and not FULL.
+    //
+    // FULL fsyncs the WAL on every commit. On a quiet disk that costs
+    // microseconds. On a busy one it costs SECONDS: the fsync waits for the
+    // filesystem's journal commit, which queues behind whatever else is writing.
+    //
+    // That is not a theory. A turn driving the headless browsers saturated the
+    // disk's I/O pressure to ninety-seven per cent, and the daemon went away
+    // without dying: every commit held the WAL write lock while it waited for
+    // the journal, every other write queued behind that lock, the HTTP server
+    // could not get a thread to accept its forty-deep queue, and the daemon took
+    // two minutes and twenty seconds to start because its migrations fsynced one
+    // at a time. The service said "active" the whole time and answered nothing.
+    //
+    // NORMAL does not fsync on commit; the WAL is fsynced at checkpoints, in the
+    // background. A power cut can lose the last commits, and cannot corrupt
+    // anything: the WAL recovers. The turn's own record - the fsynced event log
+    // the ADR calls the durability record - is not affected.
+    //
+    // The ADR said FULL was "wrong if this ever becomes a high write-rate
+    // server, which is out of scope". A daemon that writes a frame per event,
+    // on a disk shared with other work, is that server.
     conn.execute_batch(&format!(
-        "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = {}; PRAGMA synchronous = FULL;",
+        "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = {}; PRAGMA synchronous = NORMAL;",
         BUSY_TIMEOUT.as_millis()
     ))?;
     Ok(())

@@ -160,7 +160,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2049,6 +2049,21 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 361
+
+- **The daemon stopped vanishing under a busy disk.** It did not crash: the service
+  said "active" and the daemon answered nothing. A turn driving the headless browsers
+  took the disk's I/O pressure to ninety-seven per cent, and every commit fsynced the
+  write-ahead log. The fsync waited for the filesystem journal behind the browsers'
+  writes, and the commit held the write lock for the whole wait, so every other write
+  queued behind it and the HTTP server could not get a thread to accept its
+  forty-deep queue. Starting the daemon took two minutes and twenty seconds, because
+  its migrations fsynced one at a time before anything listened.
+
+  The log does not fsync on commit now; it is fsynced at checkpoints instead. A power
+  cut can lose the last commits and cannot corrupt anything, and the turn's own
+  fsynced record is unaffected.
 
 ## 2.1.0 - build 360
 
