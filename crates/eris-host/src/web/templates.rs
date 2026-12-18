@@ -11871,8 +11871,13 @@ const CHAT_JS: &str = r##"(function () {
       if (response.ok === false) { return; }
       var html = await response.text();
       if (html === "" || html.indexOf("class=\"attached\"") < 0) { return; }
-      var bubble = target.article.querySelector(".bubble");
-      if (bubble === null) { return; }
+      // The live bubble is the one the turn built; the query is for the page's
+      // own bubbles, which the live path does not use.
+      var bubble = target.bubble;
+      if (bubble === null || bubble === undefined) {
+        bubble = target.article.querySelector(".bubble");
+      }
+      if (bubble === null || bubble === undefined) { return; }
       var existing = bubble.querySelector(".attached");
       if (existing === null) { /* there was none */ } else { existing.remove(); }
       var holder = document.createElement("div");
