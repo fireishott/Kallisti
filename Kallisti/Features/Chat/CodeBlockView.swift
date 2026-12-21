@@ -64,10 +64,13 @@ struct CodeBlockView: View {
                 Text(SyntaxHighlighter.tokenize(code: code, language: language))
                     .font(.system(size: 13, design: .monospaced))
                     .textSelection(.enabled)
-                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, Design.Spacing.sm)
                     .padding(.vertical, Design.Spacing.xs)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Natural width, clipped to what the message column offers. The
+                    // old `fixedSize` + `frame(maxWidth: .infinity)` reported the
+                    // code's own width, which widened the whole message and pushed
+                    // its text off the left edge. See `ClippedIntrinsicWidth`.
+                    .clippedToOfferedWidth()
             }
         }
         .background(Design.Colors.surface)
@@ -119,10 +122,9 @@ struct CodeBlockView: View {
                 diffLineView(line)
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
         .padding(.vertical, Design.Spacing.xxs)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
+        // See `ClippedIntrinsicWidth`: natural width, never widens the message.
+        .clippedToOfferedWidth()
     }
 
     private struct DiffRenderLine {
@@ -221,5 +223,54 @@ struct CodeBlockView: View {
             try? await Task.sleep(for: .seconds(2))
             didCopy = false
         }
+    }
+}
+
+/// Lays a child out at its intrinsic (unwrapped) width, but reports only the width
+/// it was OFFERED, so an overlong code line, diff or table can be clipped by its
+/// container without widening anything above it.
+///
+/// Why this exists: build 313 replaced the horizontal `ScrollView` on wide blocks
+/// with `.fixedSize(horizontal: true)` followed by `.frame(maxWidth: .infinity)`.
+/// That frame does not clamp - when the child is wider than the proposal it reports
+/// the CHILD's width. The code block therefore reported, say, 700pt on a 400pt
+/// screen, so the message's VStack became 700pt wide, and the parent centred that
+/// oversized stack in the viewport. Every other row in the message (prose, footer,
+/// attachments) is leading-aligned inside it, so the whole answer slid left by half
+/// the overflow and its first characters were cut off. It is device independent:
+/// any wide block does it, which is why it showed on the Duo's outer screen and on
+/// a plain iPhone Pro.
+///
+/// This layout keeps build 313's benefit (no `UIScrollView`, so nothing registers as
+/// a scroll observer) and removes the cost: the reported width is the proposal, the
+/// child is placed leading-aligned, and the caller applies `.clipped()` outside it.
+struct ClippedIntrinsicWidth: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        // Ask for the unwrapped size: nil width means "ideal".
+        let ideal = subview.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height))
+        // Report the offered width. With no offer (an unconstrained parent) fall back
+        // to the ideal width, which is the only sensible answer there.
+        let width = proposal.width ?? ideal.width
+        return CGSize(width: width, height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        let ideal = subview.sizeThatFits(ProposedViewSize(width: nil, height: bounds.height))
+        subview.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: ideal.width, height: ideal.height)
+        )
+    }
+}
+
+extension View {
+    /// Shows this view at its natural width, clipped to the width the container
+    /// offers, without ever widening the container. See `ClippedIntrinsicWidth`.
+    func clippedToOfferedWidth() -> some View {
+        ClippedIntrinsicWidth { self.fixedSize(horizontal: true, vertical: false) }
+            .clipped()
     }
 }

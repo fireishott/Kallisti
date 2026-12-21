@@ -60,10 +60,10 @@ struct TableBlockView: View {
                 }
             }
         }
-    
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
+        // Natural width, clipped to what the message column offers. The old
+        // `fixedSize` + `frame(maxWidth: .infinity)` reported the table's own width
+        // and widened the whole message. See `ClippedIntrinsicWidth`.
+        .clippedToOfferedWidth()
         .clipShape(RoundedRectangle(cornerRadius: Design.CornerRadius.sm))
         .overlay(
             RoundedRectangle(cornerRadius: Design.CornerRadius.sm)
