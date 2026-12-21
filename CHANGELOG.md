@@ -169,7 +169,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2058,6 +2058,28 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 363
+
+- **A goal belongs to the conversation it was set in.** `/goal` used to write one
+  `goal.objective` row for the whole daemon, and every turn on every surface carried it
+  until somebody cleared it. One set on 14 December to build an iPhone keyboard knowledge
+  base was still riding along a week later, so a request to prepare answers for a job
+  screening became a session of driving the phone, and an unrelated question about model
+  options went the same way. A slash command is a command to the session it was typed in;
+  it is not standing configuration for the host.
+
+  The objective is now a column on that conversation's own row (schema 45). Only that
+  conversation's turns carry it. Another conversation, a cron job, a trigger, a sub-agent
+  and a note-sync turn never do, and deleting the conversation deletes the goal. `/goal
+  status` and `/goal stop` answer for the conversation they are typed in. The goal block
+  now says it belongs to this conversation and tells the model to answer an unrelated
+  request instead of pursuing it.
+
+  The Objective card is gone from the Settings page, along with its route: a daemon-wide
+  objective is exactly what a goal must not be. The migration deletes the old
+  `goal.objective` row rather than copying it, because nothing records which conversation
+  it was meant for. Anyone who still wants it types `/goal` into the right conversation.
 
 ## 2.1.0 - build 362
 

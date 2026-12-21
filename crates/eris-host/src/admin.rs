@@ -234,14 +234,6 @@ pub const ROUTE_SETTINGS_PERMISSIONS: &str = "/dashboard/settings/permissions";
 /// `POST /dashboard/settings/persona` - the assistant's identity.
 pub const ROUTE_SETTINGS_PERSONA: &str = "/dashboard/settings/persona";
 
-/// `POST /dashboard/settings/goal` - the objective every turn carries.
-///
-/// A page form as well as a `/goal` command, because the objective changes what
-/// every turn is for and it used to be reachable only by typing a slash command at
-/// a phone. A setting with no page is one the operator cannot find, and a goal
-/// nobody can find is a goal nobody can clear.
-pub const ROUTE_SETTINGS_GOAL: &str = "/dashboard/settings/goal";
-
 /// `POST /dashboard/settings/reasoning` - show or hide the thinking bubble.
 pub const ROUTE_SETTINGS_REASONING: &str = "/dashboard/settings/reasoning";
 /// `POST /dashboard/settings/streaming` - stream answers to the browser or not.
@@ -610,7 +602,6 @@ pub const POST_ROUTES: &[&str] = &[
     ROUTE_SETTINGS_WORKSPACE,
     ROUTE_SETTINGS_PERMISSIONS,
     ROUTE_SETTINGS_PERSONA,
-    ROUTE_SETTINGS_GOAL,
     ROUTE_SETTINGS_REASONING,
     ROUTE_SETTINGS_STREAMING,
     ROUTE_SETTINGS_QUOTA,

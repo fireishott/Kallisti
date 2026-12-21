@@ -1411,13 +1411,23 @@ async fn a_greeting_does_not_carry_the_objective_and_a_task_does() {
     let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
     let (_, token) = harness.device_with_token("iPhone");
     let auth = [("authorization", format!("Bearer {token}"))];
-    harness
-        .engine
-        .set_setting("goal.objective", "inspect the warehouse")
-        .expect("a goal row");
+    let chat =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+    assert!(
+        eris_host::goal::set(harness.engine.db(), &chat, "inspect the warehouse")
+            .expect("a goal write"),
+        "the conversation exists, so the goal lands on it"
+    );
 
-    drain_turn(&harness, &token, &auth, "Sup").await;
-    drain_turn(&harness, &token, &auth, "sweep the warehouse for gaps").await;
+    drain_turn_in(&harness, &token, &auth, &chat, "Sup").await;
+    drain_turn_in(
+        &harness,
+        &token,
+        &auth,
+        &chat,
+        "sweep the warehouse for gaps",
+    )
+    .await;
 
     let seen = provider.bodies();
     assert_eq!(seen.len(), 2, "two turns, two provider calls");
@@ -1445,6 +1455,169 @@ async fn a_greeting_does_not_carry_the_objective_and_a_task_does() {
     harness.stop();
 }
 
+/// A goal is a property of the conversation it was set in.
+///
+/// This is the regression for the standing-instruction bug: a `/goal` set once rode along on
+/// every turn of every other conversation for a week, so a request to prepare answers for a job
+/// screening became a session of driving a phone. The same daemon, one conversation with a goal
+/// and one without, and only the first carries it - whatever order they are used in.
+#[tokio::test]
+async fn a_goal_is_carried_only_by_the_conversation_it_was_set_in() {
+    let provider = StubProvider::start(&["ok"], Duration::ZERO).await;
+    let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
+    let (_, token) = harness.device_with_token("iPhone");
+    let auth = [("authorization", format!("Bearer {token}"))];
+    let with_goal =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+    let without =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+    eris_host::goal::set(harness.engine.db(), &with_goal, "inspect the warehouse")
+        .expect("a goal write");
+
+    drain_turn_in(
+        &harness,
+        &token,
+        &auth,
+        &without,
+        "sweep the warehouse for gaps",
+    )
+    .await;
+    drain_turn_in(
+        &harness,
+        &token,
+        &auth,
+        &with_goal,
+        "sweep the warehouse for gaps",
+    )
+    .await;
+    // A turn that names no conversation is given a fresh one, which has no goal either.
+    drain_turn(&harness, &token, &auth, "sweep the warehouse for gaps").await;
+
+    let seen = provider.bodies();
+    assert_eq!(seen.len(), 3, "three turns, three provider calls");
+    assert!(
+        !seen[0].contains("inspect the warehouse"),
+        "another conversation never carries the goal: {}",
+        seen[0]
+    );
+    assert!(
+        seen[1].contains("## Objective") && seen[1].contains("inspect the warehouse"),
+        "the conversation it was set in does: {}",
+        seen[1]
+    );
+    assert!(
+        !seen[2].contains("inspect the warehouse"),
+        "and neither does a turn that opened its own conversation: {}",
+        seen[2]
+    );
+
+    harness.stop();
+}
+
+/// The `goal.objective` row that used to hold a daemon-wide goal is dead.
+///
+/// Writing it must change nothing: a daemon upgraded from a build that stored goals there, or a
+/// stray script that still writes it, cannot turn a goal back into a standing instruction.
+#[tokio::test]
+async fn the_legacy_daemon_wide_goal_row_is_ignored() {
+    let provider = StubProvider::start(&["ok"], Duration::ZERO).await;
+    let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
+    let (_, token) = harness.device_with_token("iPhone");
+    let auth = [("authorization", format!("Bearer {token}"))];
+    harness
+        .engine
+        .set_setting(
+            eris_host::goal::LEGACY_SETTING,
+            "create a virtual iPhone keyboard KB",
+        )
+        .expect("a legacy row");
+    let chat =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+
+    drain_turn_in(
+        &harness,
+        &token,
+        &auth,
+        &chat,
+        "prepare my screening answers",
+    )
+    .await;
+
+    let seen = provider.bodies();
+    assert_eq!(seen.len(), 1);
+    assert!(
+        !seen[0].contains("## Objective") && !seen[0].contains("iPhone keyboard"),
+        "the legacy row never reaches a prompt: {}",
+        seen[0]
+    );
+
+    harness.stop();
+}
+
+/// `/goal` typed on the phone lands on the conversation it was typed in, not on the daemon.
+#[tokio::test]
+async fn goal_typed_in_one_conversation_is_not_set_in_another() {
+    let provider = StubProvider::start(&["ok"], Duration::ZERO).await;
+    let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
+    let (_, token) = harness.device_with_token("iPhone");
+    let auth = [("authorization", format!("Bearer {token}"))];
+    let here =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+    let elsewhere =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+
+    // `/goal status` is answered by the daemon with no model call.
+    let status = |conversation: String| {
+        let harness = &harness;
+        let auth = &auth;
+        let token = token.clone();
+        async move {
+            let response = harness
+                .request(
+                    "POST",
+                    "/v1/turns",
+                    auth,
+                    Some(
+                        &serde_json::json!({ "text": "/goal status", "conversation": conversation })
+                            .to_string(),
+                    ),
+                )
+                .await;
+            assert_eq!(response.status, 202, "{}", response.body);
+            let job_id = response.json()["job_id"]
+                .as_str()
+                .expect("a job id")
+                .to_owned();
+            let mut stream = Sse::open(
+                harness.addr,
+                &format!("/v1/turns/{job_id}/events"),
+                &token,
+                None,
+            )
+            .await;
+            let frames = stream.frames_until_end(Duration::from_secs(10)).await;
+            frames.last().expect("a terminal frame").data["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        }
+    };
+
+    eris_host::goal::set(harness.engine.db(), &here, "inspect the warehouse")
+        .expect("a goal write");
+    assert!(
+        status(here.clone()).await.contains("inspect the warehouse"),
+        "the conversation it was set in reports it"
+    );
+    assert!(
+        status(elsewhere.clone()).await.contains("No goal is set"),
+        "another conversation reports none"
+    );
+    assert_eq!(provider.bodies().len(), 0, "a command costs no model call");
+
+    harness.stop();
+}
+
 /// Clearing the goal is what turns the behaviour off, and it is one setting.
 #[tokio::test]
 async fn a_cleared_goal_is_not_carried_at_all() {
@@ -1452,15 +1625,21 @@ async fn a_cleared_goal_is_not_carried_at_all() {
     let harness = Harness::start(&provider.url, DEFAULT_SSE_BUFFER).await;
     let (_, token) = harness.device_with_token("iPhone");
     let auth = [("authorization", format!("Bearer {token}"))];
-    harness
-        .engine
-        .set_setting("goal.objective", "inspect the warehouse")
-        .expect("a goal row");
+    let chat =
+        eris_host::web::chat::create_conversation(harness.engine.db()).expect("a conversation row");
+    eris_host::goal::set(harness.engine.db(), &chat, "inspect the warehouse")
+        .expect("a goal write");
 
     // `/goal stop` is the phone's own route to the same row, so it is what a
-    // cleared goal looks like from the surface that set it.
+    // cleared goal looks like from the surface that set it. It names the conversation it
+    // is typed in, because that is the only place a goal lives.
     let response = harness
-        .request("POST", "/v1/turns", &auth, Some(r#"{"text":"/goal stop"}"#))
+        .request(
+            "POST",
+            "/v1/turns",
+            &auth,
+            Some(&serde_json::json!({ "text": "/goal stop", "conversation": chat }).to_string()),
+        )
         .await;
     assert_eq!(response.status, 202, "{}", response.body);
     let job_id = response.json()["job_id"]
@@ -1484,7 +1663,14 @@ async fn a_cleared_goal_is_not_carried_at_all() {
         done.data["text"]
     );
 
-    drain_turn(&harness, &token, &auth, "sweep the warehouse for gaps").await;
+    drain_turn_in(
+        &harness,
+        &token,
+        &auth,
+        &chat,
+        "sweep the warehouse for gaps",
+    )
+    .await;
 
     let seen = provider.bodies();
     assert_eq!(seen.len(), 1, "the command cost no model call");

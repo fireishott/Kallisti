@@ -3220,7 +3220,7 @@ impl TurnHub {
             },
             None => Vec::new(),
         };
-        // The objective this daemon is working toward, when one is set. A turn
+        // The objective of the conversation this turn files into, when one is set. A turn
         // that carries it is told what it is for and given a round budget sized to
         // finish it, which is what "work through to completion" needs from a single
         // turn: the loop is the round budget and the objective, not a background
@@ -3230,7 +3230,13 @@ impl TurnHub {
         // because that is where the small-talk gate lives. A greeting carries no
         // task, so with a goal in the prompt the only instruction left is the
         // objective: "Sup" became a warehouse sweep, twice, and the gate is the fix.
-        let goal = crate::goal::for_turn(store.db(), &prompt);
+        let goal = crate::goal::for_turn(
+            store.db(),
+            conversation
+                .as_ref()
+                .map(|write| write.conversation.as_str()),
+            &prompt,
+        );
         // The operator's soft token cap, read here for the same reason the goal is:
         // the turn below runs in a closure that takes the store, and a setting read
         // after that point would be a borrow of a value that has moved.

@@ -1,16 +1,28 @@
-//! The objective turns keep working toward, and when they should not carry it.
+//! The objective one conversation keeps working toward, and when its turns should not carry it.
 //!
-//! A goal is one line of text in `settings` plus a round budget. Every turn from
-//! the moment it is set is told what it is for and told not to stop asking
-//! whether to continue, which is what "work through to completion" needs from a
-//! single turn: the loop is the objective plus the budget, not a background
-//! process the operator cannot see.
+//! A goal belongs to the conversation it was set in. It is one nullable line of text on that
+//! conversation's own row (`chat_conversations.goal`), and it is read back only by turns that
+//! file into that conversation. Another conversation, a cron job, a trigger, a sub-agent and a
+//! note-sync turn never see it. Deleting the conversation deletes the goal, because the goal is
+//! part of the row.
 //!
-//! That is also the failure this module exists to prevent. A greeting carries no
-//! task, so with a goal set the only actionable instruction left in the prompt is
-//! the objective, and the answer to "Sup" becomes a warehouse sweep. Build 149
-//! shipped the goal without a gate and build 150 wired it to every turn; the
-//! operator got a sixty-round status report per salutation.
+//! That scoping is the whole point of this module's shape, and it replaces a worse one. Until
+//! build 363 a goal was a single `goal.objective` row in `settings`: one objective for the whole
+//! daemon, injected into every turn on every surface until somebody remembered to clear it. One
+//! was set on 14 December to build an iPhone keyboard knowledge base and was still riding along
+//! on 21 December, so a request to prepare answers for a job screening became a session of
+//! driving the phone, and an unrelated question about MiniMax models went the same way. A slash
+//! command is a command to the session it was typed in. It is not standing configuration for the
+//! host, and nothing here lets it become one.
+//!
+//! Every turn from the moment a goal is set is told what it is for and told not to stop asking
+//! whether to continue, which is what "work through to completion" needs from a single turn: the
+//! loop is the objective plus the budget, not a background process the operator cannot see.
+//!
+//! That is also the failure the greeting gate exists to prevent. A greeting carries no task, so
+//! with a goal set the only actionable instruction left in the prompt is the objective, and the
+//! answer to "Sup" becomes a warehouse sweep. Build 149 shipped the goal without a gate and
+//! build 150 wired it to every turn; the operator got a sixty-round status report per salutation.
 //!
 //! There are three deliberate pieces here:
 //!
@@ -24,8 +36,14 @@
 //!   keeps the operator's `tools.max_rounds` and only an explicit long job is
 //!   lifted toward `tools.goal_rounds_ceiling`.
 
-/// The `settings` row a goal lives in. One active goal per daemon.
-pub const SETTING: &str = "goal.objective";
+use rusqlite::params;
+
+/// The `settings` row a goal used to live in.
+///
+/// Nothing reads or writes it any more. It is named here only so the migration that deletes it
+/// and the test that proves it is ignored can say what they are talking about. A goal in this
+/// row is a daemon-wide standing instruction, which is exactly what a goal must not be.
+pub const LEGACY_SETTING: &str = "goal.objective";
 
 /// Rounds a long-job turn may spend by default. Deep enough to finish a real job,
 /// shallow enough that a runaway objective stops on its own.
@@ -36,42 +54,76 @@ pub const SETTING: &str = "goal.objective";
 /// value, so the ceiling changes nothing until an operator dials it down).
 pub const ROUNDS: usize = 60;
 
-/// The longest objective the settings form accepts.
+/// The longest objective a conversation accepts.
 ///
 /// The compiled system prompt is capped at 32 KiB and refuses an overage rather
 /// than truncating, so a stray paste must be refused here where the operator can
 /// still see the number.
 pub const MAX_OBJECTIVE_CHARS: usize = 2000;
 
-/// The stored objective, or `None` when there is none to carry.
+/// The objective set on this conversation, or `None` when it has none.
 ///
-/// An absent row and an empty row are the same answer: a goal somebody cleared is
-/// a goal nobody set.
+/// An absent row, a NULL and an empty string are the same answer: a goal somebody cleared is a
+/// goal nobody set. A conversation that does not exist has no goal, and so does a turn that has
+/// no conversation.
 #[must_use]
-pub fn stored(db: &crate::db::Db) -> Option<String> {
-    let found: String = db
+pub fn stored(db: &crate::db::Db, conversation: &str) -> Option<String> {
+    let found: Option<String> = db
         .with_conn(|conn| {
             conn.query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                rusqlite::params![SETTING],
+                "SELECT goal FROM chat_conversations WHERE id = ?1",
+                params![conversation],
                 |row| row.get(0),
             )
         })
         .ok()?;
-    let objective = found.trim().to_owned();
+    let objective = found?.trim().to_owned();
     (!objective.is_empty()).then_some(objective)
 }
+
+/// Set (or, with an empty objective, clear) the goal of one conversation.
+///
+/// Returns `false` when no such conversation exists, so a caller can say so instead of telling
+/// the operator a goal was set that nothing will ever read. The write touches this one row and
+/// no other.
+pub fn set(
+    db: &crate::db::Db,
+    conversation: &str,
+    objective: &str,
+) -> Result<bool, crate::db::DbError> {
+    let objective = objective.trim();
+    db.with_conn(|conn| {
+        let changed = conn.execute(
+            "UPDATE chat_conversations SET goal = ?2 WHERE id = ?1",
+            params![
+                conversation,
+                if objective.is_empty() {
+                    None
+                } else {
+                    Some(objective.to_owned())
+                }
+            ],
+        )?;
+        Ok(changed > 0)
+    })
+}
+
+/// Clear the goal of one conversation. Clearing one that has none is not an error.
+pub fn clear(db: &crate::db::Db, conversation: &str) -> Result<bool, crate::db::DbError> {
+    set(db, conversation, "")
+}
+
 /// The objective the turn being sent right now should carry, if any.
 ///
-/// This is the whole gate: a stored goal, and a message that is not small talk.
-/// Both lanes call this rather than reading the row themselves, so neither can
-/// remember the goal and forget the exemption.
+/// This is the whole gate: the goal of the conversation this turn files into, and a message that
+/// is not small talk. A turn with no conversation carries nothing. Both lanes call this rather
+/// than reading the row themselves, so neither can remember the goal and forget the exemption.
 #[must_use]
-pub fn for_turn(db: &crate::db::Db, text: &str) -> Option<String> {
+pub fn for_turn(db: &crate::db::Db, conversation: Option<&str>, text: &str) -> Option<String> {
     if is_small_talk(text) {
         return None;
     }
-    stored(db)
+    stored(db, conversation?)
 }
 
 /// The instruction appended to a goal turn's system prompt.
@@ -83,9 +135,11 @@ pub fn for_turn(db: &crate::db::Db, text: &str) -> Option<String> {
 #[must_use]
 pub fn block(objective: &str) -> String {
     format!(
-        "## Objective\n\n{objective}\n\nKeep working toward that objective with the tools \
-         available and do not stop to ask whether to continue. When you run out of rounds or \
-         the work is done, say what is finished and exactly what is left."
+        "## Objective for this conversation\n\n{objective}\n\nThis objective was set in this \
+         conversation and belongs to it alone. Keep working toward it with the tools available and \
+         do not stop to ask whether to continue. If the operator asks for something unrelated, \
+         answer that request instead of pursuing the objective. When you run out of rounds or the \
+         work is done, say what is finished and exactly what is left."
     )
 }
 

@@ -42,7 +42,7 @@ pub const SUPPORTED: &[(&str, &str)] = &[
     ),
     (
         "goal",
-        "set the objective turns keep working toward: /goal <objective>, /goal status, /goal stop",
+        "set the objective this conversation keeps working toward: /goal <objective>, /goal status, /goal stop",
     ),
     ("memory", "set the memory backend to gbrain, vault or off"),
 ];
