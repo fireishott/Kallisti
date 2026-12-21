@@ -13,7 +13,7 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] - 2026-12-14
+## [2.1.0] - 2026-12-21
 
 The daemon answers where you told it to, and says what it actually did.
 
@@ -2059,7 +2059,7 @@ Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
 
-## 2.1.0 - build 363
+## 2.1.0 - build 363 - 2026-12-21
 
 - **A goal belongs to the conversation it was set in.** `/goal` used to write one
   `goal.objective` row for the whole daemon, and every turn on every surface carried it
@@ -2081,13 +2081,13 @@ carries the detail.
   `goal.objective` row rather than copying it, because nothing records which conversation
   it was meant for. Anyone who still wants it types `/goal` into the right conversation.
 
-## 2.1.0 - build 362
+## 2.1.0 - build 362 - 2026-12-21
 
 - **A wide block in an answer no longer shifts the answer off the screen.** The phone
   now clips a long code line, diff or table to the width of the message instead of
   widening the message to fit it. No daemon change.
 
-## 2.1.0 - build 361
+## 2.1.0 - build 361 - 2026-12-18
 
 - **The daemon stopped vanishing under a busy disk.** It did not crash: the service
   said "active" and the daemon answered nothing. A turn driving the headless browsers
@@ -2102,14 +2102,14 @@ carries the detail.
   cut can lose the last commits and cannot corrupt anything, and the turn's own
   fsynced record is unaffected.
 
-## 2.1.0 - build 360
+## 2.1.0 - build 360 - 2026-12-18
 
 - **The live bubble is the one the turn built.** The browser asks the daemon for the
   files an answer carried and draws them under the bubble it painted. Reaching for
   that bubble by class was a second way of naming the same element, and one that
   could find the page's own bubbles instead.
 
-## 2.1.0 - build 359
+## 2.1.0 - build 359 - 2026-12-18
 
 - **A file an answer carried appears under that answer in the browser, the way it
   does on the phone.** The transcript is server-rendered, but a live turn paints its
@@ -2130,7 +2130,7 @@ carries the detail.
   because it is a property of the conversation and not of the endpoint. A provider that
   names no header sends exactly the bytes it sent before.
 
-## 2.1.0 - build 358
+## 2.1.0 - build 358 - 2026-12-17
 
 - **A provider that names a session header now gets one.** Command Code requires a
   session identifier on every request from Dec 23, 2026, and refused requests
@@ -2145,7 +2145,7 @@ carries the detail.
   exactly the bytes it sent before, and the name is validated as a header name
   when the registry is loaded.
 
-## 2.1.0 - build 357
+## 2.1.0 - build 357 - 2026-12-15
 
 - **A local model is held to what a tool result showed it, and it was checked against
   a real one.** A Studio model was asked to read a file that does not exist: it ran
@@ -2161,7 +2161,7 @@ carries the detail.
 - **An example named a real home directory.** The examples say what a command looks
   like, not whose machine it ran on, and the tree says so.
 
-## 2.1.0 - build 356
+## 2.1.0 - build 356 - 2026-12-14
 
 - **A local model could write its tool call out as prose and nothing would run.**
   A Studio model asked to build a driver answered with the whole call spelled out -
@@ -2173,7 +2173,7 @@ carries the detail.
   through the same gate and executor as any other call, so the model continues from
   a tool result instead of from its own imagination.
 
-## 2.1.0 - build 355
+## 2.1.0 - build 355 - 2026-12-14
 
 - **A write waits for the writer ahead of it instead of failing.** SQLite will not
   call its busy handler for a deferred transaction that upgrades to a write - it
@@ -2184,7 +2184,7 @@ carries the detail.
   The write lock is taken when the transaction starts now, so the writer waits, and
   the wait is bounded at thirty seconds rather than unbounded.
 
-## 2.1.0 - build 354
+## 2.1.0 - build 354 - 2026-12-14
 
 - **A model on the operator's own machine reads as free.** The rule that priced a
   local model at zero was a marker in the model id - `ollama/`, `local/`,
@@ -2201,7 +2201,7 @@ carries the detail.
   The readers have connections of their own now, which is the thing WAL was for, so
   a slow commit costs the commit and nobody else.
 
-## 2.1.0 - build 353
+## 2.1.0 - build 353 - 2026-12-14
 
 - **The version moved to 2.1.0.** One product ships one version, so the daemon's
   `Cargo.toml`, the app's `MARKETING_VERSION` and the release tag all carry it.
@@ -2229,7 +2229,7 @@ carries the detail.
   a file or directory nothing shows is sent back to verify or retract it, twice at
   most, and what could not be settled is shown with the doubt attached.
 
-## 2.0.1 - build 352
+## 2.0.1 - build 352 - 2026-12-14
 
 - **A local model could report work it never did.** The daemon let a Studio model write
   "done" without checking it: the model cited a screenshot that was never taken and a
@@ -2249,7 +2249,7 @@ carries the detail.
   operator owns - a LAN address, a loopback or a tailnet name - and a frontier turn
   keeps its behaviour exactly.
 
-## 2.0.1 - build 351
+## 2.0.1 - build 351 - 2026-12-14
 
 - **The picker could name a model and the daemon would bill a different provider.**
   The Claude models are published by both the OAuth endpoint and the gateway, so the id
@@ -2264,7 +2264,7 @@ carries the detail.
   not refuse - it guessed - and the guess was never corrected. The picker knows which
   provider each row belongs to, so the pin says so.
 
-## 2.0.1 - build 350
+## 2.0.1 - build 350 - 2026-12-14
 
 - **The phone had no provider fallback at all.** A turn ran the primary and nothing
   else, so when the provider was out of credits, or unreachable, or refusing, the turn
@@ -2286,7 +2286,7 @@ carries the detail.
   refusal. The daemon remembers the exhaustion, starts the next turn somewhere else
   rather than burning the same refusal, and forgets it when the time passes.
 
-## 2.0.1 - build 349
+## 2.0.1 - build 349 - 2026-12-14
 
 - **A harness that delegates went silent for the whole of the subagent's work.** The
   harness hands work to another agent, and that agent's output was buffered until it
@@ -2305,7 +2305,7 @@ carries the detail.
   nothing for minutes. The pill says "quiet" now, with the time it has been quiet
   printed beside it, so a working harness does not read as a broken one.
 
-## 2.0.1 - build 348
+## 2.0.1 - build 348 - 2026-12-14
 
 - **One wrist was a hundred devices.** The phone asks the daemon to pair the watch
   every time the wrist wakes or the radio flaps, and the pairing always made a new
@@ -2320,7 +2320,7 @@ carries the detail.
   always holds a live one and the daemon is asked twice an hour rather than
   whenever the wrist stirs.
 
-## 2.0.1 - build 347
+## 2.0.1 - build 347 - 2026-12-13
 
 - **A delegated harness could not do anything.** It runs headless: there is nobody
   watching it answer a question, so it cannot ask one and wait. With the harness's own
@@ -2338,7 +2338,7 @@ carries the detail.
 - **The harness's own system events all read as "session started".** Thirteen of them
   in a row told the operator nothing. Every system event is named for what it is now.
 
-## 2.0.1 - build 346
+## 2.0.1 - build 346 - 2026-12-13
 
 - **A delegated run looked dead for its whole length.** The coding harness was
   started in print mode, which answers with the final result and nothing before it.
@@ -2355,7 +2355,7 @@ carries the detail.
   is not part of its event stream, and swallowing that would leave the panel
   showing nothing at all about a run that died.
 
-## 2.0.1 - build 345
+## 2.0.1 - build 345 - 2026-12-13
 
 - **The daemon never served the transcript the app loads.** The app reads a
   conversation through `session.history`, and the daemon's RPC served five methods
@@ -2383,7 +2383,7 @@ carries the detail.
   merge entirely, and the answer never appeared however many times the chat was
   refreshed.
 
-## 2.0.1 - build 344
+## 2.0.1 - build 344 - 2026-12-12
 
 - **A turn reported itself at a quarter full and was then refused.** The budget came
   from the daemon's primary model rather than the model the turn was running on, so a
@@ -2399,7 +2399,7 @@ carries the detail.
   back now, oldest result first, each shortened to a preview and removed entirely when
   even the previews will not fit.
 
-## 2.0.1 - build 343
+## 2.0.1 - build 343 - 2026-12-12
 
 - **A conversation that overflowed the window was never compacted.** The planner sized
   the prompt against the transcript and the transcript alone. The tool schemas, the
@@ -2423,7 +2423,7 @@ carries the detail.
   to what the summariser can answer now, and the rows are taken newest first, so what
   is left out is the oldest, which the previous summary already covers.
 
-## 2.0.1 - build 342
+## 2.0.1 - build 342 - 2026-12-11
 
 - **The daemon believed a window the server would not honour.** A local router
   publishes the trained context of the weights - a million tokens - while the
@@ -2437,7 +2437,7 @@ carries the detail.
   exactly as before. Overstating the window is the one mistake here that costs a turn;
   understating it costs one early summary.
 
-## 2.0.1 - build 341
+## 2.0.1 - build 341 - 2026-12-11
 
 - **A provider that was never reached ended the turn on the first attempt.** The send
   loop's own comment says a connection that died before the answer started is one of the
@@ -2462,7 +2462,7 @@ carries the detail.
   under the daemon rather than the model - because these arrive in threes when the
   network is down, and the report otherwise sends people looking in the wrong place.
 
-## 2.0.1 - build 339
+## 2.0.1 - build 339 - 2026-12-10
 
 - **The phone asked for a route that does not exist.** The daemon's base URL is
   normalised to always end in `/v1`, and the paths the phone appended started with
@@ -2472,7 +2472,7 @@ carries the detail.
   built in one place now, which states the prefix once, in the base, and names the
   route in the path.
 
-## 2.0.1 - build 340
+## 2.0.1 - build 340 - 2026-12-11
 
 - **A build could ship without being documented, published or running.** The version
   gate read the files, and the files agreed with each other while disagreeing with the
@@ -2483,7 +2483,7 @@ carries the detail.
   changelog has to name it. Each refuses rather than warns, and they run on both ship
   paths.
 
-## 2.0.1 - build 338
+## 2.0.1 - build 338 - 2026-12-10
 
 - **One bad write took the settings surface down.** Four settings rows were stored as
   bytes rather than text, and SQLite leaves a blob unchanged even in a `TEXT` column.
@@ -2493,7 +2493,7 @@ carries the detail.
   the rows are normalised. Failing on them would have let one bad write take the whole
   surface down, which is what happened.
 
-## 2.0.1 - build 337
+## 2.0.1 - build 337 - 2026-12-09
 
 - **A provider that accepted the connection and then went silent held the turn
   forever.** The stall guard bounded the silence between events, which only means
@@ -2512,7 +2512,7 @@ carries the detail.
   be a provider. The preparation phases log their elapsed time now, so the next slow
   turn names its own cause instead of needing an inference.
 
-## 2.0.1 - build 336
+## 2.0.1 - build 336 - 2026-12-09
 
 - **A command got thirty seconds, and a turn that needed sixty paid for it three
   times over.** The cap was thirty seconds, so a command that needed a minute was
@@ -2524,7 +2524,7 @@ carries the detail.
   in one call, and a turn that needs longer still has `background`. The tool
   description names the same number, and a test holds it to that.
 
-## 2.0.0 - build 332
+## 2.0.0 - build 332 - 2026-12-09
 
 The version number moves with the product now, so this section stops claiming a
 separate one.
@@ -2554,7 +2554,7 @@ separate one.
   `type`, `navigate`, `close`, with a tab cap enforced against the engine's own
   listing.
 
-## 1.11.0 - build 231
+## 1.11.0 - build 231 - 2026-12-07
 
 - **Context compaction ran only if a summariser had been pinned, and a default install
   had none.** Auxiliary roles answer `None` when unpinned, and every caller reads `None`

@@ -30,10 +30,11 @@ version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
 # The daemon keeps one section per build, and the section header is what a reader
 # looking for this build finds. A mention of the number somewhere in the file is not
 # the same thing: the entry has to exist under its own header.
-if ! grep -qE "^## ${version//./\\.} - build ${build}$" CHANGELOG.md; then
-  bad "CHANGELOG.md has no section for ${version} build ${build}"
-  note "the daemon section header is '## ${version} - build ${build}'"
-  note "a build that ships without a section of its own documents nothing"
+if ! grep -qE "^## ${version//./\\.} - build ${build} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+  bad "CHANGELOG.md has no dated section for ${version} build ${build}"
+  note "the daemon section header is '## ${version} - build ${build} - <YYYY-MM-DD>'"
+  note "a build that ships without a section of its own documents nothing, and a section"
+  note "with no date reads as though nothing has happened since the last one that had one"
 fi
 
 # The sections have to be CONTIGUOUS.
@@ -46,8 +47,8 @@ fi
 # So the sections must not have a hole in them: the numbers present have to run
 # without a gap up to the build being shipped. A gap means a build shipped without
 # being described, and this refuses rather than warns.
-sections=$(grep -oE "^## ${version//./\\.} - build [0-9]+$" CHANGELOG.md |
-    grep -oE "[0-9]+$" | sort -n -u)
+sections=$(grep -oE "^## ${version//./\\.} - build [0-9]+( - [0-9]{4}-[0-9]{2}-[0-9]{2})?$" CHANGELOG.md |
+    sed -E 's/^.* - build ([0-9]+).*$/\1/' | sort -n -u)
 if [ -n "$sections" ]; then
     lowest=$(printf '%s\n' "$sections" | head -1)
     highest=$(printf '%s\n' "$sections" | tail -1)
@@ -65,9 +66,17 @@ fi
 
 # The app keeps one section per version, and the entries inside it say which build
 # each change shipped in. A change with no build named cannot be traced to one.
-if ! grep -qE "^## \[$version\]" CHANGELOG.md; then
-  bad "CHANGELOG.md has no section for ${version}"
+if ! grep -qE "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+  bad "CHANGELOG.md has no dated section for ${version}"
   note "the app section header is '## [${version}] - <date>'"
+fi
+# The app section's date is the newest build's date. It sat at the day the version began
+# for a week while builds kept shipping, so the page read as if nothing had changed.
+app_date=$(sed -n "s/^## \[$version\] - \([0-9-]*\)$/\1/p" CHANGELOG.md | head -1)
+build_date=$(sed -n -E "s/^## ${version//./\\.} - build ${build} - ([0-9-]+)$/\1/p" CHANGELOG.md | head -1)
+if [ -n "$app_date" ] && [ -n "$build_date" ] && [ "$app_date" != "$build_date" ]; then
+  bad "the app section is dated $app_date but build ${build} is dated $build_date"
+  note "the app section's date moves with every build it contains"
 fi
 
 # The phone's own section has to account for every build in its range.
