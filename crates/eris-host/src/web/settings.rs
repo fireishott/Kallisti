@@ -2218,184 +2218,70 @@ fn the_rail_order_is_a_setting_the_rail_itself_writes() {
 }
 
 // ---------------------------------------------------------------------------
-// The objective: a setting that changes what every turn is for
+// The objective: a property of one conversation, set by `/goal`
 // ---------------------------------------------------------------------------
 
-/// The objective is a page control, not only a slash command.
+/// There is no settings-page control for the objective, and no route that takes one.
 ///
-/// It used to be reachable by typing `/goal` at a phone and nowhere else, which is
-/// how it came to be set for nine hours and forgotten. The card is the fix for the
-/// finding half of that, and this walks the whole round trip: save, see it, and
-/// clear it from the same form.
+/// It used to be a daemon-wide setting with a page form, which is how a goal set for one job
+/// kept steering every other conversation for a week. A goal now lives on the conversation it
+/// was typed in, so the only place to set or clear it is that conversation.
 #[test]
-fn the_objective_card_saves_shows_and_clears() {
-    let (_dir, engine, app, cookie) = ready_app();
-    let objective = "inspect the warehouse for gaps";
-
-    // Nothing set: the card says so and offers no Clear button to press.
-    let empty = block_on(send(
+fn the_settings_page_has_no_objective_control() {
+    let (_dir, _engine, app, cookie) = ready_app();
+    let page = block_on(send(
         &app,
         Call::get_owned(settings_tab_path("assistant"))
             .html()
             .cookie(Some(&cookie)),
     ));
-    assert_eq!(empty.status, StatusCode::OK, "{}", empty.body);
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(
-        empty.body.contains(&format!(
-            r#"action="{}""#,
-            crate::admin::ROUTE_SETTINGS_GOAL
-        )),
-        "the objective form is on the assistant tab: {}",
-        empty.body
+        !page.body.contains("goal_text") && !page.body.contains("/dashboard/settings/goal"),
+        "no daemon-wide objective form is drawn: {}",
+        page.body
     );
-    assert!(
-        empty.body.contains("No objective is set"),
-        "the empty state is stated: {}",
-        empty.body
-    );
-    assert!(
-        !empty.body.contains(r#"name="goal_action" value="clear""#),
-        "there is nothing to clear, so no Clear button is drawn: {}",
-        empty.body
-    );
-
-    // A save writes the row and lands on its own card.
-    let saved = block_on(send(
+    let posted = block_on(send(
         &app,
-        Call::post(
-            crate::admin::ROUTE_SETTINGS_GOAL,
-            &format!("goal_text={}", encode(objective)),
-        )
-        .cookie(Some(&cookie)),
-    ));
-    assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.body);
-    assert!(
-        saved.location().unwrap_or_default().contains("saved=goal"),
-        "the redirect names the group: {:?}",
-        saved.location()
-    );
-    assert_eq!(
-        crate::goal::stored(engine.db()).as_deref(),
-        Some(objective),
-        "the row holds what was typed"
-    );
-
-    // The card now pre-fills the textarea and offers the way out. The redirect
-    // target is followed rather than the bare tab, because the notice rides on
-    // `?saved=` and a plain tab load is a page with nothing to announce.
-    let set = block_on(send(
-        &app,
-        Call::get_owned(format!("{ROUTE_SETTINGS}?saved=goal"))
-            .html()
-            .cookie(Some(&cookie)),
+        Call::post("/dashboard/settings/goal", "goal_text=anything").cookie(Some(&cookie)),
     ));
     assert!(
-        set.body.contains(objective),
-        "the stored objective is pre-filled: {}",
-        set.body
-    );
-    assert!(
-        set.body.contains("objective saved"),
-        "the notice is rendered: {}",
-        set.body
-    );
-    assert!(
-        set.body.contains(r#"name="goal_action" value="clear""#),
-        "a set goal can be cleared from the page: {}",
-        set.body
-    );
-
-    // Clear is its own press, and it is the empty state rather than a second
-    // setting that means the same thing.
-    let cleared = block_on(send(
-        &app,
-        Call::post(
-            crate::admin::ROUTE_SETTINGS_GOAL,
-            &format!("goal_text={}&goal_action=clear", encode(objective)),
-        )
-        .cookie(Some(&cookie)),
-    ));
-    assert_eq!(cleared.status, StatusCode::SEE_OTHER, "{}", cleared.body);
-    assert_eq!(
-        crate::goal::stored(engine.db()),
-        None,
-        "clear empties the row even when the textarea still held the objective"
-    );
-
-    // The write is audited, and the audit says nothing about the plan itself.
-    let rows = super::harness::audit_rows(engine.db());
-    let goal_rows: Vec<_> = rows
-        .iter()
-        .filter(|row| row.action == "settings.goal")
-        .collect();
-    assert_eq!(goal_rows.len(), 2, "one row per save");
-    assert!(
-        goal_rows.iter().all(|row| !row
-            .detail
-            .as_deref()
-            .unwrap_or_default()
-            .contains(objective)),
-        "the audit records a length, not the operator's plan: {goal_rows:?}"
-    );
-}
-
-/// An objective longer than the compiler will take is refused by field with both
-/// numbers, and nothing is written.
-#[test]
-fn an_oversized_objective_is_refused_by_the_page() {
-    let (_dir, engine, app, cookie) = ready_app();
-    let long = "x".repeat(crate::goal::MAX_OBJECTIVE_CHARS + 1);
-    let refused = block_on(send(
-        &app,
-        Call::post(
-            crate::admin::ROUTE_SETTINGS_GOAL,
-            &format!("goal_text={}", encode(&long)),
-        )
-        .html()
-        .cookie(Some(&cookie)),
-    ));
-    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.body);
-    assert!(
-        refused.body.contains("goal_too_long"),
-        "the refusal names the code: {}",
-        refused.body
-    );
-    assert!(
-        refused
-            .body
-            .contains(&(crate::goal::MAX_OBJECTIVE_CHARS + 1).to_string()),
-        "and carries the number that failed: {}",
-        refused.body
-    );
-    assert_eq!(
-        crate::goal::stored(engine.db()),
-        None,
-        "nothing was written"
+        posted.status == StatusCode::NOT_FOUND || posted.status == StatusCode::METHOD_NOT_ALLOWED,
+        "the old route is gone: {} {}",
+        posted.status,
+        posted.body
     );
 }
 
 /// `/goal` is a browser command too, and it answers with the same three states the
-/// phone does.
+/// phone does, for the conversation it was typed in.
 ///
 /// The reply is a transcript row, not a response body: a command is answered by the
 /// daemon before a turn exists, and the page behind the redirect is where the
 /// operator reads it. So each press is checked twice, once for the row and once for
-/// the setting the row is about.
+/// the goal the row is about.
 #[test]
-fn the_goal_command_sets_reports_and_clears() {
+fn the_goal_command_sets_reports_and_clears_for_its_own_conversation_only() {
     let (_dir, engine, app, cookie) = ready_app();
-    let press = |text: &str| {
+    let main = crate::web::chat::CONVERSATION_ID;
+    crate::web::chat::seed_conversation(engine.db(), main).expect("the main conversation");
+    let other = crate::web::chat::create_conversation(engine.db()).expect("another conversation");
+    let press_in = |conversation: &str, text: &str| {
         let reply = block_on(send(
             &app,
             Call::post(
                 crate::admin::ROUTE_CHAT_SEND,
-                &format!("message={}", encode(text)),
+                &format!(
+                    "conversation={}&message={}",
+                    encode(conversation),
+                    encode(text)
+                ),
             )
             .cookie(Some(&cookie)),
         ));
         assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
-        let rows = crate::web::chat::load(engine.db(), crate::web::chat::CONVERSATION_ID)
-            .expect("a readable transcript");
+        let rows =
+            crate::web::chat::load(engine.db(), conversation).expect("a readable transcript");
         let last = rows.last().expect("a transcript row");
         assert_eq!(
             last.role,
@@ -2404,6 +2290,7 @@ fn the_goal_command_sets_reports_and_clears() {
         );
         last.body.clone()
     };
+    let press = |text: &str| press_in(main, text);
 
     let body = press("/goal status");
     assert!(body.contains("No goal is set"), "{body}");
@@ -2411,8 +2298,20 @@ fn the_goal_command_sets_reports_and_clears() {
     let body = press("/goal inspect the warehouse");
     assert!(body.contains("Working toward"), "{body}");
     assert_eq!(
-        crate::goal::stored(engine.db()).as_deref(),
+        crate::goal::stored(engine.db(), main).as_deref(),
         Some("inspect the warehouse")
+    );
+    assert_eq!(
+        crate::goal::stored(engine.db(), &other),
+        None,
+        "a goal typed in one conversation is not set in another"
+    );
+    assert_eq!(
+        engine
+            .setting(crate::goal::LEGACY_SETTING)
+            .expect("a readable setting"),
+        None,
+        "and it is never written to a daemon-wide setting"
     );
 
     let body = press("/goal status");
@@ -2420,7 +2319,37 @@ fn the_goal_command_sets_reports_and_clears() {
 
     let body = press("/goal stop");
     assert!(body.contains("Goal cleared"), "{body}");
-    assert_eq!(crate::goal::stored(engine.db()), None);
+    assert_eq!(crate::goal::stored(engine.db(), main), None);
+
+    // The other conversation answers for itself: setting a goal there does not touch main.
+    let body = press_in(&other, "/goal tidy the notes");
+    assert!(body.contains("Working toward"), "{body}");
+    assert_eq!(
+        crate::goal::stored(engine.db(), &other).as_deref(),
+        Some("tidy the notes")
+    );
+    assert_eq!(crate::goal::stored(engine.db(), main), None);
+}
+
+/// A goal goes when its conversation goes: it is part of the row, not a record beside it.
+#[test]
+fn a_goal_is_deleted_with_its_conversation() {
+    let (_dir, engine, _app, _cookie) = ready_app();
+    let id = crate::web::chat::create_conversation(engine.db()).expect("a conversation");
+    assert!(crate::goal::set(engine.db(), &id, "finish the audit").expect("a write"));
+    assert_eq!(
+        crate::goal::stored(engine.db(), &id).as_deref(),
+        Some("finish the audit")
+    );
+    engine
+        .db()
+        .with_conn(|conn| conn.execute("DELETE FROM chat_conversations WHERE id = ?1", [&id]))
+        .expect("a delete");
+    assert_eq!(crate::goal::stored(engine.db(), &id), None);
+    assert!(
+        !crate::goal::set(engine.db(), &id, "finish the audit").expect("a write"),
+        "a conversation that does not exist cannot hold a goal"
+    );
 }
 
 // ---------------------------------------------------------------------------

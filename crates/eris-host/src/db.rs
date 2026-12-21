@@ -33,7 +33,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 /// Highest schema version this binary understands.
-pub const SCHEMA_VERSION: i64 = 44;
+pub const SCHEMA_VERSION: i64 = 45;
 
 /// How long a blocked writer waits before SQLite returns `SQLITE_BUSY`.
 /// How long a writer waits for the write lock before giving up.
@@ -334,6 +334,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 44,
         name: "0044_job_source",
         sql: MIGRATION_0044,
+    },
+    Migration {
+        version: 45,
+        name: "0045_goal_per_conversation",
+        sql: MIGRATION_0045,
     },
 ];
 
@@ -1447,6 +1452,25 @@ const MIGRATION_0044: &str = r"
 ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'phone';
 ";
 
+/// A goal belongs to the conversation it was set in.
+///
+/// `/goal` used to write one `goal.objective` row in `settings`, and every turn on every surface
+/// read it: a daemon-wide standing instruction. One set on 14 December was still being injected
+/// on 21 December into conversations that had nothing to do with it. The objective is now a
+/// nullable column on the conversation's own row, so it is read only by that conversation's
+/// turns and goes with the conversation when it is deleted.
+///
+/// The legacy row is deleted rather than migrated. Which conversation it was meant for is not
+/// recorded and cannot be guessed, and copying a stale daemon-wide goal onto some conversation
+/// would be the same bug with a different address. An operator who still wants it types `/goal`
+/// into the conversation it belongs to.
+///
+/// Down path: `ALTER TABLE chat_conversations DROP COLUMN goal;`. Nothing else reads the column.
+const MIGRATION_0045: &str = r"
+ALTER TABLE chat_conversations ADD COLUMN goal TEXT;
+DELETE FROM settings WHERE key = 'goal.objective';
+";
+
 /// Where 1.0 lives, for the reader who lands here first.
 pub const DEFAULT_DB_RELATIVE_PATH: &str = ".local/share/kallisti/eris.db";
 /// `setup` until onboarding completes, `ready` after.
@@ -2104,6 +2128,71 @@ mod tests {
         );
     }
 
+    /// Migration 0045 moves a goal onto its conversation and deletes the daemon-wide row.
+    ///
+    /// The row is deleted, not copied: nothing records which conversation it was meant for, and
+    /// copying a stale standing goal onto one would be the same bug at a different address.
+    #[test]
+    fn migration_0045_adds_the_goal_column_and_deletes_the_legacy_row() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("goal.db");
+        let first = Db::open(&path).expect("first open");
+        first
+            .with_conn(|conn| {
+                // Put the file back where a build-362 daemon left it: no column, a standing
+                // goal row, and the migration not yet recorded.
+                conn.execute_batch(
+                    "ALTER TABLE chat_conversations DROP COLUMN goal;
+                     DELETE FROM schema_migrations WHERE version = 45;
+                     INSERT INTO settings (key, value) VALUES ('goal.objective', 'a stale goal');
+                     INSERT INTO chat_conversations (id, title) VALUES ('c1', 'one');",
+                )
+            })
+            .expect("the 362 shape");
+        assert!(
+            !first
+                .column_names("chat_conversations")
+                .expect("columns")
+                .iter()
+                .any(|name| name == "goal")
+        );
+        drop(first);
+
+        let upgraded = Db::open(&path).expect("the upgrade opens");
+        assert_eq!(upgraded.schema_version().expect("version"), SCHEMA_VERSION);
+        assert!(
+            upgraded
+                .column_names("chat_conversations")
+                .expect("columns")
+                .iter()
+                .any(|name| name == "goal"),
+            "a conversation can now hold its own goal"
+        );
+        let legacy: i64 = upgraded
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM settings WHERE key = 'goal.objective'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .expect("a count");
+        assert_eq!(legacy, 0, "the daemon-wide goal is gone");
+        let existing: Option<String> = upgraded
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT goal FROM chat_conversations WHERE id = 'c1'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .expect("a row");
+        assert_eq!(
+            existing, None,
+            "an existing conversation starts with no goal"
+        );
+    }
+
     #[test]
     fn setup_state_round_trips_and_rejects_junk() {
         assert_eq!(
@@ -2178,7 +2267,8 @@ mod tests {
             conn.execute_batch(
                 "DROP TABLE IF EXISTS talk_turns;
                  DROP TABLE IF EXISTS talk_sessions;
-                 ALTER TABLE jobs DROP COLUMN source;",
+                 ALTER TABLE jobs DROP COLUMN source;
+                 ALTER TABLE chat_conversations DROP COLUMN goal;",
             )
             .expect("drop the schema the newer migrations added");
         }

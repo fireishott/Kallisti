@@ -37,16 +37,15 @@ use crate::admin::{
     ROUTE_PROJECTS, ROUTE_PROJECTS_ASSIGN, ROUTE_ROSTER, ROUTE_ROSTER_DELETE, ROUTE_ROSTER_SAVE,
     ROUTE_ROSTER_TOGGLE, ROUTE_SEARCH, ROUTE_SECURITY, ROUTE_SESSION, ROUTE_SESSIONS,
     ROUTE_SETTINGS, ROUTE_SETTINGS_AUX, ROUTE_SETTINGS_DELIVERY, ROUTE_SETTINGS_DEVICE,
-    ROUTE_SETTINGS_FULL_ACCESS, ROUTE_SETTINGS_GOAL, ROUTE_SETTINGS_GREETING,
-    ROUTE_SETTINGS_HARNESS_COMPLETE, ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START,
-    ROUTE_SETTINGS_JOBS, ROUTE_SETTINGS_LEARNING, ROUTE_SETTINGS_MCP, ROUTE_SETTINGS_MEMORY,
-    ROUTE_SETTINGS_PERMISSIONS, ROUTE_SETTINGS_PERSONA, ROUTE_SETTINGS_PROVIDER,
-    ROUTE_SETTINGS_PROVIDERS, ROUTE_SETTINGS_PROVIDERS_ADD, ROUTE_SETTINGS_PROVIDERS_DELETE,
-    ROUTE_SETTINGS_PROVIDERS_EDIT, ROUTE_SETTINGS_PROVIDERS_PROBE, ROUTE_SETTINGS_PUSH,
-    ROUTE_SETTINGS_QUOTA, ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART,
-    ROUTE_SETTINGS_SCHEDULES, ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS,
-    ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD, ROUTE_SETTINGS_STREAMING,
-    ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
+    ROUTE_SETTINGS_FULL_ACCESS, ROUTE_SETTINGS_GREETING, ROUTE_SETTINGS_HARNESS_COMPLETE,
+    ROUTE_SETTINGS_HARNESS_LOGOUT, ROUTE_SETTINGS_HARNESS_START, ROUTE_SETTINGS_JOBS,
+    ROUTE_SETTINGS_LEARNING, ROUTE_SETTINGS_MCP, ROUTE_SETTINGS_MEMORY, ROUTE_SETTINGS_PERMISSIONS,
+    ROUTE_SETTINGS_PERSONA, ROUTE_SETTINGS_PROVIDER, ROUTE_SETTINGS_PROVIDERS,
+    ROUTE_SETTINGS_PROVIDERS_ADD, ROUTE_SETTINGS_PROVIDERS_DELETE, ROUTE_SETTINGS_PROVIDERS_EDIT,
+    ROUTE_SETTINGS_PROVIDERS_PROBE, ROUTE_SETTINGS_PUSH, ROUTE_SETTINGS_QUOTA,
+    ROUTE_SETTINGS_REASONING, ROUTE_SETTINGS_RESTART, ROUTE_SETTINGS_SCHEDULES,
+    ROUTE_SETTINGS_SEARCH, ROUTE_SETTINGS_SKILLS, ROUTE_SETTINGS_STANDING, ROUTE_SETTINGS_STEWARD,
+    ROUTE_SETTINGS_STREAMING, ROUTE_SETTINGS_TIMEZONE, ROUTE_SETTINGS_TOOLS, ROUTE_SETTINGS_UPDATE,
     ROUTE_SETTINGS_UPDATE_APPLY, ROUTE_SETTINGS_UPDATE_CHECK, ROUTE_SETTINGS_UPDATE_PROGRESS,
     ROUTE_SETTINGS_WORKSPACE, ROUTE_SIDEBAR, ROUTE_SKILLS, ROUTE_SKILLS_DELETE,
     ROUTE_SKILLS_RESTORE, ROUTE_SKILLS_SAVE, ROUTE_TRIGGERS, ROUTE_TRIGGERS_DELETE,
@@ -146,7 +145,6 @@ pub fn dashboard_routes() -> axum::Router<AppState> {
         .route(ROUTE_SETTINGS_WORKSPACE, post(save_workspace))
         .route(ROUTE_SETTINGS_PERMISSIONS, post(save_permissions))
         .route(ROUTE_SETTINGS_PERSONA, post(save_persona))
-        .route(ROUTE_SETTINGS_GOAL, post(save_goal))
         .route(ROUTE_SETTINGS_REASONING, post(save_reasoning))
         .route(ROUTE_SETTINGS_STREAMING, post(save_streaming))
         .route(ROUTE_SETTINGS_QUOTA, post(save_quota))
@@ -1190,10 +1188,6 @@ fn build_settings_view(state: &AppState) -> Result<SettingsView, FormError> {
     view.workboard_default_project =
         crate::workboard::default_project(engine.db()).unwrap_or_default();
     view.search_scope_default = crate::search::stored_scope(engine.db());
-    // The objective every turn carries until it is cleared. Read through
-    // `crate::goal` so the page shows exactly what a turn would be given, rather
-    // than a second copy of the same rule that can drift from it.
-    view.goal_objective = crate::goal::stored(engine.db()).unwrap_or_default();
     view.greeting_model = engine
         .setting(crate::greeting::SETTING_GREETING_MODEL)
         .map_err(|error| form_error(&error))?
@@ -5674,7 +5668,6 @@ async fn save_device_listen(
 const SAVED_DEVICE: &str = "/dashboard/settings?saved=device";
 const SAVED_PERMISSIONS: &str = "/dashboard/settings?saved=permissions";
 const SAVED_PERSONA: &str = "/dashboard/settings?saved=persona";
-const SAVED_GOAL: &str = "/dashboard/settings?saved=goal";
 
 /// The group named by `?saved=`, when it names one this build knows.
 fn saved_group(uri: &Uri) -> Option<SettingsGroup> {
@@ -5689,7 +5682,6 @@ fn saved_group(uri: &Uri) -> Option<SettingsGroup> {
             "workspace" => Some(SettingsGroup::Workspace),
             "permissions" => Some(SettingsGroup::Permissions),
             "persona" => Some(SettingsGroup::Persona),
-            "goal" => Some(SettingsGroup::Goal),
             "greeting" => Some(SettingsGroup::Greeting),
             "schedules" => Some(SettingsGroup::Schedules),
             "skills" => Some(SettingsGroup::Skills),
@@ -8913,75 +8905,6 @@ async fn save_persona(
     see_other(SAVED_PERSONA)
 }
 
-/// The body ceiling for the objective form: twice the accepted text, which leaves
-/// room for the field name and the action button without leaving room for an
-/// accidental paste of somebody's whole notebook.
-const GOAL_BODY_BYTES: usize = crate::goal::MAX_OBJECTIVE_CHARS * 8;
-
-/// `POST /dashboard/settings/goal` - the objective every turn carries.
-///
-/// Two ways in and one rule: the textarea saves what it holds, and the Clear button
-/// asks for the empty state. Saving an empty box is also a clear, so the two cannot
-/// disagree about what "no goal" looks like.
-///
-/// The audit line carries the length and whether a goal is set, never the objective
-/// itself: the text is the operator's plan, and a settings log is not where a plan
-/// belongs. The same reasoning the persona write uses.
-async fn save_goal(
-    State(state): State<AppState>,
-    Extension(request_id): Extension<RequestId>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    let as_html = wants_html(&headers);
-    if !session_valid(&state, &headers) {
-        return no_dashboard_session(&headers, &request_id.0);
-    }
-    let fields = match read_fields_within(&headers, body, GOAL_BODY_BYTES).await {
-        Ok(fields) => fields,
-        Err(error) => return fail_settings(&state, as_html, error),
-    };
-
-    let clearing = field(&fields, "goal_action").trim() == "clear";
-    let objective = if clearing {
-        String::new()
-    } else {
-        field(&fields, "goal_text").trim().to_owned()
-    };
-    let characters = objective.chars().count();
-    if characters > crate::goal::MAX_OBJECTIVE_CHARS {
-        return fail_settings(
-            &state,
-            as_html,
-            FormError::new(
-                Some("goal_text"),
-                "goal_too_long",
-                format!(
-                    "the objective is {characters} characters and the limit is {}",
-                    crate::goal::MAX_OBJECTIVE_CHARS
-                ),
-            ),
-        );
-    }
-
-    if let Err(error) = store::settings_put(state.engine.db(), crate::goal::SETTING, &objective) {
-        return store_failure(&request_id.0, crate::goal::SETTING, error);
-    }
-    // A greeting must not resume the work, so clearing the goal is the only thing
-    // that stops it: the page says as much, and the notice below repeats it rather
-    // than leaving the operator to guess why turns went quiet.
-    let detail = format!("set={}; characters={characters}", !objective.is_empty());
-    if let Err(error) = state
-        .engine
-        .auth()
-        .audit("loopback", "settings.goal", Some(&detail))
-    {
-        return audit_failure(&request_id.0, "settings.goal", error);
-    }
-
-    see_other(SAVED_GOAL)
-}
-
 /// A permission refusal in the words of the dashboard, not the wizard.
 ///
 /// The engine's `full` message says "onboarding cannot select", which is the
@@ -10645,40 +10568,41 @@ fn set_memory(
 
 /// `/goal <objective>`, `/goal status`, `/goal stop` on the browser lane.
 ///
-/// The same three answers the phone gets, against the same `settings` row, because
-/// a goal is one objective for the whole daemon and not a per-surface note. What
-/// differs is what happens next: the device lane also starts the turn that begins
-/// the work, and this lane does not, because a command here is answered before a
-/// turn exists. The objective is stored, and the next message is the one that
-/// carries it. Saying so is better than letting the operator type a goal and watch
-/// nothing happen.
+/// A goal is a property of the conversation the command was typed in, the way a slash command
+/// is in every other harness: it is stored on that conversation's row, carried by that
+/// conversation's turns, and invisible to every other one. `current` is that conversation. What
+/// differs from the phone is what happens next: the device lane also starts the turn that begins
+/// the work, and this lane does not, because a command here is answered before a turn exists. The
+/// objective is stored, and the next message in this conversation is the one that carries it.
+/// Saying so is better than letting the operator type a goal and watch nothing happen.
 fn set_goal(
     state: &AppState,
     current: &str,
     argument: &str,
 ) -> Result<(String, String), FormError> {
     let argument = argument.trim();
+    let write_failed = |error: crate::db::DbError| {
+        FormError::new(None, "settings_write_failed", error.to_string())
+    };
     match argument {
         "" | "status" => Ok((
             current.to_owned(),
-            match crate::goal::stored(state.engine.db()) {
+            match crate::goal::stored(state.engine.db(), current) {
                 Some(objective) => format!(
-                    "Working toward: {objective}\nEvery message carries it, except a greeting."
+                    "Working toward: {objective}
+This conversation carries it, except on a \
+                     greeting. No other conversation does."
                 ),
-                None => "No goal is set. `/goal <objective>` sets one.".to_owned(),
+                None => {
+                    "No goal is set in this conversation. `/goal <objective>` sets one.".to_owned()
+                }
             },
         )),
         "stop" | "clear" => {
-            if let Err(error) = store::settings_put(state.engine.db(), crate::goal::SETTING, "") {
-                return Err(FormError::new(
-                    None,
-                    "settings_write_failed",
-                    error.to_string(),
-                ));
-            }
+            crate::goal::clear(state.engine.db(), current).map_err(write_failed)?;
             Ok((
                 current.to_owned(),
-                "Goal cleared. Messages no longer carry it.".to_owned(),
+                "Goal cleared. This conversation no longer carries it.".to_owned(),
             ))
         }
         objective => {
@@ -10693,20 +10617,21 @@ fn set_goal(
                     ),
                 ));
             }
-            if let Err(error) =
-                store::settings_put(state.engine.db(), crate::goal::SETTING, objective)
-            {
-                return Err(FormError::new(
-                    None,
-                    "settings_write_failed",
-                    error.to_string(),
+            let stored =
+                crate::goal::set(state.engine.db(), current, objective).map_err(write_failed)?;
+            if !stored {
+                return Ok((
+                    current.to_owned(),
+                    "There is no such conversation, so no goal was set.".to_owned(),
                 ));
             }
             Ok((
                 current.to_owned(),
                 format!(
-                    "Working toward: {objective}\nEvery message from here carries it, and the \
-                     turn is allowed a longer round budget. `/goal stop` clears it."
+                    "Working toward: {objective}
+Every message in this conversation from here \
+                     carries it, and the turn is allowed a longer round budget. Other \
+                     conversations are not affected. `/goal stop` clears it."
                 ),
             ))
         }
@@ -12081,9 +12006,9 @@ fn spawn_turn(
     );
     // The objective this turn carries, when one is set and the message is not
     // only a greeting. Both readings come from `crate::goal`, the same seam the
-    // device lane uses, so a `/goal` set on the phone reaches this browser and a
-    // gate fixed once is fixed on both surfaces.
-    let goal = crate::goal::for_turn(state.engine.db(), &question);
+    // device lane uses, so a gate fixed once is fixed on both surfaces. The goal is the one
+    // set on THIS conversation: another chat, a cron turn or a trigger never carries it.
+    let goal = crate::goal::for_turn(state.engine.db(), Some(&conversation), &question);
     // The raise is conditional: an ordinary question keeps the operator's budget,
     // and only a message that names a long job is lifted, as far as the ceiling
     // setting allows. The goal block in the prompt is unchanged by this.

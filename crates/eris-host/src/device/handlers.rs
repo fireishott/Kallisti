@@ -813,10 +813,6 @@ pub async fn create_turn(
 // Slash commands over /v1
 // ---------------------------------------------------------------------------
 
-/// The setting a goal lives in, re-exported from [`crate::goal`] so this listener
-/// and the browser cannot name two different rows.
-pub const GOAL_SETTING: &str = crate::goal::SETTING;
-
 /// Answer a message that is a slash command.
 ///
 /// No provider is called and no token is spent: the reply is written as the
@@ -836,6 +832,7 @@ pub const GOAL_SETTING: &str = crate::goal::SETTING;
 fn run_command(
     service: &DeviceService,
     device_id: &str,
+    conversation: Option<&str>,
     text: &str,
     command: &crate::commands::Command,
     idempotency_key: Option<&str>,
@@ -877,22 +874,31 @@ fn run_command(
                     }
                 }
             }
-            // The objective every turn in this daemon works toward, until it is
-            // stopped or replaced. Stored as one setting rather than a table: a
-            // goal is one line of text and a cap, and a table for that would be a
-            // migration for nothing.
+            // The objective of THIS conversation, until it is stopped or replaced. A slash command
+            // is a command to the session it was typed in, so the goal is stored on that
+            // conversation's own row and no other conversation, job or surface reads it.
             "goal" => {
                 let engine = service.engine();
                 let argument = command.argument.trim();
+                // A phone that did not name a conversation has been given a fresh one by the
+                // caller; with none at all there is nowhere for a goal to live.
+                let Some(conversation) = conversation else {
+                    return DeviceError::conversation_not_found().into_response();
+                };
                 match argument {
-                    "" | "status" => match engine.setting(GOAL_SETTING) {
-                        Ok(Some(objective)) if !objective.trim().is_empty() => format!(
-                            "Working toward: {objective}\nTurns carry it until `/goal stop`."
+                    "" | "status" => match crate::goal::stored(engine.db(), conversation) {
+                        Some(objective) => format!(
+                            "Working toward: {objective}
+This conversation carries it until \
+                             `/goal stop`. No other conversation does."
                         ),
-                        _ => "No goal is set. `/goal <objective>` sets one.".to_owned(),
+                        None => {
+                            "No goal is set in this conversation. `/goal <objective>` sets one."
+                                .to_owned()
+                        }
                     },
-                    "stop" | "clear" => match engine.set_setting(GOAL_SETTING, "") {
-                        Ok(()) => "Goal cleared. Turns no longer carry it.".to_owned(),
+                    "stop" | "clear" => match crate::goal::clear(engine.db(), conversation) {
+                        Ok(_) => "Goal cleared. This conversation no longer carries it.".to_owned(),
                         Err(error) => {
                             return DeviceError::db_unavailable(format!(
                                 "cannot clear the goal: {error}"
@@ -900,12 +906,15 @@ fn run_command(
                             .into_response();
                         }
                     },
-                    objective => match engine.set_setting(GOAL_SETTING, objective) {
-                        Ok(()) => format!(
-                            "Goal set: {objective}\nEvery turn from here carries it and is told \
-                             to work until it is done or it runs out of rounds, then report what \
-                             is left. `/goal stop` clears it."
+                    objective => match crate::goal::set(engine.db(), conversation, objective) {
+                        Ok(true) => format!(
+                            "Goal set: {objective}
+Every turn in this conversation from here \
+                             carries it and is told to work until it is done or it runs out of \
+                             rounds, then report what is left. Other conversations are not \
+                             affected. `/goal stop` clears it."
                         ),
+                        Ok(false) => return DeviceError::conversation_not_found().into_response(),
                         Err(error) => {
                             return DeviceError::db_unavailable(format!(
                                 "cannot store the goal: {error}"
@@ -8444,9 +8453,26 @@ pub(crate) async fn create_turn_with(
                 && argument != "stop"
                 && argument != "clear"
             {
-                if let Err(error) = service.engine().set_setting(GOAL_SETTING, &argument) {
-                    return DeviceError::db_unavailable(format!("cannot store the goal: {error}"))
+                // The goal belongs to the conversation this turn files into, and to no other.
+                // `conversation` is always `Some` here: a device turn without one has just had
+                // one created for it.
+                let stored = match conversation.as_deref() {
+                    Some(conversation) => {
+                        crate::goal::set(service.engine().db(), conversation, &argument)
+                    }
+                    None => Ok(false),
+                };
+                match stored {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return DeviceError::conversation_not_found().into_response();
+                    }
+                    Err(error) => {
+                        return DeviceError::db_unavailable(format!(
+                            "cannot store the goal: {error}"
+                        ))
                         .into_response();
+                    }
                 }
                 // The operator's own words stay their row: the transcript keeps
                 // `/goal ...` exactly as typed, and only what the model is given
@@ -8461,7 +8487,14 @@ pub(crate) async fn create_turn_with(
             }
         }
         if !starts_a_turn {
-            return run_command(service, token.device_id(), &text, &command, idempotency_key);
+            return run_command(
+                service,
+                token.device_id(),
+                conversation.as_deref(),
+                &text,
+                &command,
+                idempotency_key,
+            );
         }
     }
 
