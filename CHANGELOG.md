@@ -25,6 +25,15 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **A long code block, diff or table no longer pushes an answer off the left edge.**
+  *(build 362)* Build 313 let wide blocks keep their natural width instead of scrolling,
+  and the frame around them reported that width rather than the screen's. One wide block
+  made the whole message wider than the display, the transcript centred it, and the
+  answer's first characters - and its footer - were cut off at the left. It showed on the
+  Duo's outer screen and on a plain iPhone Pro, because it depends on the content and not
+  the device. Wide blocks are laid out at their natural width and clipped to the column
+  the message was given, so nothing above them widens. They still register no scroll view.
+
 - **The picker could name a model and the daemon would bill a different provider.**
   *(build 351)* The Claude models are published by both the OAuth endpoint and the
   gateway, so the id alone did not say which one was meant - and the daemon resolved
@@ -2049,6 +2058,12 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 362
+
+- **A wide block in an answer no longer shifts the answer off the screen.** The phone
+  now clips a long code line, diff or table to the width of the message instead of
+  widening the message to fit it. No daemon change.
 
 ## 2.1.0 - build 361
 
