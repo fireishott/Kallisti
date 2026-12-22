@@ -90,21 +90,20 @@ struct SettingsScreen: View {
                         turnFooterSection
                         agentToolsSection
                         voiceSection
-                        quorumSection
-                        // Notes is an iPad-width feature: the tab, the sync and
-                        // the editing defaults all point at a workspace a
-                        // narrow phone pane does not have.
+                        // Notes settings are on every device. The Notes tab is on every
+                        // device - a phone and a foldable open the same workspace, which
+                        // collapses to one column in a narrow pane - so its editing defaults
+                        // and its sync cadence have to be reachable from the same place. They
+                        // were hidden behind an iPad check, which left a Duo with a Notes tab
+                        // and no way to change how it behaves.
                         //
-                        // Build 272: back to the device idiom. Gating a Settings
-                        // section on width meant the section appeared and
-                        // disappeared inside a live `List` on every rotation and
-                        // every fold, which replaces structure rather than
-                        // resizing it. The idiom cannot change while the app runs,
-                        // so this is stable for the life of a session.
-                        if DeviceClass.isPad {
-                            notesDefaultsSection
-                            notesSection
-                        }
+                        // This is unconditional rather than width-dependent on purpose: a
+                        // section that appears and disappears inside a live `List` on every
+                        // rotation and fold replaces structure instead of resizing it
+                        // (build 272).
+                        notesDefaultsSection
+                        notesSection
+                        quorumSection
                         locationSection
                         privacySection
                         aboutSection

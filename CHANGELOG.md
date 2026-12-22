@@ -25,6 +25,12 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **The Notes settings are back on phones and foldables.** *(build 367)* The Notes
+  section (default lines, note width, line spacing) and Notes Sync (auto-sync, enrich with
+  AI, enrichment model, last sync) were only shown on an iPad, although the Notes tab is on
+  every device, so a Duo or an iPhone had Notes and no way to set it up. They are shown
+  everywhere, ahead of Quorum.
+
 - **Quorum works out who is speaking, and who is who.** *(build 366)* Names are caught as
   people are addressed or introduce themselves - "Thanks, Sam", "Dana, can you take that?",
   "I'm Priya" - and a Names heard strip shows them while the meeting is still running, with
@@ -2097,6 +2103,11 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 367 - 2026-12-22
+
+- **No daemon change.** The phone's Settings page now shows the Notes sections on every
+  device. The daemon is the same code as build 363.
 
 ## 2.1.0 - build 366 - 2026-12-22
 
