@@ -12,6 +12,39 @@ enum QuorumState: Equatable, Sendable {
     case summarising
 }
 
+/// What Settings lets the operator choose about meetings.
+struct QuorumPreferences: Sendable, Equatable {
+    /// Summarise as soon as the meeting ends.
+    var autoSummarise = true
+    /// Let the summary replace the default title.
+    var autoTitle = true
+    /// Carry on after an interruption ends, without waiting for a tap.
+    var autoResume = true
+    /// Seconds of audio per transcription chunk.
+    var chunkSeconds: TimeInterval = 20
+    /// Provider-qualified id for the summary turn, or nil to follow the chat model.
+    var summaryModel: String?
+
+    static let chunkChoices: [TimeInterval] = [10, 20, 30, 60]
+
+    init() {}
+
+    init(_ settings: UserSettings) {
+        autoSummarise = settings.quorumAutoSummarise
+        autoTitle = settings.quorumAutoTitle
+        autoResume = settings.quorumAutoResume
+        chunkSeconds = max(5, min(settings.quorumChunkSeconds, 120))
+        if let name = settings.quorumSummaryModelName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            if let provider = settings.quorumSummaryProvider?.trimmingCharacters(in: .whitespacesAndNewlines), !provider.isEmpty,
+               !name.contains("/") {
+                summaryModel = "\(provider)/\(name)"
+            } else {
+                summaryModel = name
+            }
+        }
+    }
+}
+
 /// Owns the meeting in progress and the saved ones.
 ///
 /// Audio comes in as chunks from a recorder, each chunk is transcribed by the daemon in the
@@ -41,6 +74,12 @@ final class QuorumStore {
     private let summariser: any QuorumSummarising
     /// A reason the meeting cannot start, or nil. The container supplies "no daemon is paired".
     private let readiness: @MainActor () -> String?
+    /// Read at the moment each meeting starts and ends, so a change in Settings applies to the
+    /// next meeting without rebuilding the store.
+    private let preferences: @MainActor () -> QuorumPreferences
+    /// Called when a meeting starts or ends, so the rest of the app can react: the voice
+    /// conversation cannot start while the microphone is in use for one.
+    var onActiveChanged: (@MainActor () -> Void)?
     private let logger = Logger(subsystem: "net.fihonline.kallisti", category: "QuorumStore")
 
     private var chunkContinuation: AsyncStream<QuorumAudioChunk>.Continuation?
@@ -48,19 +87,27 @@ final class QuorumStore {
     private var tickTask: Task<Void, Never>?
     private var runStartedAt: Date?
     private var elapsedBeforeRun: TimeInterval = 0
+    /// Why the recorder is paused, so only an interruption that ends is resumed on its own.
+    private var pausedByInterruption = false
+    /// Chunks the daemon could not be reached for, tried again as soon as one gets through
+    /// and once more when the meeting ends. Kept in memory: a meeting in a lift or a tunnel
+    /// loses nothing so long as the app stays alive, which a recording app does.
+    private var deferredChunks: [QuorumAudioChunk] = []
 
     init(
         repository: QuorumRepository = QuorumRepository(),
         recorder: any QuorumRecording,
         transcriber: any QuorumTranscribing,
         summariser: any QuorumSummarising,
-        readiness: @escaping @MainActor () -> String? = { nil }
+        readiness: @escaping @MainActor () -> String? = { nil },
+        preferences: @escaping @MainActor () -> QuorumPreferences = { QuorumPreferences() }
     ) {
         self.repository = repository
         self.recorder = recorder
         self.transcriber = transcriber
         self.summariser = summariser
         self.readiness = readiness
+        self.preferences = preferences
     }
 
     // MARK: Derived
@@ -106,6 +153,7 @@ final class QuorumStore {
 
         do {
             try recorder.start(
+                chunkSeconds: preferences().chunkSeconds,
                 onChunk: { [weak self] chunk in self?.chunkContinuation?.yield(chunk) },
                 onEvent: { [weak self] event in self?.handle(event) }
             )
@@ -122,7 +170,10 @@ final class QuorumStore {
         elapsedBeforeRun = 0
         runStartedAt = now
         state = .recording
+        pausedByInterruption = false
+        deferredChunks = []
         startTicking()
+        onActiveChanged?()
         consumerTask = Task { [weak self] in
             for await chunk in stream {
                 guard let self else { return }
@@ -135,6 +186,7 @@ final class QuorumStore {
         guard state == .recording else { return }
         recorder.pause()
         freezeClock()
+        pausedByInterruption = false
         state = .paused
     }
 
@@ -147,6 +199,7 @@ final class QuorumStore {
             return
         }
         statusMessage = nil
+        pausedByInterruption = false
         runStartedAt = Date()
         state = .recording
     }
@@ -165,9 +218,11 @@ final class QuorumStore {
         }
         chunkContinuation?.finish()
         chunkContinuation = nil
-        // Wait for every chunk, in order, to come back from the daemon.
+        // Wait for every chunk, in order, to come back from the daemon, then give anything the
+        // daemon could not be reached for one last try.
         await consumerTask?.value
         consumerTask = nil
+        await retryDeferred(final: true)
         level = -160
 
         guard var meeting = activeMeeting else {
@@ -183,6 +238,11 @@ final class QuorumStore {
             return
         }
 
+        guard preferences().autoSummarise else {
+            statusMessage = "Saved. Open the meeting and tap Summarise to make the summary."
+            finishActive(meeting)
+            return
+        }
         state = .summarising
         await runSummary(for: meeting.id, source: meeting)
         finishActive(activeMeeting ?? meeting)
@@ -195,18 +255,33 @@ final class QuorumStore {
         activeMeeting = nil
         elapsed = 0
         state = .idle
+        pausedByInterruption = false
+        deferredChunks = []
+        onActiveChanged?()
     }
 
     // MARK: Chunks
 
     private func transcribe(_ chunk: QuorumAudioChunk) async {
+        // Keep the app running while this chunk is on the wire, even if the operator has just
+        // switched apps or locked the phone.
+        let background = QuorumBackgroundTask.begin("quorum-chunk")
+        defer { QuorumBackgroundTask.end(background) }
+        if await send(chunk) {
+            await retryDeferred(final: false)
+        }
+    }
+
+    /// Send one chunk. True when the daemon answered, whether or not there was speech in it;
+    /// false when it could not be reached, in which case the chunk is kept for another go.
+    private func send(_ chunk: QuorumAudioChunk, maxAttempts: Int = 3) async -> Bool {
         var attempts = 0
         while true {
             attempts += 1
             do {
                 let text = try await transcriber.transcribe(wavData: chunk.wavData)
                 if !text.isEmpty { append(text: text, at: chunk.startOffset) }
-                return
+                return true
             } catch let error as DaemonASRService.DaemonASRError {
                 if case let .refused(status, _) = error {
                     switch status {
@@ -214,31 +289,61 @@ final class QuorumStore {
                         // The chunker should never produce one this large. Record it, drop it,
                         // and keep the meeting going.
                         logger.error("chunk \(chunk.index) refused 413 stt_too_large at \(chunk.wavData.count) bytes")
-                        return
+                        return true
                     case 503:
                         blockedReason = "The daemon has no speech engine configured, so a meeting cannot be transcribed. Set one up on the host, then start again."
                         stopForBlock()
-                        return
+                        return true
                     case 400:
-                        return                       // stt_empty: nothing in the clip, nothing to retry
+                        return true                  // stt_empty: nothing in the clip, nothing to retry
                     default:
                         break
                     }
                 }
-                if error.isTransient, attempts < 3 {
+                if error.isTransient, attempts < maxAttempts {
                     try? await Task.sleep(for: .seconds(Double(attempts) * 2))
                     continue
                 }
-                reportChunkFailure(chunk, error)
-                return
+                keepForLater(chunk, error)
+                return false
             } catch {
-                if attempts < 3 {
+                if attempts < maxAttempts {
                     try? await Task.sleep(for: .seconds(Double(attempts) * 2))
                     continue
                 }
-                reportChunkFailure(chunk, error)
-                return
+                keepForLater(chunk, error)
+                return false
             }
+        }
+    }
+
+    /// The daemon could not be reached for this chunk. Keep the audio and say so; it is tried
+    /// again when a later chunk gets through and once more when the meeting ends.
+    private func keepForLater(_ chunk: QuorumAudioChunk, _ error: Error) {
+        logger.error("chunk \(chunk.index) kept for later: \(error.localizedDescription, privacy: .public)")
+        if !deferredChunks.contains(where: { $0.index == chunk.index }) {
+            deferredChunks.append(chunk)
+        }
+        statusMessage = "The daemon is not answering. Recording continues, and \(deferredChunks.count) stretch(es) will be transcribed when it is back."
+    }
+
+    /// Try the chunks that could not be sent. A `final` pass is the end of the meeting: what
+    /// still fails is reported as untranscribed instead of kept.
+    private func retryDeferred(final: Bool) async {
+        guard !deferredChunks.isEmpty else { return }
+        let waiting = deferredChunks
+        deferredChunks = []
+        var failed: [QuorumAudioChunk] = []
+        for chunk in waiting {
+            if await send(chunk, maxAttempts: final ? 3 : 1) == false {
+                failed.append(chunk)
+            }
+        }
+        deferredChunks = final ? [] : failed
+        if final, !failed.isEmpty {
+            for chunk in failed { reportChunkFailure(chunk, QuorumError.chunkUnsent) }
+        } else if failed.isEmpty, statusMessage?.hasPrefix("The daemon is not answering") == true {
+            statusMessage = nil
         }
     }
 
@@ -272,14 +377,29 @@ final class QuorumStore {
     }
 
     private func handle(_ event: QuorumRecorderEvent) {
-        guard state == .recording else { return }
-        freezeClock()
-        state = .paused
         switch event {
         case .interrupted:
-            statusMessage = "Recording paused: something else took the microphone. Tap Resume when it is free."
+            guard state == .recording else { return }
+            freezeClock()
+            pausedByInterruption = true
+            state = .paused
+            statusMessage = preferences().autoResume
+                ? "Recording paused: something else took the microphone. It resumes by itself when it is free, or tap Resume."
+                : "Recording paused: something else took the microphone. Tap Resume when it is free."
+        case let .interruptionEnded(shouldResume):
+            guard state == .paused, pausedByInterruption else { return }
+            if shouldResume, preferences().autoResume {
+                resume()
+                if state == .recording { statusMessage = nil }
+            } else {
+                statusMessage = "Recording paused: something else took the microphone. Tap Resume when it is free."
+            }
         case .inputLost:
-            statusMessage = "Recording paused: the microphone that was recording went away. Tap Resume to continue on the current one."
+            guard state == .recording else { return }
+            freezeClock()
+            pausedByInterruption = false
+            state = .paused
+            statusMessage = "Recording paused: there is no microphone to record from. Tap Resume to try again."
         }
     }
 
@@ -297,7 +417,11 @@ final class QuorumStore {
         defer { summarisingIDs.remove(id) }
         let prompt = QuorumSummaryPrompt.build(for: source)
         do {
-            let answer = try await summariser.answer(prompt: prompt, title: "Quorum: \(source.title)")
+            let answer = try await summariser.answer(
+                prompt: prompt,
+                title: "Quorum: \(source.title)",
+                model: preferences().summaryModel
+            )
             guard let parsed = QuorumSummaryParser.parse(answer) else {
                 // Not the agreed shape. Keep the transcript, leave the summary empty, and let
                 // the operator ask again. Guessing a shape would invent a record.
@@ -309,7 +433,8 @@ final class QuorumStore {
             updated.decisions = parsed.decisions
             updated.actionItems = parsed.actionItems
             updated.followUps = parsed.followUps
-            if let title = parsed.title, updated.title == Self.defaultTitle(for: updated.startedAt) {
+            if preferences().autoTitle, let title = parsed.title,
+               updated.title == Self.defaultTitle(for: updated.startedAt) {
                 updated.title = title
             }
             store(updated)

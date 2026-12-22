@@ -331,6 +331,7 @@
 		99B5CA7ACD9F6EEC2152338A /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D0E85C578FA0B36D6C830E /* PairingStore.swift */; };
 		99EAA458AED5DB543DA04D96 /* ErisHeraldClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6A5A0D2F21A1D97D86F5FF /* ErisHeraldClient.swift */; };
 		9C9F0232773541A4E56E2DDE /* UnicodeWidthData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072EEAFCBA8BCC60AC435666 /* UnicodeWidthData.swift */; };
+		9CA95CD38E70CB978D76844B /* QuorumRecordingBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 043D603EE3C55D15FF3E623C /* QuorumRecordingBanner.swift */; };
 		9D9F2AAFE1D10B37E4679A92 /* QuickNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E28B83D72484560697658A6 /* QuickNotesTests.swift */; };
 		9E3F9296FC818638403837AA /* ErisDaemonStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898FDAF9BFEB986501B4555D /* ErisDaemonStore.swift */; };
 		9EA9A5DE580CFFB4377F611A /* AppTemplateUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACBBDFC17C524E6138ACFFA /* AppTemplateUITestsLaunchTests.swift */; };
@@ -686,6 +687,7 @@
 		01ED8688A796199092AFB00C /* PushRegistrationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistrationCoordinator.swift; sourceTree = "<group>"; };
 		021C7940B11AB9FB0EA1728A /* LiveActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityService.swift; sourceTree = "<group>"; };
 		03625A5AC8D2AA5DC490DACC /* ExtensionsTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionsTerminal.swift; sourceTree = "<group>"; };
+		043D603EE3C55D15FF3E623C /* QuorumRecordingBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuorumRecordingBanner.swift; sourceTree = "<group>"; };
 		0473A4873DC804BD8E446ABA /* TranscriptRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptRow.swift; sourceTree = "<group>"; };
 		04C1BB5D9D59D3848F2A8159 /* GatewayStatusControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayStatusControl.swift; sourceTree = "<group>"; };
 		065485A962A6E192FA0E0EC1 /* StreamingUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingUpdate.swift; sourceTree = "<group>"; };
@@ -1999,6 +2001,7 @@
 				47809E10468FC61C62C46904 /* QuorumLiveView.swift */,
 				08F7D83BF7F78040CF068492 /* QuorumMeetingDetailView.swift */,
 				1CBC1C5BD525F36DA835D486 /* QuorumMeetingListView.swift */,
+				043D603EE3C55D15FF3E623C /* QuorumRecordingBanner.swift */,
 				67E40926DF89D66139500273 /* QuorumScreen.swift */,
 			);
 			path = Quorum;
@@ -3130,6 +3133,7 @@
 				F0EEC83832E73ED5C50DB7CD /* QuorumMeeting.swift in Sources */,
 				5E1755012824F1E879ABF331 /* QuorumMeetingDetailView.swift in Sources */,
 				1B8B8670D3AA61CDF270A19A /* QuorumMeetingListView.swift in Sources */,
+				9CA95CD38E70CB978D76844B /* QuorumRecordingBanner.swift in Sources */,
 				982B7BF4A2A559A504B456B3 /* QuorumRepository.swift in Sources */,
 				0927819EDE62964B1E8E6E26 /* QuorumScreen.swift in Sources */,
 				0A0EB7013408ABED107117D8 /* QuorumServices.swift in Sources */,
@@ -3332,7 +3336,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KallistiNotificationService/KallistiNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiNotificationService/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3378,7 +3382,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KallistiWidgets/KallistiWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3406,7 +3410,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = KallistiWatch/KallistiWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiWatch/Info.plist;
 				MARKETING_VERSION = 2.1.0;
@@ -3427,7 +3431,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = KallistiControls/KallistiControls.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiControls/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -3457,7 +3461,7 @@
 				CODE_SIGN_ENTITLEMENTS = Kallisti/Kallisti.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				ENABLE_TESTABILITY = YES;
 				INFOPLIST_FILE = Kallisti/Resources/Info.plist;
@@ -3507,7 +3511,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KallistiIntents/KallistiIntents.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiIntents/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3599,7 +3603,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = KallistiWatchWidgets/KallistiWatchWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				INFOPLIST_FILE = KallistiWatchWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -3645,7 +3649,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KallistiNotificationService/KallistiNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiNotificationService/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3759,7 +3763,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KallistiIntents/KallistiIntents.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiIntents/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3806,7 +3810,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KallistiWidgets/KallistiWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3874,7 +3878,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = KallistiWatch/KallistiWatch.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiWatch/Info.plist;
 				MARKETING_VERSION = 2.1.0;
@@ -3894,7 +3898,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = KallistiWatchWidgets/KallistiWatchWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				INFOPLIST_FILE = KallistiWatchWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -3991,7 +3995,7 @@
 				CODE_SIGN_ENTITLEMENTS = Kallisti/Kallisti.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				ENABLE_TESTABILITY = YES;
 				INFOPLIST_FILE = Kallisti/Resources/Info.plist;
@@ -4019,7 +4023,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = KallistiControls/KallistiControls.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 364;
+				CURRENT_PROJECT_VERSION = 365;
 				DEVELOPMENT_TEAM = 58U7UPFS53;
 				INFOPLIST_FILE = KallistiControls/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;

@@ -249,7 +249,8 @@ final class AppContainer {
                 }),
                 readiness: {
                     baseURL() == nil ? "No daemon is paired. Pair one in Settings to record a meeting." : nil
-                }
+                },
+                preferences: { [settingsStore] in QuorumPreferences(settingsStore.settings) }
             )
         }()
         let chatStoreRef = self.chatStore
@@ -1035,6 +1036,23 @@ final class AppContainer {
         }
         container.talkStore.onSessionStateChanged = { [weak container] in
             container?.updateWidgetData()
+        }
+        // A meeting holds the microphone, so a voice conversation cannot start while one is
+        // recording: the two would fight over the audio session and the meeting would lose
+        // out. The voice screen reads this through its readiness check and says why.
+        let voiceReadiness = container.talkStore.talkReadinessProvider
+        container.talkStore.talkReadinessProvider = { [weak container] in
+            if let container, container.quorumStore.isMeetingActive {
+                return (ready: false, blockedReason: "A meeting is recording. End it in Quorum before starting a voice conversation.")
+            }
+            if let voiceReadiness {
+                return await voiceReadiness()
+            }
+            return (ready: true, blockedReason: nil)
+        }
+        container.quorumStore.onActiveChanged = { [weak container] in
+            guard let container else { return }
+            Task { await container.talkStore.refreshReadiness() }
         }
         container.hostStore.onHostChanged = { [weak container] in
             guard let container else { return }

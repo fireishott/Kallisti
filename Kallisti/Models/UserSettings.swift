@@ -628,6 +628,23 @@ struct UserSettings: Codable, Hashable, Sendable {
     /// Multiplier on the ruled-line spacing. 1.4 is the roomier default.
     var notesLineSpacingScale: Double
 
+    // MARK: Quorum (meeting recorder)
+
+    /// Summarise a meeting as soon as it ends. Off saves the transcript and waits for the
+    /// Summarise button.
+    var quorumAutoSummarise: Bool
+    /// Let the summary replace the default "Meeting <date>" title.
+    var quorumAutoTitle: Bool
+    /// Carry on recording when a call, an alarm or Siri lets go of the microphone, instead of
+    /// waiting for a tap on Resume.
+    var quorumAutoResume: Bool
+    /// Seconds of audio per chunk sent for transcription. Shorter shows text sooner; longer
+    /// makes fewer requests.
+    var quorumChunkSeconds: Double
+    /// The model the summary turn runs on. `nil` follows the chat model.
+    var quorumSummaryModelName: String?
+    var quorumSummaryProvider: String?
+
     init(
         userName: String = "User",
         avatarInitials: String = "U",
@@ -670,7 +687,13 @@ struct UserSettings: Codable, Hashable, Sendable {
         notesEnrichmentProvider: String? = nil,
         notesDefaultLinesEnabled: Bool = true,
         notesCanvasWidthScale: Double = 1.0,
-        notesLineSpacingScale: Double = 1.4
+        notesLineSpacingScale: Double = 1.4,
+        quorumAutoSummarise: Bool = true,
+        quorumAutoTitle: Bool = true,
+        quorumAutoResume: Bool = true,
+        quorumChunkSeconds: Double = 20,
+        quorumSummaryModelName: String? = nil,
+        quorumSummaryProvider: String? = nil
     ) {
         self.userName = userName
         self.avatarInitials = avatarInitials
@@ -714,6 +737,12 @@ struct UserSettings: Codable, Hashable, Sendable {
         self.notesDefaultLinesEnabled = notesDefaultLinesEnabled
         self.notesCanvasWidthScale = notesCanvasWidthScale
         self.notesLineSpacingScale = notesLineSpacingScale
+        self.quorumAutoSummarise = quorumAutoSummarise
+        self.quorumAutoTitle = quorumAutoTitle
+        self.quorumAutoResume = quorumAutoResume
+        self.quorumChunkSeconds = quorumChunkSeconds
+        self.quorumSummaryModelName = quorumSummaryModelName
+        self.quorumSummaryProvider = quorumSummaryProvider
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -757,6 +786,12 @@ struct UserSettings: Codable, Hashable, Sendable {
         case notesDefaultLinesEnabled
         case notesCanvasWidthScale
         case notesLineSpacingScale
+        case quorumAutoSummarise
+        case quorumAutoTitle
+        case quorumAutoResume
+        case quorumChunkSeconds
+        case quorumSummaryModelName
+        case quorumSummaryProvider
     }
 
     init(from decoder: Decoder) throws {
@@ -809,6 +844,12 @@ struct UserSettings: Codable, Hashable, Sendable {
         notesDefaultLinesEnabled = try container.decodeIfPresent(Bool.self, forKey: .notesDefaultLinesEnabled) ?? true
         notesCanvasWidthScale = try container.decodeIfPresent(Double.self, forKey: .notesCanvasWidthScale) ?? 1.0
         notesLineSpacingScale = try container.decodeIfPresent(Double.self, forKey: .notesLineSpacingScale) ?? 1.4
+        quorumAutoSummarise = try container.decodeIfPresent(Bool.self, forKey: .quorumAutoSummarise) ?? true
+        quorumAutoTitle = try container.decodeIfPresent(Bool.self, forKey: .quorumAutoTitle) ?? true
+        quorumAutoResume = try container.decodeIfPresent(Bool.self, forKey: .quorumAutoResume) ?? true
+        quorumChunkSeconds = try container.decodeIfPresent(Double.self, forKey: .quorumChunkSeconds) ?? 20
+        quorumSummaryModelName = try container.decodeIfPresent(String.self, forKey: .quorumSummaryModelName)
+        quorumSummaryProvider = try container.decodeIfPresent(String.self, forKey: .quorumSummaryProvider)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -853,6 +894,12 @@ struct UserSettings: Codable, Hashable, Sendable {
         try container.encode(notesDefaultLinesEnabled, forKey: .notesDefaultLinesEnabled)
         try container.encode(notesCanvasWidthScale, forKey: .notesCanvasWidthScale)
         try container.encode(notesLineSpacingScale, forKey: .notesLineSpacingScale)
+        try container.encode(quorumAutoSummarise, forKey: .quorumAutoSummarise)
+        try container.encode(quorumAutoTitle, forKey: .quorumAutoTitle)
+        try container.encode(quorumAutoResume, forKey: .quorumAutoResume)
+        try container.encode(quorumChunkSeconds, forKey: .quorumChunkSeconds)
+        try container.encodeIfPresent(quorumSummaryModelName, forKey: .quorumSummaryModelName)
+        try container.encodeIfPresent(quorumSummaryProvider, forKey: .quorumSummaryProvider)
     }
 
     func applyingEnvironmentPolicy(

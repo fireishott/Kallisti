@@ -38,16 +38,25 @@ struct QuorumAudioChunker: Sendable {
     private var emittedFrames = 0
     private var nextIndex = 0
 
-    init(inputSampleRate: Double, chunkSeconds: TimeInterval = 20) {
+    /// - Parameter startOffset: seconds already recorded before this chunker took over, so
+    ///   a recorder that rebuilds its audio engine mid-meeting keeps one continuous timeline.
+    init(inputSampleRate: Double, chunkSeconds: TimeInterval = 20, startOffset: TimeInterval = 0) {
         precondition(inputSampleRate > 0, "a chunker needs a real sample rate")
         let bytesPerSecond = Self.outputSampleRate * 2
         let ceilingSeconds = Double(Self.maxChunkBytes - 44) / bytesPerSecond
         self.inputSampleRate = inputSampleRate
         self.chunkSeconds = min(max(chunkSeconds, 1), ceilingSeconds * 0.9)
+        self.emittedFrames = Int(max(0, startOffset) * inputSampleRate)
     }
 
     private var framesPerChunk: Int {
         max(1, Int(chunkSeconds * inputSampleRate))
+    }
+
+    /// Seconds from the start of the meeting to the end of the audio this chunker has been
+    /// given, including anything still pending or later dropped as too short to send.
+    var totalSeconds: TimeInterval {
+        Double(emittedFrames + pending.count) / inputSampleRate
     }
 
     /// Seconds of audio held back, not yet part of any chunk.

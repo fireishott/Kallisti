@@ -191,6 +191,11 @@ struct MainTabView: View {
                 iPhoneSessionDrawer(isOpen: $isSessionDrawerOpen)
             }
         }
+        // A meeting keeps recording while the operator uses any other tab. This strip says so
+        // and takes them back.
+        .overlay(alignment: .top) {
+            QuorumRecordingBanner()
+        }
     }
 
     @ViewBuilder

@@ -13,7 +13,7 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] - 2026-12-21
+## [2.1.0] - 2026-12-22
 
 The daemon answers where you told it to, and says what it actually did.
 
@@ -24,6 +24,18 @@ that was out of credits is now remembered and routed around, and the phone has a
 fallback at all, which it did not. Local models are held to what a tool result showed
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
+
+- **Quorum keeps recording while you use the rest of the app and other apps, and it has
+  settings.** *(build 365)* A strip across the top of every other tab shows that a meeting
+  is recording, with its time, a pause button, and a tap to go back. The recording survives
+  a call, an alarm, Siri, a headset connecting or leaving, and the chat screen's own
+  dictation and speech changing the audio route: the audio engine is rebuilt at the same
+  point in the meeting instead of going quiet, and a call or alarm that lets go of the
+  microphone resumes the meeting by itself. Audio the daemon could not be reached for is
+  kept and transcribed as soon as it answers, in meeting order. A voice conversation will not
+  start while a meeting is recording, and says why. Settings has a new Quorum section, like
+  Notes: summarise when a meeting ends, name it from the summary, resume after a call, how
+  often audio is sent for transcription, and which model writes the summary.
 
 - **The Talk tab is now Quorum, a meeting recorder.** *(build 364)* It records a meeting,
   sends the audio to your daemon in short chunks as it goes, and shows the transcript
@@ -2070,6 +2082,12 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 365 - 2026-12-22
+
+- **No daemon change.** The phone's meeting recorder (Quorum) now survives other tabs, other
+  apps and audio interruptions, and has a Settings section. The daemon is the same code as
+  build 363.
 
 ## 2.1.0 - build 364 - 2026-12-21
 

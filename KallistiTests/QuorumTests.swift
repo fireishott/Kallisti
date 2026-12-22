@@ -15,16 +15,19 @@ private final class FakeRecorder: QuorumRecording {
     var resumeCount = 0
     var stopCount = 0
     var tail: QuorumAudioChunk?
+    private(set) var chunkSecondsRequested: TimeInterval?
     private var onChunk: (@MainActor (QuorumAudioChunk) -> Void)?
     private(set) var onEvent: (@MainActor (QuorumRecorderEvent) -> Void)?
 
     func requestPermission() async -> Bool { permission }
 
     func start(
+        chunkSeconds: TimeInterval,
         onChunk: @escaping @MainActor (QuorumAudioChunk) -> Void,
         onEvent: @escaping @MainActor (QuorumRecorderEvent) -> Void
     ) throws {
         startCount += 1
+        chunkSecondsRequested = chunkSeconds
         self.onChunk = onChunk
         self.onEvent = onEvent
     }
@@ -40,8 +43,14 @@ private final class FakeRecorder: QuorumRecording {
 private final class FakeTranscriber: QuorumTranscribing {
     var calls = 0
     var failure: Error?
+    /// Fail this many calls, then answer.
+    var failFirst = 0
     func transcribe(wavData: Data) async throws -> String {
         calls += 1
+        if failFirst > 0 {
+            failFirst -= 1
+            throw DaemonASRService.DaemonASRError.unreachable
+        }
         if let failure { throw failure }
         return "said \(calls)"
     }
@@ -52,9 +61,11 @@ private final class FakeSummariser: QuorumSummarising {
     var reply: String
     var failure: Error?
     var prompts: [String] = []
+    var models: [String?] = []
     init(reply: String) { self.reply = reply }
-    func answer(prompt: String, title: String) async throws -> String {
+    func answer(prompt: String, title: String, model: String?) async throws -> String {
         prompts.append(prompt)
+        models.append(model)
         if let failure { throw failure }
         return reply
     }
@@ -255,14 +266,16 @@ struct QuorumTests {
         transcriber: FakeTranscriber,
         summariser: FakeSummariser,
         directory: URL,
-        readiness: @escaping @MainActor () -> String? = { nil }
+        readiness: @escaping @MainActor () -> String? = { nil },
+        preferences: @escaping @MainActor () -> QuorumPreferences = { QuorumPreferences() }
     ) -> QuorumStore {
         QuorumStore(
             repository: QuorumRepository(baseDirectory: directory),
             recorder: recorder,
             transcriber: transcriber,
             summariser: summariser,
-            readiness: readiness
+            readiness: readiness,
+            preferences: preferences
         )
     }
 
@@ -429,6 +442,187 @@ struct QuorumTests {
         for _ in 0..<50 where store.state != .idle { try await Task.sleep(for: .milliseconds(20)) }
         #expect(store.state == .idle, "the meeting stopped")
         #expect(recorder.stopCount == 1)
+    }
+
+    // 5b. Working in the background and beside other apps
+
+    @Test("A call that ends hands the microphone back and the meeting carries on by itself")
+    @MainActor
+    func interruptionEndedResumesAutomatically() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        let store = makeStore(
+            recorder: recorder, transcriber: FakeTranscriber(), summariser: FakeSummariser(reply: goodSummary), directory: dir
+        )
+        await store.startMeeting()
+        recorder.onEvent?(.interrupted)
+        #expect(store.state == .paused)
+        recorder.onEvent?(.interruptionEnded(shouldResume: true))
+        #expect(store.state == .recording, "the system said carrying on is expected, so it did")
+        #expect(recorder.resumeCount == 1)
+
+        // The system saying not to resume is respected.
+        recorder.onEvent?(.interrupted)
+        recorder.onEvent?(.interruptionEnded(shouldResume: false))
+        #expect(store.state == .paused)
+        #expect(store.statusMessage?.contains("Resume") == true)
+    }
+
+    @Test("A deliberate pause is not undone by an interruption ending")
+    @MainActor
+    func deliberatePauseStaysPaused() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        let store = makeStore(
+            recorder: recorder, transcriber: FakeTranscriber(), summariser: FakeSummariser(reply: goodSummary), directory: dir
+        )
+        await store.startMeeting()
+        store.pause()
+        recorder.onEvent?(.interruptionEnded(shouldResume: true))
+        #expect(store.state == .paused, "the operator paused it; only the operator resumes it")
+    }
+
+    @Test("Auto-resume off leaves the meeting paused after an interruption")
+    @MainActor
+    func autoResumeCanBeSwitchedOff() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        var preferences = QuorumPreferences()
+        preferences.autoResume = false
+        let store = makeStore(
+            recorder: recorder, transcriber: FakeTranscriber(), summariser: FakeSummariser(reply: goodSummary),
+            directory: dir, preferences: { preferences }
+        )
+        await store.startMeeting()
+        recorder.onEvent?(.interrupted)
+        recorder.onEvent?(.interruptionEnded(shouldResume: true))
+        #expect(store.state == .paused)
+        #expect(recorder.resumeCount == 0)
+    }
+
+    @Test("Audio the daemon could not be reached for is kept and transcribed when it answers")
+    @MainActor
+    func unreachableDaemonDoesNotLoseAudio() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        let transcriber = FakeTranscriber()
+        transcriber.failFirst = 3                       // the first chunk's three attempts
+        let store = makeStore(
+            recorder: recorder, transcriber: transcriber, summariser: FakeSummariser(reply: goodSummary), directory: dir
+        )
+        await store.startMeeting()
+        recorder.emit(makeChunk(0, at: 0))              // fails every attempt: kept
+        recorder.emit(makeChunk(1, at: 20))             // gets through; the first is retried behind it
+        await store.endMeeting()
+
+        let meeting = try #require(store.meetings.first)
+        #expect(meeting.transcript.count == 2, "both stretches are in the transcript")
+        #expect(meeting.transcript.map(\.startOffset) == [0, 20], "in meeting order, though the first arrived last")
+    }
+
+    @Test("Summarise-on-end can be switched off, and the model preference reaches the turn")
+    @MainActor
+    func summaryPreferences() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let off = FakeSummariser(reply: goodSummary)
+        var preferences = QuorumPreferences()
+        preferences.autoSummarise = false
+        let recorderOff = FakeRecorder()
+        let storeOff = makeStore(
+            recorder: recorderOff, transcriber: FakeTranscriber(), summariser: off, directory: dir, preferences: { preferences }
+        )
+        await storeOff.startMeeting()
+        recorderOff.emit(makeChunk(0, at: 0))
+        await storeOff.endMeeting()
+        #expect(off.prompts.isEmpty, "no summary turn was sent")
+        let kept = try #require(storeOff.meetings.first)
+        #expect(kept.summary == nil)
+        #expect(kept.transcript.count == 1)
+        #expect(storeOff.statusMessage?.contains("Summarise") == true)
+
+        let on = FakeSummariser(reply: goodSummary)
+        var modelled = QuorumPreferences()
+        modelled.summaryModel = "mm/MiniMax-M4"
+        modelled.autoTitle = false
+        let recorderOn = FakeRecorder()
+        let storeOn = makeStore(
+            recorder: recorderOn, transcriber: FakeTranscriber(), summariser: on, directory: dir, preferences: { modelled }
+        )
+        await storeOn.startMeeting()
+        #expect(recorderOn.chunkSecondsRequested == 20)
+        recorderOn.emit(makeChunk(0, at: 0))
+        await storeOn.endMeeting()
+        #expect(on.models == ["mm/MiniMax-M4"])
+        let titled = try #require(storeOn.meetings.first { $0.id != kept.id })
+        #expect(titled.title.hasPrefix("Meeting "), "auto-title off keeps the default title")
+    }
+
+    @Test("Settings turn into meeting preferences, with the provider in front of the model")
+    func preferencesFromSettings() {
+        var settings = UserSettings()
+        #expect(QuorumPreferences(settings) == QuorumPreferences(), "the defaults are the defaults")
+
+        settings.quorumAutoSummarise = false
+        settings.quorumChunkSeconds = 30
+        settings.quorumSummaryModelName = "MiniMax-M4"
+        settings.quorumSummaryProvider = "mm"
+        let preferences = QuorumPreferences(settings)
+        #expect(preferences.autoSummarise == false)
+        #expect(preferences.chunkSeconds == 30)
+        #expect(preferences.summaryModel == "mm/MiniMax-M4")
+
+        settings.quorumSummaryProvider = nil
+        #expect(QuorumPreferences(settings).summaryModel == "MiniMax-M4")
+        settings.quorumChunkSeconds = 9_999
+        #expect(QuorumPreferences(settings).chunkSeconds == 120, "clamped")
+    }
+
+    @Test("Settings written before Quorum existed still decode, with Quorum on its defaults")
+    func settingsRoundTripAndLegacy() throws {
+        var settings = UserSettings()
+        settings.quorumAutoResume = false
+        settings.quorumChunkSeconds = 60
+        settings.quorumSummaryModelName = "m"
+        settings.quorumSummaryProvider = "p"
+        let data = try JSONEncoder().encode(settings)
+        let back = try JSONDecoder().decode(UserSettings.self, from: data)
+        #expect(back.quorumAutoResume == false)
+        #expect(back.quorumChunkSeconds == 60)
+        #expect(back.quorumSummaryModelName == "m")
+        #expect(back.quorumSummaryProvider == "p")
+
+        // A stored blob with no Quorum keys at all.
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for key in json.keys where key.hasPrefix("quorum") { json.removeValue(forKey: key) }
+        let legacy = try JSONDecoder().decode(UserSettings.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(legacy.quorumAutoSummarise == true)
+        #expect(legacy.quorumAutoTitle == true)
+        #expect(legacy.quorumAutoResume == true)
+        #expect(legacy.quorumChunkSeconds == 20)
+        #expect(legacy.quorumSummaryModelName == nil)
+    }
+
+    @Test("A chunker taking over mid-meeting continues the timeline")
+    func chunkerContinuesTheTimeline() {
+        var first = QuorumAudioChunker(inputSampleRate: 16_000, chunkSeconds: 10)
+        _ = first.append([Float](repeating: 0.1, count: 16_000 * 25))     // two chunks and 5 s pending
+        #expect(abs(first.totalSeconds - 25) < 0.001)
+        let handover = first.totalSeconds
+        let tail = first.flush()
+        #expect(tail != nil)
+
+        // A rebuilt engine builds a new chunker at the same point.
+        var second = QuorumAudioChunker(inputSampleRate: 48_000, chunkSeconds: 10, startOffset: handover)
+        let chunks = second.append([Float](repeating: 0.1, count: 48_000 * 10))
+        #expect(chunks.count == 1)
+        #expect(abs(chunks[0].startOffset - 25) < 0.001, "the new chunk starts where the old audio ended")
+        #expect(abs(QuorumWAV.duration(of: chunks[0].wavData)! - 10) < 0.01, "and is resampled to the same rate")
     }
 
     // 6. The shell

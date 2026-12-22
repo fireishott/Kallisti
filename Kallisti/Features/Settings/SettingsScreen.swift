@@ -60,6 +60,7 @@ struct SettingsScreen: View {
     /// The note enrichment model picker, a sheet so its list keeps its scroll
     /// position while the page underneath re-renders.
     @State private var isNotesModelPickerPresented = false
+    @State private var isQuorumModelPickerPresented = false
     private let mimoKeychain = KeychainSecureStore(serviceName: "net.fihonline.kallisti.session")
     @Environment(ThemeManager.self) private var themeManager
     @Environment(GatewayControlService.self) private var gatewayControl
@@ -89,6 +90,7 @@ struct SettingsScreen: View {
                         turnFooterSection
                         agentToolsSection
                         voiceSection
+                        quorumSection
                         // Notes is an iPad-width feature: the tab, the sync and
                         // the editing defaults all point at a workspace a
                         // narrow phone pane does not have.
@@ -169,6 +171,19 @@ struct SettingsScreen: View {
                 onSelect: { provider, model in
                     settingsStore.settings.notesEnrichmentModelName = model
                     settingsStore.settings.notesEnrichmentProvider = provider
+                }
+            )
+        }
+        // The meeting summary model, chosen from the same catalogue.
+        .sheet(isPresented: $isQuorumModelPickerPresented) {
+            NotesModelPickerSheet(
+                models: modelStore.models,
+                selectedModelName: settingsStore.settings.quorumSummaryModelName,
+                selectedProvider: settingsStore.settings.quorumSummaryProvider,
+                title: "Summary model",
+                onSelect: { provider, model in
+                    settingsStore.settings.quorumSummaryModelName = model
+                    settingsStore.settings.quorumSummaryProvider = provider
                 }
             )
         }
@@ -3159,6 +3174,153 @@ struct SettingsScreen: View {
         }
     }
 
+    // MARK: - Quorum
+
+    /// How meetings are recorded and summarised. Unlike the Notes sections this one is on
+    /// every device: a meeting is recorded on the phone in the pocket.
+    private var quorumSection: some View {
+        SettingsSectionView(title: "Quorum") {
+            VStack(alignment: .leading, spacing: Design.Spacing.sm) {
+                quorumToggle(
+                    icon: "sparkles",
+                    title: "Summarise when a meeting ends",
+                    detail: "Off saves the transcript and waits for the Summarise button.",
+                    isOn: Binding(
+                        get: { settingsStore.settings.quorumAutoSummarise },
+                        set: { settingsStore.settings.quorumAutoSummarise = $0 }
+                    )
+                )
+
+                sectionDivider
+
+                quorumToggle(
+                    icon: "textformat",
+                    title: "Name meetings from the summary",
+                    detail: "Replaces the default date title with one the summary suggests.",
+                    isOn: Binding(
+                        get: { settingsStore.settings.quorumAutoTitle },
+                        set: { settingsStore.settings.quorumAutoTitle = $0 }
+                    )
+                )
+
+                sectionDivider
+
+                quorumToggle(
+                    icon: "phone.arrow.down.left",
+                    title: "Resume after a call or alarm",
+                    detail: "When something else lets go of the microphone, carry on without a tap.",
+                    isOn: Binding(
+                        get: { settingsStore.settings.quorumAutoResume },
+                        set: { settingsStore.settings.quorumAutoResume = $0 }
+                    )
+                )
+
+                sectionDivider
+
+                Menu {
+                    ForEach(QuorumPreferences.chunkChoices, id: \.self) { seconds in
+                        Button {
+                            settingsStore.settings.quorumChunkSeconds = seconds
+                        } label: {
+                            if Int(settingsStore.settings.quorumChunkSeconds) == Int(seconds) {
+                                Label("\(Int(seconds)) seconds", systemImage: "checkmark")
+                            } else {
+                                Text("\(Int(seconds)) seconds")
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: Design.Spacing.sm) {
+                        Image(systemName: "waveform.badge.mic")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Design.Brand.primary)
+                            .frame(width: 20, alignment: .center)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Transcribe every")
+                                .font(Design.Typography.callout)
+                                .foregroundStyle(Design.Colors.foreground)
+                            Text("Shorter shows text sooner. Longer makes fewer requests.")
+                                .font(Design.Typography.caption)
+                                .foregroundStyle(Design.Colors.secondaryForeground)
+                        }
+                        Spacer()
+                        Text("\(Int(settingsStore.settings.quorumChunkSeconds)) s")
+                            .font(Design.Typography.callout)
+                            .foregroundStyle(Design.Colors.secondaryForeground)
+                    }
+                    .frame(minHeight: Design.Size.minTapTarget)
+                    .contentShape(Rectangle())
+                }
+
+                sectionDivider
+
+                Button {
+                    isQuorumModelPickerPresented = true
+                } label: {
+                    HStack(spacing: Design.Spacing.sm) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Design.Brand.primary)
+                            .frame(width: 20, alignment: .center)
+                        Text("Summary model")
+                            .font(Design.Typography.callout)
+                            .foregroundStyle(Design.Colors.foreground)
+                        Spacer()
+                        Text(quorumModelLabel)
+                            .font(Design.Typography.callout)
+                            .foregroundStyle(Design.Colors.secondaryForeground)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Design.Colors.secondaryForeground)
+                    }
+                    .frame(minHeight: Design.Size.minTapTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .task {
+                    if modelStore.models.isEmpty {
+                        await modelStore.loadModels()
+                    }
+                }
+
+                Text("A meeting keeps recording while you use Chat or other apps. Audio is sent to your daemon for transcription; the transcript and summary are saved on this phone.")
+                    .font(Design.Typography.caption)
+                    .foregroundStyle(Design.Colors.secondaryForeground)
+            }
+        }
+    }
+
+    private func quorumToggle(icon: String, title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: Design.Spacing.sm) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Design.Brand.primary)
+                    .frame(width: 20, alignment: .center)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Design.Typography.callout)
+                        .foregroundStyle(Design.Colors.foreground)
+                    Text(detail)
+                        .font(Design.Typography.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                }
+            }
+            .frame(minHeight: Design.Size.minTapTarget)
+        }
+        .tint(Design.Brand.accent)
+    }
+
+    private var quorumModelLabel: String {
+        guard let name = settingsStore.settings.quorumSummaryModelName, !name.isEmpty else {
+            return "Default (chat model)"
+        }
+        if let provider = settingsStore.settings.quorumSummaryProvider, !provider.isEmpty {
+            return "\(provider)/\(name)"
+        }
+        return name
+    }
+
     // MARK: - Notes
 
     /// Editing defaults for the Notes workspace. Separate from Notes Sync so
@@ -4202,6 +4364,7 @@ private struct NotesModelPickerSheet: View {
     let models: [ModelStore.HeraldModel]
     let selectedModelName: String?
     let selectedProvider: String?
+    var title: String = "Enrichment model"
     /// `nil, nil` means follow the chat model.
     let onSelect: (String?, String?) -> Void
 
@@ -4276,7 +4439,7 @@ private struct NotesModelPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("Enrichment model")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter models")
             .toolbar {
