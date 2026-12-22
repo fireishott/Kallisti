@@ -9,6 +9,7 @@ struct QuorumLiveView: View {
         VStack(spacing: Design.Spacing.md) {
             header
             meter
+            heardNames
             transcript
             QuorumMessages()
             controlBar
@@ -71,6 +72,34 @@ struct QuorumLiveView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Input level")
         .accessibilityValue("\(Int(meterFraction * 100)) percent")
+    }
+
+    // MARK: Names heard
+
+    /// Who has been mentioned so far, found on the phone as the transcript arrives.
+    @ViewBuilder
+    private var heardNames: some View {
+        if !store.heardNames.isEmpty {
+            HStack(spacing: Design.Spacing.xs) {
+                Text("Names heard").brandEyebrow()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Design.Spacing.xs) {
+                        ForEach(store.heardNames, id: \.self) { name in
+                            Text(name)
+                                .font(Design.Typography.chip)
+                                .foregroundStyle(Design.Colors.foreground)
+                                .padding(.horizontal, Design.Spacing.sm)
+                                .padding(.vertical, Design.Spacing.xxs)
+                                .background(Design.Colors.surface, in: Capsule())
+                                .overlay(Capsule().stroke(Design.Colors.border, lineWidth: 1))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, Design.Spacing.lg)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Names heard: \(store.heardNames.joined(separator: ", "))")
+        }
     }
 
     // MARK: Transcript

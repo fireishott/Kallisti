@@ -45,6 +45,8 @@ private final class FakeTranscriber: QuorumTranscribing {
     var failure: Error?
     /// Fail this many calls, then answer.
     var failFirst = 0
+    /// What to say, in order, instead of "said N".
+    var script: [String] = []
     func transcribe(wavData: Data) async throws -> String {
         calls += 1
         if failFirst > 0 {
@@ -52,6 +54,7 @@ private final class FakeTranscriber: QuorumTranscribing {
             throw DaemonASRService.DaemonASRError.unreachable
         }
         if let failure { throw failure }
+        if !script.isEmpty { return script.removeFirst() }
         return "said \(calls)"
     }
 }
@@ -62,10 +65,14 @@ private final class FakeSummariser: QuorumSummarising {
     var failure: Error?
     var prompts: [String] = []
     var models: [String?] = []
+    /// When set, decides the reply from the prompt (so the speaker pass and the summary can
+    /// be answered differently).
+    var handler: ((String) -> String)?
     init(reply: String) { self.reply = reply }
     func answer(prompt: String, title: String, model: String?) async throws -> String {
         prompts.append(prompt)
         models.append(model)
+        if let handler { return handler(prompt) }
         if let failure { throw failure }
         return reply
     }
@@ -267,7 +274,12 @@ struct QuorumTests {
         summariser: FakeSummariser,
         directory: URL,
         readiness: @escaping @MainActor () -> String? = { nil },
-        preferences: @escaping @MainActor () -> QuorumPreferences = { QuorumPreferences() }
+        preferences: @escaping @MainActor () -> QuorumPreferences = {
+            // Older tests are about the summary; the speaker pass has its own tests.
+            var preferences = QuorumPreferences()
+            preferences.identifySpeakers = false
+            return preferences
+        }
     ) -> QuorumStore {
         QuorumStore(
             repository: QuorumRepository(baseDirectory: directory),
@@ -625,6 +637,283 @@ struct QuorumTests {
         #expect(abs(QuorumWAV.duration(of: chunks[0].wavData)! - 10) < 0.01, "and is resampled to the same rate")
     }
 
+    // 5c. Speakers and names
+
+    @Test("Names are caught and sorted into addressed, introduced and talked about")
+    func detectorClassifiesNames() {
+        let known = ["Sam", "Dana", "Priya", "Alex"]
+
+        let handoff = QuorumNameDetector.mentions(in: "Thanks, Sam. Dana, can you take the next item?", knownNames: known)
+        #expect(handoff == [
+            QuorumNameMention(name: "Sam", kind: .addressed),
+            QuorumNameMention(name: "Dana", kind: .addressed),
+        ])
+
+        let intro = QuorumNameDetector.mentions(in: "Hi everyone, I'm Priya from finance.", knownNames: known)
+        #expect(intro == [QuorumNameMention(name: "Priya", kind: .introduced)])
+
+        let thisIs = QuorumNameDetector.mentions(in: "Good morning, this is Dana.", knownNames: known)
+        #expect(thisIs == [QuorumNameMention(name: "Dana", kind: .introduced)])
+
+        let aboutSomeone = QuorumNameDetector.mentions(in: "Sam said the venue is confirmed.", knownNames: known)
+        #expect(aboutSomeone == [QuorumNameMention(name: "Sam", kind: .referred)])
+
+        let question = QuorumNameDetector.mentions(in: "What do you think, Alex?", knownNames: known)
+        #expect(question == [QuorumNameMention(name: "Alex", kind: .addressed)])
+
+        let overToYou = QuorumNameDetector.mentions(in: "Okay, over to you Priya.", knownNames: known)
+        #expect(overToYou == [QuorumNameMention(name: "Priya", kind: .addressed)])
+    }
+
+    @Test("Names the system's name finder misses are caught from how they are used")
+    func detectorCatchesWhatTheModelMisses() {
+        // No list of expected names here: this is the detector on its own.
+        let thanked = QuorumNameDetector.mentions(in: "Thanks, Priya. Marcus, can you take the budget item?")
+        #expect(thanked.map(\.name).contains("Priya"), "a name after a thank-you is caught")
+        #expect(thanked.contains(QuorumNameMention(name: "Priya", kind: .addressed)))
+        #expect(thanked.contains(QuorumNameMention(name: "Marcus", kind: .addressed)))
+        #expect(thanked.count == 2, "and nothing is counted twice")
+
+        #expect(QuorumNameDetector.mentions(in: "Okay, over to you Wei.") == [QuorumNameMention(name: "Wei", kind: .addressed)])
+        #expect(QuorumNameDetector.mentions(in: "Hi everyone, I am Dana from finance.") == [QuorumNameMention(name: "Dana", kind: .introduced)])
+
+        // Ordinary capitalised words are not names.
+        #expect(QuorumNameDetector.mentions(in: "Okay, Everyone, let's start. Thanks, Team. Sorry, can you repeat that?").isEmpty)
+    }
+
+    @Test("A name inside another word, or a day of the week, is not a person")
+    func detectorIgnoresLookAlikes() {
+        #expect(QuorumNameDetector.mentions(in: "See you on Monday, same time.", knownNames: []).isEmpty)
+        #expect(QuorumNameDetector.mentions(in: "The samples arrived and the dance was fun.", knownNames: ["Sam", "Dan"]).isEmpty,
+                "Sam is not inside samples")
+        #expect(QuorumNameDetector.mentions(in: "I told him Sam is away.", knownNames: ["Sam"]) ==
+                [QuorumNameMention(name: "Sam", kind: .referred)],
+                "'him' is not 'I'm'")
+        #expect(QuorumNameDetector.canonical("SAM") == "Sam")
+    }
+
+    @Test("A speaker answer is read, and nonsense in it is dropped")
+    func speakerParserReads() throws {
+        let raw = """
+        ```json
+        {"participants":[
+          {"label":"Speaker 1","name":"Dana","confidence":0.9,"evidence":"Introduced herself at 00:05"},
+          {"label":"Speaker 2","name":"sam","confidence":0.7,"evidence":"Answered when Dana said 'thanks, Sam'"},
+          {"label":"Speaker 3","name":null,"confidence":0}
+        ],
+        "segments":[{"id":0,"speaker":"Speaker 1"},{"id":1,"speaker":"Speaker 2"},{"id":2,"speaker":"Speaker 4"},{"id":99,"speaker":"Speaker 1"},{"id":"x","speaker":"Speaker 1"}]}
+        ```
+        """
+        let result = try #require(QuorumSpeakerParser.parse(raw, segmentCount: 3))
+        #expect(result.assignments == [0: "Speaker 1", 1: "Speaker 2", 2: "Speaker 4"], "an id outside the transcript is ignored")
+        let dana = try #require(result.participants.first { $0.label == "Speaker 1" })
+        #expect(dana.name == "Dana")
+        #expect(dana.confidence == 0.9)
+        #expect(result.participants.first { $0.label == "Speaker 2" }?.name == "Sam", "names are tidied")
+        #expect(result.participants.first { $0.label == "Speaker 3" }?.name == nil)
+        #expect(result.participants.contains { $0.label == "Speaker 4" }, "a label used but never described still exists")
+    }
+
+    @Test("Garbage and answers that assign nobody are not speaker results")
+    func speakerParserRefusesGarbage() {
+        #expect(QuorumSpeakerParser.parse("I think Sam spoke first.", segmentCount: 3) == nil)
+        #expect(QuorumSpeakerParser.parse("{}", segmentCount: 3) == nil)
+        #expect(QuorumSpeakerParser.parse(#"{"participants":[{"label":"Speaker 1","name":"Sam","confidence":1}],"segments":[]}"#, segmentCount: 3) == nil)
+    }
+
+    @Test("Two speakers given one name keep it only for the surer one")
+    func duplicateNameIsResolved() throws {
+        let raw = #"{"participants":[{"label":"Speaker 1","name":"Sam","confidence":0.4,"evidence":"a"},{"label":"Speaker 2","name":"Sam","confidence":0.9,"evidence":"b"}],"segments":[{"id":0,"speaker":"Speaker 1"},{"id":1,"speaker":"Speaker 2"}]}"#
+        let result = try #require(QuorumSpeakerParser.parse(raw, segmentCount: 2))
+        #expect(result.participants.first { $0.label == "Speaker 2" }?.name == "Sam")
+        #expect(result.participants.first { $0.label == "Speaker 1" }?.name == nil)
+    }
+
+    @Test("A guessed name is shown as a guess, a solid one as a name")
+    func participantDisplay() {
+        #expect(QuorumParticipant(label: "Speaker 1").display == "Speaker 1")
+        #expect(QuorumParticipant(label: "Speaker 1", name: "Sam", confidence: 0.9).display == "Sam")
+        #expect(QuorumParticipant(label: "Speaker 2", name: "Dana", confidence: 0.3).display == "Speaker 2 (maybe Dana)")
+    }
+
+    @Test("A name set by hand survives another speaker pass")
+    func manualNameIsNotOverwritten() {
+        var meeting = QuorumMeeting(title: "T", transcript: [
+            QuorumSegment(startOffset: 0, text: "one"), QuorumSegment(startOffset: 20, text: "two"),
+        ])
+        meeting.apply(QuorumSpeakerResult(
+            participants: [QuorumParticipant(label: "Speaker 1", name: "Sam", confidence: 0.6, evidence: "guess")],
+            assignments: [0: "Speaker 1", 1: "Speaker 2"]
+        ))
+        meeting.identify(speaker: "Speaker 1", as: "Samuel")
+        #expect(meeting.participants.first { $0.label == "Speaker 1" }?.confidence == 1)
+
+        meeting.apply(QuorumSpeakerResult(
+            participants: [QuorumParticipant(label: "Speaker 1", name: "Sam", confidence: 0.7)],
+            assignments: [0: "Speaker 1"]
+        ))
+        #expect(meeting.participants.first { $0.label == "Speaker 1" }?.name == "Samuel", "the operator knew better")
+        #expect(meeting.speakerName(for: meeting.transcript[0]) == "Samuel")
+        #expect(meeting.speakerName(for: meeting.transcript[1]) == "Speaker 2")
+    }
+
+    @Test("The transcript the summary is asked from carries who said what")
+    func transcriptTextCarriesNames() {
+        var meeting = QuorumMeeting(title: "T", transcript: [QuorumSegment(startOffset: 65, text: "Agreed.", speaker: "Speaker 1")])
+        meeting.participants = [QuorumParticipant(label: "Speaker 1", name: "Dana", confidence: 0.9)]
+        #expect(meeting.transcriptText == "[01:05] Dana: Agreed.")
+    }
+
+    @Test("Meetings saved before speakers existed still load")
+    func legacyMeetingDecodes() throws {
+        let legacy = """
+        {"id":"\(UUID().uuidString)","title":"Old","startedAt":"2026-12-20T10:00:00Z","duration":60,
+         "transcript":[{"id":"\(UUID().uuidString)","startOffset":0,"text":"hello"}],
+         "actionItems":[],"decisions":[],"followUps":[]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let meeting = try decoder.decode(QuorumMeeting.self, from: Data(legacy.utf8))
+        #expect(meeting.participants.isEmpty)
+        #expect(meeting.summary == nil)
+        #expect(meeting.transcript.count == 1)
+    }
+
+    @Test("The prompt tells the model the rule that makes names useful")
+    func speakerPromptStatesTheRules() {
+        let meeting = QuorumMeeting(title: "T", transcript: [
+            QuorumSegment(startOffset: 0, text: "Thanks, Sam."), QuorumSegment(startOffset: 20, text: "Happy to."),
+        ])
+        let prompt = QuorumSpeakerPrompt.build(
+            for: meeting,
+            hints: [(segment: 0, mention: QuorumNameMention(name: "Sam", kind: .addressed))],
+            knownNames: ["Dana"]
+        )
+        #expect(prompt.contains("[0] [00:00] Thanks, Sam."))
+        #expect(prompt.contains("segment 0: Sam was addressed"))
+        #expect(prompt.contains("NEXT one to speak"))
+        #expect(prompt.contains("Dana"))
+        #expect(prompt.contains(QuorumSpeakerPrompt.shape))
+    }
+
+    @Test("Names are shown live as the transcript arrives")
+    @MainActor
+    func heardNamesAppearLive() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        let transcriber = FakeTranscriber()
+        transcriber.script = ["Thanks, Sam. Sam, over to you.", "Dana said hello."]
+        var preferences = QuorumPreferences()
+        preferences.identifySpeakers = false
+        preferences.knownNames = ["Sam", "Dana"]
+        let store = makeStore(
+            recorder: recorder, transcriber: transcriber, summariser: FakeSummariser(reply: goodSummary),
+            directory: dir, preferences: { preferences }
+        )
+        await store.startMeeting()
+        recorder.emit(makeChunk(0, at: 0))
+        recorder.emit(makeChunk(1, at: 20))
+        for _ in 0..<100 where store.heardNames.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(store.heardNames == ["Sam", "Dana"], "most mentioned first")
+        await store.endMeeting()
+    }
+
+    @Test("When a meeting ends the speakers are worked out before the summary, and the summary uses their names")
+    @MainActor
+    func speakerPassThenSummary() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        let transcriber = FakeTranscriber()
+        transcriber.script = ["Hi, I'm Dana. Thanks everyone.", "Thanks, Dana. Sam here.", "Dana, can you send the notes?"]
+        let speakers = #"{"participants":[{"label":"Speaker 1","name":"Dana","confidence":0.9,"evidence":"Said I'm Dana"},{"label":"Speaker 2","name":"Sam","confidence":0.8,"evidence":"Said Sam here, after Dana was thanked"}],"segments":[{"id":0,"speaker":"Speaker 1"},{"id":1,"speaker":"Speaker 2"},{"id":2,"speaker":"Speaker 2"}]}"#
+        let summariser = FakeSummariser(reply: "")
+        summariser.handler = { prompt in
+            prompt.contains("who is speaking") ? speakers : goodSummary
+        }
+        var preferences = QuorumPreferences()
+        preferences.knownNames = ["Dana", "Sam"]
+        let store = makeStore(
+            recorder: recorder, transcriber: transcriber, summariser: summariser, directory: dir, preferences: { preferences }
+        )
+        await store.startMeeting()
+        recorder.emit(makeChunk(0, at: 0))
+        recorder.emit(makeChunk(1, at: 20))
+        recorder.emit(makeChunk(2, at: 40))
+        await store.endMeeting()
+
+        #expect(summariser.prompts.count == 2, "one speaker pass, one summary, in that order")
+        #expect(summariser.prompts[0].contains("who is speaking"))
+        #expect(summariser.prompts[0].contains("segment 0: Dana was introduced"), "what the phone heard is passed on")
+        #expect(summariser.prompts[1].contains("Dana: Hi, I'm Dana."), "the summary is asked from a transcript with names in it")
+        #expect(summariser.prompts[1].contains("Sam: Dana, can you send the notes?"))
+
+        let meeting = try #require(store.meetings.first)
+        #expect(meeting.participants.map(\.name) == ["Dana", "Sam"])
+        #expect(meeting.transcript.map(\.speaker) == ["Speaker 1", "Speaker 2", "Speaker 2"])
+        #expect(meeting.summary != nil)
+
+        let saved = try await QuorumRepository(baseDirectory: dir).loadMeetings()
+        #expect(saved.first?.participants.count == 2, "speakers are saved with the meeting")
+    }
+
+    @Test("A speaker pass that fails costs nothing: the transcript and the summary still arrive")
+    @MainActor
+    func failedSpeakerPassIsHarmless() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = FakeRecorder()
+        let summariser = FakeSummariser(reply: "")
+        summariser.handler = { prompt in prompt.contains("who is speaking") ? "no idea" : goodSummary }
+        var preferences = QuorumPreferences()
+        preferences.identifySpeakers = true
+        let store = makeStore(
+            recorder: recorder, transcriber: FakeTranscriber(), summariser: summariser, directory: dir, preferences: { preferences }
+        )
+        await store.startMeeting()
+        recorder.emit(makeChunk(0, at: 0))
+        recorder.emit(makeChunk(1, at: 20))
+        await store.endMeeting()
+        let meeting = try #require(store.meetings.first)
+        #expect(meeting.participants.isEmpty)
+        #expect(meeting.transcript.allSatisfy { $0.speaker == nil })
+        #expect(meeting.summary != nil, "the summary was still made")
+    }
+
+    @Test("The operator can say who a speaker is, and it is saved")
+    @MainActor
+    func renamingASpeaker() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let repository = QuorumRepository(baseDirectory: dir)
+        var meeting = QuorumMeeting(title: "T", transcript: [QuorumSegment(startOffset: 0, text: "hello", speaker: "Speaker 1")])
+        meeting.participants = [QuorumParticipant(label: "Speaker 1", name: "Sam", confidence: 0.4)]
+        try await repository.upsert(meeting)
+        let store = QuorumStore(
+            repository: repository, recorder: FakeRecorder(), transcriber: FakeTranscriber(),
+            summariser: FakeSummariser(reply: "")
+        )
+        await store.load()
+        await store.renameSpeaker(meetingID: meeting.id, label: "Speaker 1", to: "Samantha")
+        let saved = try #require(try await repository.loadMeetings().first)
+        #expect(saved.participants.first?.name == "Samantha")
+        #expect(saved.participants.first?.confidence == 1)
+        #expect(saved.speakerName(for: saved.transcript[0]) == "Samantha")
+    }
+
+    @Test("Speaker settings become preferences")
+    func speakerPreferencesFromSettings() {
+        var settings = UserSettings()
+        #expect(QuorumPreferences(settings).identifySpeakers)
+        #expect(QuorumPreferences(settings).knownNames.isEmpty)
+        settings.quorumIdentifySpeakers = false
+        settings.quorumKnownNames = " Sam, Dana ;Priya\n  "
+        let preferences = QuorumPreferences(settings)
+        #expect(preferences.identifySpeakers == false)
+        #expect(preferences.knownNames == ["Sam", "Dana", "Priya"])
+    }
+
     // 6. The shell
 
     @Test("The third tab and the iPad section are called Quorum, with the quote-bubble icon")
@@ -692,13 +981,17 @@ struct QuorumTests {
             startedAt: Date().addingTimeInterval(-3600),
             duration: 1_834,
             transcript: [
-                QuorumSegment(startOffset: 0, text: "Let's start with the launch checklist."),
-                QuorumSegment(startOffset: 24, text: "Venue is confirmed, catering is not."),
+                QuorumSegment(startOffset: 0, text: "Hi, I'm Dana. Let's start with the launch checklist. Sam, where are we on the venue?", speaker: "Speaker 1"),
+                QuorumSegment(startOffset: 24, text: "Venue is confirmed, catering is not.", speaker: "Speaker 2"),
             ],
             summary: "The group reviewed the launch checklist. The venue is confirmed and catering is open.",
             actionItems: [QuorumActionItem(text: "Confirm catering", owner: "Sam", due: "Thursday")],
             decisions: ["Ship on Friday"],
-            followUps: ["Confirm the venue contract"]
+            followUps: ["Confirm the venue contract"],
+            participants: [
+                QuorumParticipant(label: "Speaker 1", name: "Dana", confidence: 0.9, evidence: "Introduced herself at 00:00."),
+                QuorumParticipant(label: "Speaker 2", name: "Sam", confidence: 0.4, evidence: "Answered right after Dana asked Sam about the venue."),
+            ]
         ))
 
         let recorder = FakeRecorder()

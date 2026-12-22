@@ -644,6 +644,10 @@ struct UserSettings: Codable, Hashable, Sendable {
     /// The model the summary turn runs on. `nil` follows the chat model.
     var quorumSummaryModelName: String?
     var quorumSummaryProvider: String?
+    /// Work out who is speaking, and who they are, when a meeting ends.
+    var quorumIdentifySpeakers: Bool
+    /// People the operator expects in their meetings, separated by commas.
+    var quorumKnownNames: String
 
     init(
         userName: String = "User",
@@ -693,7 +697,9 @@ struct UserSettings: Codable, Hashable, Sendable {
         quorumAutoResume: Bool = true,
         quorumChunkSeconds: Double = 20,
         quorumSummaryModelName: String? = nil,
-        quorumSummaryProvider: String? = nil
+        quorumSummaryProvider: String? = nil,
+        quorumIdentifySpeakers: Bool = true,
+        quorumKnownNames: String = ""
     ) {
         self.userName = userName
         self.avatarInitials = avatarInitials
@@ -743,6 +749,8 @@ struct UserSettings: Codable, Hashable, Sendable {
         self.quorumChunkSeconds = quorumChunkSeconds
         self.quorumSummaryModelName = quorumSummaryModelName
         self.quorumSummaryProvider = quorumSummaryProvider
+        self.quorumIdentifySpeakers = quorumIdentifySpeakers
+        self.quorumKnownNames = quorumKnownNames
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -792,6 +800,8 @@ struct UserSettings: Codable, Hashable, Sendable {
         case quorumChunkSeconds
         case quorumSummaryModelName
         case quorumSummaryProvider
+        case quorumIdentifySpeakers
+        case quorumKnownNames
     }
 
     init(from decoder: Decoder) throws {
@@ -850,6 +860,8 @@ struct UserSettings: Codable, Hashable, Sendable {
         quorumChunkSeconds = try container.decodeIfPresent(Double.self, forKey: .quorumChunkSeconds) ?? 20
         quorumSummaryModelName = try container.decodeIfPresent(String.self, forKey: .quorumSummaryModelName)
         quorumSummaryProvider = try container.decodeIfPresent(String.self, forKey: .quorumSummaryProvider)
+        quorumIdentifySpeakers = try container.decodeIfPresent(Bool.self, forKey: .quorumIdentifySpeakers) ?? true
+        quorumKnownNames = try container.decodeIfPresent(String.self, forKey: .quorumKnownNames) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {
@@ -900,6 +912,8 @@ struct UserSettings: Codable, Hashable, Sendable {
         try container.encode(quorumChunkSeconds, forKey: .quorumChunkSeconds)
         try container.encodeIfPresent(quorumSummaryModelName, forKey: .quorumSummaryModelName)
         try container.encodeIfPresent(quorumSummaryProvider, forKey: .quorumSummaryProvider)
+        try container.encode(quorumIdentifySpeakers, forKey: .quorumIdentifySpeakers)
+        try container.encode(quorumKnownNames, forKey: .quorumKnownNames)
     }
 
     func applyingEnvironmentPolicy(

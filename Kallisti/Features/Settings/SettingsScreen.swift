@@ -3206,6 +3206,47 @@ struct SettingsScreen: View {
                 sectionDivider
 
                 quorumToggle(
+                    icon: "person.2.wave.2",
+                    title: "Identify speakers",
+                    detail: "Works out who is speaking and names people from how they are addressed and introduced.",
+                    isOn: Binding(
+                        get: { settingsStore.settings.quorumIdentifySpeakers },
+                        set: { settingsStore.settings.quorumIdentifySpeakers = $0 }
+                    )
+                )
+
+                if settingsStore.settings.quorumIdentifySpeakers {
+                    HStack(spacing: Design.Spacing.sm) {
+                        Image(systemName: "person.text.rectangle")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Design.Brand.primary)
+                            .frame(width: 20, alignment: .center)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("People you expect")
+                                .font(Design.Typography.callout)
+                                .foregroundStyle(Design.Colors.foreground)
+                            TextField(
+                                "Sam, Dana, Priya",
+                                text: Binding(
+                                    get: { settingsStore.settings.quorumKnownNames },
+                                    set: { settingsStore.settings.quorumKnownNames = $0 }
+                                ),
+                                axis: .vertical
+                            )
+                            .font(Design.Typography.callout)
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                            Text("Names to listen for, separated by commas. It helps spell and catch them; it never counts as proof anyone was there.")
+                                .font(Design.Typography.caption)
+                                .foregroundStyle(Design.Colors.secondaryForeground)
+                        }
+                    }
+                    .frame(minHeight: Design.Size.minTapTarget)
+                }
+
+                sectionDivider
+
+                quorumToggle(
                     icon: "phone.arrow.down.left",
                     title: "Resume after a call or alarm",
                     detail: "When something else lets go of the microphone, carry on without a tap.",

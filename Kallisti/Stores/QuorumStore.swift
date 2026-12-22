@@ -24,6 +24,12 @@ struct QuorumPreferences: Sendable, Equatable {
     var chunkSeconds: TimeInterval = 20
     /// Provider-qualified id for the summary turn, or nil to follow the chat model.
     var summaryModel: String?
+    /// Work out who is speaking when a meeting ends, and name the speakers where the
+    /// transcript allows.
+    var identifySpeakers = true
+    /// People the operator expects in their meetings. Helps the name detector and the model;
+    /// it is never taken as proof anyone was there.
+    var knownNames: [String] = []
 
     static let chunkChoices: [TimeInterval] = [10, 20, 30, 60]
 
@@ -34,6 +40,11 @@ struct QuorumPreferences: Sendable, Equatable {
         autoTitle = settings.quorumAutoTitle
         autoResume = settings.quorumAutoResume
         chunkSeconds = max(5, min(settings.quorumChunkSeconds, 120))
+        identifySpeakers = settings.quorumIdentifySpeakers
+        knownNames = settings.quorumKnownNames
+            .split(whereSeparator: { ",;\n".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         if let name = settings.quorumSummaryModelName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             if let provider = settings.quorumSummaryProvider?.trimmingCharacters(in: .whitespacesAndNewlines), !provider.isEmpty,
                !name.contains("/") {
@@ -67,6 +78,12 @@ final class QuorumStore {
     var errorMessage: String?
     /// Meeting ids whose summary is being made right now, for a spinner.
     private(set) var summarisingIDs: Set<UUID> = []
+    /// Names heard so far in the meeting being recorded, most mentioned first. Found on the
+    /// phone as the transcript arrives, so it works before any speaker pass has run.
+    private(set) var heardNames: [String] = []
+    private var heardCounts: [String: Int] = [:]
+    /// Meeting ids whose speakers are being worked out right now.
+    private(set) var identifyingIDs: Set<UUID> = []
 
     private let repository: QuorumRepository
     private let recorder: any QuorumRecording
@@ -172,6 +189,8 @@ final class QuorumStore {
         state = .recording
         pausedByInterruption = false
         deferredChunks = []
+        heardNames = []
+        heardCounts = [:]
         startTicking()
         onActiveChanged?()
         consumerTask = Task { [weak self] in
@@ -244,7 +263,11 @@ final class QuorumStore {
             return
         }
         state = .summarising
-        await runSummary(for: meeting.id, source: meeting)
+        if preferences().identifySpeakers {
+            await runSpeakers(for: meeting.id)
+        }
+        let source = latest(meeting.id) ?? meeting
+        await runSummary(for: meeting.id, source: source)
         finishActive(activeMeeting ?? meeting)
     }
 
@@ -357,6 +380,7 @@ final class QuorumStore {
         meeting.transcript.append(QuorumSegment(startOffset: offset, text: text))
         meeting.transcript.sort { $0.startOffset < $1.startOffset }
         activeMeeting = meeting
+        noteNames(in: text)
     }
 
     /// The daemon cannot transcribe at all: stop the recording and keep what there is.
@@ -456,6 +480,61 @@ final class QuorumStore {
         if let index = meetings.firstIndex(where: { $0.id == meeting.id }) {
             meetings[index] = meeting
         }
+    }
+
+    // MARK: Speakers
+
+    private func noteNames(in text: String) {
+        let mentions = QuorumNameDetector.mentions(in: text, knownNames: preferences().knownNames)
+        guard !mentions.isEmpty else { return }
+        for mention in mentions { heardCounts[mention.name, default: 0] += 1 }
+        heardNames = heardCounts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
+    }
+
+    /// Work out, or re-work out, who spoke each stretch and who the speakers are.
+    func identifySpeakers(meetingID: UUID) async {
+        guard latest(meetingID) != nil else { return }
+        await runSpeakers(for: meetingID)
+    }
+
+    private func runSpeakers(for id: UUID) async {
+        guard let source = latest(id), source.transcript.count >= 2 else { return }
+        identifyingIDs.insert(id)
+        defer { identifyingIDs.remove(id) }
+        let known = preferences().knownNames
+        // What the on-phone detector found, stretch by stretch, so the model is told where
+        // names came up instead of having to find them again.
+        let hints: [(segment: Int, mention: QuorumNameMention)] = source.transcript.enumerated().flatMap { index, segment in
+            QuorumNameDetector.mentions(in: segment.text, knownNames: known).map { (segment: index, mention: $0) }
+        }
+        let prompt = QuorumSpeakerPrompt.build(for: source, hints: hints, knownNames: known)
+        do {
+            let answer = try await summariser.answer(
+                prompt: prompt,
+                title: "Quorum speakers: \(source.title)",
+                model: preferences().summaryModel
+            )
+            guard let result = QuorumSpeakerParser.parse(answer, segmentCount: source.transcript.count) else {
+                statusMessage = "Who was speaking could not be worked out from the model's answer. The transcript is unchanged; tap Identify speakers to try again."
+                return
+            }
+            var updated = latest(id) ?? source
+            updated.apply(result)
+            store(updated)
+            await persist(updated)
+        } catch {
+            logger.error("speaker pass failed: \(error.localizedDescription, privacy: .public)")
+            statusMessage = "Who was speaking could not be worked out: \(error.localizedDescription). The transcript is unchanged."
+        }
+    }
+
+    /// The operator says who a speaker is. It beats anything the model decided, and later
+    /// passes leave it alone.
+    func renameSpeaker(meetingID: UUID, label: String, to name: String) async {
+        guard var found = latest(meetingID) else { return }
+        found.identify(speaker: label, as: name)
+        store(found)
+        await persist(found)
     }
 
     // MARK: Editing

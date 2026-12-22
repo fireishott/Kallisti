@@ -25,6 +25,21 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **Quorum works out who is speaking, and who is who.** *(build 366)* Names are caught as
+  people are addressed or introduce themselves - "Thanks, Sam", "Dana, can you take that?",
+  "I'm Priya" - and a Names heard strip shows them while the meeting is still running, with
+  no network needed. When the meeting ends the daemon's model reads the whole transcript and
+  labels each stretch Speaker 1, Speaker 2 and so on, then names the speakers where the
+  words allow it: a person addressed by name is usually the next to speak, and someone who
+  says "I'm Dana" is Dana. Each name carries its reason and how sure it is; a guess reads
+  "Speaker 2 (maybe Sam)", not "Sam". The meeting screen lists the speakers, shows who said
+  what, and lets you say who someone is, which then wins over any later guess. The summary is
+  written from the named transcript, so its action items say who. Settings has Identify
+  speakers and a People you expect list, which helps catch names the phone would miss and is
+  never taken as proof anyone was there. This works from the words, not from voices: two
+  people with nothing between them to tell them apart can be run together, and a shorter
+  transcription interval gives it more to go on.
+
 - **Quorum keeps recording while you use the rest of the app and other apps, and it has
   settings.** *(build 365)* A strip across the top of every other tab shows that a meeting
   is recording, with its time, a pause button, and a tap to go back. The recording survives
@@ -2082,6 +2097,12 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 366 - 2026-12-22
+
+- **No daemon change.** The phone's meeting recorder (Quorum) now identifies speakers and
+  names people from how they are addressed. It asks the daemon for one extra turn per
+  meeting; the daemon is the same code as build 363.
 
 ## 2.1.0 - build 365 - 2026-12-22
 
