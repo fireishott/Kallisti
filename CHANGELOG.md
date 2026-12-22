@@ -25,6 +25,18 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **The Talk tab is now Quorum, a meeting recorder.** *(build 364)* It records a meeting,
+  sends the audio to your daemon in short chunks as it goes, and shows the transcript
+  building line by line with a timestamp on each. When you end the meeting it is saved on
+  the phone first and summarised second, so a summary that fails never costs you the
+  transcript. A saved meeting carries its summary, decisions, action items with an owner and
+  a due date when one was said, follow-ups, and the full transcript, and the summary can be
+  made again with one tap. A call, an alarm or a pulled headset pauses the recording and
+  says so instead of ending it quietly. The microphone is held in the background, so the
+  recording survives the screen locking. Transcription uses the daemon's existing clip
+  endpoint, so the speech model is still the one you configured on the host. The voice
+  conversation in Chat is unchanged. The microphone permission text now covers both uses.
+
 - **A long code block, diff or table no longer pushes an answer off the left edge.**
   *(build 362)* Build 313 let wide blocks keep their natural width instead of scrolling,
   and the frame around them reported that width rather than the screen's. One wide block
@@ -2058,6 +2070,12 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 364 - 2026-12-21
+
+- **No daemon change.** The phone gained a meeting recorder (Quorum) that sends audio to
+  the daemon's existing `/v1/transcribe` and asks it for one summary turn per meeting. The
+  daemon is the same code as build 363.
 
 ## 2.1.0 - build 363 - 2026-12-21
 
