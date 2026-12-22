@@ -365,9 +365,16 @@ impl Sse {
         let mut request = format!(
             "GET {path} HTTP/1.1\r\nhost: 127.0.0.1\r\naccept: text/event-stream\r\nauthorization: Bearer {token}\r\n"
         );
-        if let Some(id) = last_event_id {
-            request.push_str(&format!("last-event-id: {id}\r\n"));
-        }
+        // A connection that names no position is a request to WATCH: the daemon starts it at
+        // the current tail of a running turn, by design, so a phone that reconnects hears
+        // what comes next instead of a replay it never asked for. These tests open the stream
+        // AFTER the 202 and then assert on the frames from the start of the turn, so on a
+        // runner fast enough for the worker to write `turn.start` and `round` before the
+        // client connects, the stream began at frame 3 and the tests failed - on the CI
+        // machine, never on a slower one. Asking to resume from 0 is the same request with
+        // the start of the turn named, which is what the assertions mean.
+        let from = last_event_id.unwrap_or(0);
+        request.push_str(&format!("last-event-id: {from}\r\n"));
         request.push_str("\r\n");
         stream
             .write_all(request.as_bytes())
