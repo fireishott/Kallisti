@@ -126,7 +126,7 @@ targets:
         NSHealthUpdateUsageDescription: "Kallisti does not write health data, but this permission is required by the system."
         NSCameraUsageDescription: "Kallisti uses the camera to capture photos and documents for analysis."
         NSPhotoLibraryUsageDescription: "Kallisti accesses your photo library to help organize and search your photos."
-        NSMicrophoneUsageDescription: "Kallisti uses the microphone for voice conversations in Talk Mode."
+        NSMicrophoneUsageDescription: "Kallisti uses the microphone for in-meeting recording and voice conversations."
         NSSiriUsageDescription: "Kallisti uses Siri to send and read messages on CarPlay and with voice commands."
         INIntentsSupported:
           - INSendMessageIntent

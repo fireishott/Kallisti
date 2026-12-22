@@ -57,7 +57,18 @@ final class DaemonASRService: SpeechRecognizing {
     }
 
     private func send(_ utterance: RecordedUtterance) async throws -> String {
-        guard !utterance.audioData.isEmpty else { throw DaemonASRError.emptyClip }
+        try await transcribe(wavData: utterance.audioData)
+    }
+
+    /// Transcribe one WAV clip and return its trimmed text.
+    ///
+    /// The same request the voice path sends - raw bytes, `audio/wav`, the bearer token, a
+    /// 180 second timeout - taken as plain data so a caller that is not a voice turn (a
+    /// meeting recorder sending a chunk at a time) does not have to invent an utterance.
+    /// A refusal is `DaemonASRError.refused` with the daemon's status, so a caller can tell
+    /// `413 stt_too_large` from `503 stt_not_configured` from `400 stt_empty`.
+    func transcribe(wavData: Data) async throws -> String {
+        guard !wavData.isEmpty else { throw DaemonASRError.emptyClip }
         guard let base = baseURLProvider() else { throw DaemonASRError.notPaired }
         var request = URLRequest(url: base.daemonAPIURL(path: "/v1/transcribe"))
         request.httpMethod = "POST"
@@ -66,7 +77,7 @@ final class DaemonASRService: SpeechRecognizing {
         if let token = await accessTokenProvider(), !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = utterance.audioData
+        request.httpBody = wavData
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw DaemonASRError.unreachable }
         guard (200..<300).contains(http.statusCode) else {

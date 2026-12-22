@@ -139,8 +139,8 @@ struct AdaptiveRootView: View {
                         rightPanelToggle
                     }
                 }
-        case .talk:
-            TalkModeScreen()
+        case .quorum:
+            QuorumScreen()
         case .notes:
             NotesWorkspaceView()
         case .settings:
@@ -210,7 +210,7 @@ struct AdaptiveRootView: View {
         switch router.selectedTab {
         case .chat: selectedSection = .chat
         case .inbox: selectedSection = .inbox
-        case .talk: selectedSection = .talk
+        case .quorum: selectedSection = .quorum
         case .notes: selectedSection = .notes
         case .settings: selectedSection = .settings
         }

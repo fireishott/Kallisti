@@ -6,7 +6,7 @@ import SwiftUI
 enum SidebarSection: String, CaseIterable, Identifiable {
     case chat
     case inbox
-    case talk
+    case quorum
     case notes
     case settings
 
@@ -16,7 +16,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .chat:     "Chat"
         case .inbox:    "Inbox"
-        case .talk:     "Talk"
+        case .quorum:   "Quorum"
         case .notes:    "Notes"
         case .settings: "Settings"
         }
@@ -26,7 +26,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .chat:     "bubble.left.and.bubble.right"
         case .inbox:    "tray"
-        case .talk:     "waveform"
+        case .quorum:   "quote.bubble"
         case .notes:    "pencil.and.outline"
         case .settings: "gearshape"
         }
@@ -532,7 +532,7 @@ struct iPadSidebarView: View {
 
     private var bottomSections: some View {
         Section {
-            ForEach([SidebarSection.chat, .inbox, .talk, .notes, .settings], id: \.self) { section in
+            ForEach([SidebarSection.chat, .inbox, .quorum, .notes, .settings], id: \.self) { section in
                 Button {
                     selectedSection = section
                     sessionStore.searchQuery = ""

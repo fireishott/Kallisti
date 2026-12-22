@@ -295,6 +295,7 @@ struct HeraldApp: App {
                 .environment(container.daemonSettingsStore)
                 .environment(container.canvasStore)
                 .environment(container.notesStore)
+                .environment(container.quorumStore)
                 .environment(container.notesSyncEngine)
                 .environment(container.attachmentService)
                 .environment(container.dashboardLogService)

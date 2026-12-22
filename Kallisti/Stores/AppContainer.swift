@@ -94,6 +94,8 @@ final class AppContainer {
     let daemonSettingsStore: DaemonSettingsStore
     let canvasStore: HeraldCanvasStore
     let notesStore: NotesStore
+    /// Meeting recorder, transcript and summaries behind the Quorum tab.
+    let quorumStore: QuorumStore
     /// Notes sync engine. Option 1 architecture: every note is a gateway
     /// session titled with the note name; edits append messages to that
     /// session. Cadence from settings; manual sync always available.
@@ -162,6 +164,7 @@ final class AppContainer {
         cronStore: CronStore? = nil,
         canvasStore: HeraldCanvasStore? = nil,
         notesStore: NotesStore? = nil,
+        quorumStore: QuorumStore? = nil,
         attachmentService: AttachmentService? = nil,
         sensorUploadService: SensorUploadService? = nil,
         dashboardLogService: DashboardLogService? = nil,
@@ -225,6 +228,30 @@ final class AppContainer {
         self.notesStore = notesStore ?? NotesStore(
             settingsProvider: { [settingsStore] in settingsStore.settings }
         )
+        // Quorum: a meeting is transcribed by the paired daemon's clip endpoint and summarised
+        // by one turn on the same daemon. Both are read at call time, so a host change
+        // applies without rebuilding the store.
+        self.quorumStore = quorumStore ?? {
+            let baseURL: @MainActor () -> URL? = { [settingsStore, pairingStore] in
+                let configured = settingsStore.settings.relayConfiguration.activeBaseURLString
+                    ?? pairingStore.pairedRelayConfiguration?.baseURLString
+                return configured.flatMap { URL(string: $0) }
+            }
+            let asr = DaemonASRService(
+                baseURLProvider: baseURL,
+                accessTokenProvider: { await sessionStore.currentAccessToken() }
+            )
+            return QuorumStore(
+                recorder: QuorumAudioRecorder(),
+                transcriber: QuorumTranscriptionService(daemon: asr),
+                summariser: QuorumSummaryService(clientProvider: {
+                    ErisDaemonStore.shared.clientForPairedDaemon()
+                }),
+                readiness: {
+                    baseURL() == nil ? "No daemon is paired. Pair one in Settings to record a meeting." : nil
+                }
+            )
+        }()
         let chatStoreRef = self.chatStore
         self.notesSyncEngine = NotesSyncEngine(
             notesStore: self.notesStore,

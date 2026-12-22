@@ -89,12 +89,12 @@ struct MainTabView: View {
                 .tabItem { Label(AppTab.inbox.title, systemImage: AppTab.inbox.icon) }
                 .tag(AppTab.inbox)
 
-                // ── Talk Tab ──
+                // ── Quorum Tab ──
                 NavigationStack {
-                    if visitedTabs.contains(.talk) { TalkModeScreen() }
+                    if visitedTabs.contains(.quorum) { QuorumScreen() }
                 }
-                .tabItem { Label(AppTab.talk.title, systemImage: AppTab.talk.icon) }
-                .tag(AppTab.talk)
+                .tabItem { Label(AppTab.quorum.title, systemImage: AppTab.quorum.icon) }
+                .tag(AppTab.quorum)
 
                 // ── Notes Tab (handwriting icon) ──
                 // Build 270: always present.
