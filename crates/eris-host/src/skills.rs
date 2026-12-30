@@ -55,6 +55,16 @@ pub const MAX_SKILL_BYTES: u64 = 64 * 1024;
 /// How much of a skill a turn receives in one call.
 pub const MAX_READ_BYTES: usize = 24 * 1024;
 
+/// The most support files one skill read lists.
+///
+/// A skill that ships a directory of scripts can list them without turning the
+/// tool result into a file browser. The cap is on the listing, not on what can be
+/// read: any file shown can still be fetched by its path.
+pub const MAX_SUPPORT_FILES: usize = 64;
+
+/// The largest support file this module will read.
+pub const MAX_SUPPORT_BYTES: u64 = 64 * 1024;
+
 /// The ceiling on the library itself, as a guard against a directory somebody
 /// pointed at `/` by accident.
 ///
@@ -155,6 +165,26 @@ pub enum SkillError {
         path: String,
         /// The underlying message.
         detail: String,
+    },
+    /// A support-file path is not a plain path inside the skill directory.
+    #[error("`{path}` is not a usable support file path: {detail}")]
+    PathInvalid {
+        /// What the caller asked for.
+        path: String,
+        /// Why it was refused.
+        detail: String,
+    },
+    /// A support file is larger than the ceiling for one read.
+    #[error(
+        "`{path}` is {bytes} bytes, over the {limit}-byte ceiling for a skill support file; nothing was read"
+    )]
+    SupportTooLarge {
+        /// The path that was read.
+        path: String,
+        /// Its size on disk.
+        bytes: u64,
+        /// The ceiling that was applied.
+        limit: u64,
     },
     /// The database refused.
     #[error("database: {0}")]
@@ -360,10 +390,13 @@ pub const AUTO_INJECT_FLOOR: f64 = 6.0;
 
 /// The most body bytes one turn may have injected.
 ///
-/// One procedure is usually a few kilobytes; a pathological one should not eat the
-/// turn's context. Above this the skill stays in the digest and the model can read
-/// it deliberately.
-pub const MAX_INJECT_BYTES: usize = 16 * 1024;
+/// One procedure is usually a few kilobytes; a pathological one should not eat
+/// the turn's context. Eight kilobytes is the smaller budget: a skill over it is
+/// not loaded into every round of the prompt, and the catalog points the model at
+/// `read_skill` instead. The skill can then load its references on demand, which
+/// is the same progressive-disclosure shape the library's bundled files already
+/// assume.
+pub const MAX_INJECT_BYTES: usize = 8 * 1024;
 
 /// The setting that turns automatic application on and off.
 pub const SETTING_AUTO_INJECT: &str = "skills.auto_inject";
@@ -491,6 +524,96 @@ pub fn lint_library(skills: &[Skill]) -> Vec<(String, Vec<String>)> {
             (!warnings.is_empty()).then(|| (skill.key.clone(), warnings))
         })
         .collect()
+}
+
+/// A pair of skills whose descriptions say nearly the same thing.
+///
+/// This is the consolidation candidate, not a deletion: the operator decides
+/// which procedure survives, and a pair that merely shares words is a question
+/// rather than a verdict. Similarity is the Jaccard overlap of the meaningful
+/// terms in the two descriptions, as a percentage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overlap {
+    /// The first skill key.
+    pub first: String,
+    /// The second skill key.
+    pub second: String,
+    /// Jaccard overlap of the two descriptions, 0..=100.
+    pub similarity: u8,
+    /// One short phrase for the shared terms.
+    pub shared: Vec<String>,
+}
+
+/// Near-duplicate skills, strongest overlap first.
+///
+/// Descriptions are the retrieval surface: two skills that describe the same
+/// class compete for the same score in every digest, so the loser adds prompt
+/// noise without winning a turn. Empty descriptions are skipped - there is no
+/// text to compare, and the description lint already reports them.
+///
+/// The threshold is deliberately conservative (half the meaningful words shared
+/// and at least four of them): this finds copies, not a family of related skills
+/// that should stay separate. A pair is never merged or archived here.
+#[must_use]
+pub fn overlaps(skills: &[Skill], threshold_percent: u8) -> Vec<Overlap> {
+    let live: Vec<&Skill> = skills
+        .iter()
+        .filter(|skill| is_live(skill))
+        .filter(|skill| {
+            skill
+                .description
+                .as_deref()
+                .is_some_and(|description| !description.trim().is_empty())
+        })
+        .collect();
+    let words: Vec<Vec<String>> = live
+        .iter()
+        .map(|skill| {
+            let mut terms = terms(skill.description.as_deref().unwrap_or_default());
+            terms.sort();
+            terms.dedup();
+            terms
+        })
+        .collect();
+    let mut pairs = Vec::new();
+    for left in 0..live.len() {
+        for right in (left + 1)..live.len() {
+            let (a, b) = (&words[left], &words[right]);
+            if a.is_empty() || b.is_empty() {
+                continue;
+            }
+            let shared: Vec<String> = a.iter().filter(|term| b.contains(term)).cloned().collect();
+            if shared.len() < 4 {
+                continue;
+            }
+            let union = a.len() + b.len() - shared.len();
+            if union == 0 {
+                continue;
+            }
+            let similarity = ((shared.len() * 100) / union) as u8;
+            if similarity < threshold_percent {
+                continue;
+            }
+            let (first, second) = if live[left].key <= live[right].key {
+                (live[left].key.clone(), live[right].key.clone())
+            } else {
+                (live[right].key.clone(), live[left].key.clone())
+            };
+            pairs.push(Overlap {
+                first,
+                second,
+                similarity,
+                shared: shared.into_iter().take(6).collect(),
+            });
+        }
+    }
+    pairs.sort_by(|a, b| {
+        b.similarity
+            .cmp(&a.similarity)
+            .then_with(|| a.first.cmp(&b.first))
+            .then_with(|| a.second.cmp(&b.second))
+    });
+    pairs
 }
 
 /// The skills worth advertising for this message, best first.
@@ -898,12 +1021,24 @@ pub fn catalog_for_query(
         && let Some(query) = query
         && let Some(skill) = best_match(query, &skills, AUTO_INJECT_FLOOR)
         && let Ok(body) = read(db, stored_dir, &skill.key)
-        && body.len() <= MAX_INJECT_BYTES
     {
-        text.push_str(&format!(
-            "\n\n## Applied procedure: {}\n\n{body}",
-            skill.key
-        ));
+        if body.len() <= MAX_INJECT_BYTES {
+            text.push_str(&format!(
+                "\n\n## Applied procedure: {}\n\n{body}",
+                skill.key
+            ));
+        } else {
+            // The match is clear but the full body is over the prompt budget.
+            // Keep the budget and say which skill to read, instead of silently
+            // applying nothing or loading a huge procedure into every round.
+            text.push_str(&format!(
+                "\n\nThe procedure `{}` matches this task but is {} bytes, over the {} byte \
+                 automatic-injection budget. Read it with `read_skill` before acting on it.",
+                skill.key,
+                body.len(),
+                MAX_INJECT_BYTES
+            ));
+        }
     }
     Some(text)
 }
@@ -1074,6 +1209,215 @@ pub fn read(db: &Db, stored_dir: Option<&str>, key: &str) -> Result<String, Skil
     // unreadable, so the error is dropped here and the next pass reconciles.
     let _ = crate::learning::note_use(db, key);
     Ok(body)
+}
+
+/// The support files a skill carries, relative to its own directory.
+///
+/// Only regular files are listed. Hidden entries, `__pycache__`, and the skill's
+/// own `SKILL.md` are skipped: they are implementation noise or the main file
+/// the caller already read. Symlinks are skipped, the same rule every read of
+/// this module keeps. The list is bounded and sorted, and a failure to read a
+/// nested directory drops that branch rather than failing the whole read.
+pub fn support_files(
+    db: &Db,
+    stored_dir: Option<&str>,
+    key: &str,
+) -> Result<Vec<String>, SkillError> {
+    let key = key.trim();
+    let dir = enabled_skill_directory(db, stored_dir, key)?;
+    let mut out = Vec::new();
+    collect_support_files(&dir, &dir, 0, &mut out);
+    out.sort();
+    out.truncate(MAX_SUPPORT_FILES);
+    Ok(out)
+}
+
+/// Read one support file beside a skill.
+///
+/// The path is the relative path `support_files` showed (`references/forms.md`).
+/// Every component is checked for a symlink before the read, so a link inside a
+/// skill directory cannot point at a file the operator never meant to expose.
+pub fn read_support(
+    db: &Db,
+    stored_dir: Option<&str>,
+    key: &str,
+    path: &str,
+) -> Result<String, SkillError> {
+    let key = key.trim();
+    let root = enabled_skill_directory(db, stored_dir, key)?;
+    let parts = support_path(path)?;
+    let mut current = root.clone();
+    for part in &parts {
+        current.push(part);
+        let meta = std::fs::symlink_metadata(&current).map_err(|error| SkillError::Io {
+            path: current.display().to_string(),
+            detail: error.to_string(),
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(SkillError::Symlink {
+                path: current.display().to_string(),
+            });
+        }
+    }
+    let meta = std::fs::symlink_metadata(&current).map_err(|error| SkillError::Io {
+        path: current.display().to_string(),
+        detail: error.to_string(),
+    })?;
+    if !meta.is_file() {
+        return Err(SkillError::PathInvalid {
+            path: path.trim().to_owned(),
+            detail: "not a regular file".to_owned(),
+        });
+    }
+    if meta.len() > MAX_SUPPORT_BYTES {
+        return Err(SkillError::SupportTooLarge {
+            path: path.trim().to_owned(),
+            bytes: meta.len(),
+            limit: MAX_SUPPORT_BYTES,
+        });
+    }
+    // The directory was canonicalised; re-test the file's real path so nothing
+    // reached through a parent link can leave the library.
+    let real = std::fs::canonicalize(&current).map_err(|error| SkillError::Io {
+        path: current.display().to_string(),
+        detail: error.to_string(),
+    })?;
+    if !real.starts_with(&root) {
+        return Err(SkillError::Symlink {
+            path: current.display().to_string(),
+        });
+    }
+    let text = std::fs::read_to_string(&current).map_err(|error| SkillError::Io {
+        path: current.display().to_string(),
+        detail: error.to_string(),
+    })?;
+    let text = if text.len() <= MAX_READ_BYTES {
+        text
+    } else {
+        let cut = floor_boundary(&text, MAX_READ_BYTES);
+        format!(
+            "{}\n\n[truncated: the support file is {} bytes and this is the first {}]",
+            &text[..cut],
+            text.len(),
+            cut
+        )
+    };
+    let _ = crate::learning::note_use(db, key);
+    Ok(text)
+}
+
+/// The enabled skill's real directory, validated the same way every read is.
+fn enabled_skill_directory(
+    db: &Db,
+    stored_dir: Option<&str>,
+    key: &str,
+) -> Result<PathBuf, SkillError> {
+    if !valid_key(key) {
+        return Err(SkillError::Unknown {
+            key: key.to_owned(),
+        });
+    }
+    let (skills, _) = list(db, stored_dir)?;
+    if !skills.iter().any(|skill| skill.key == key && skill.enabled) {
+        return Err(SkillError::Unknown {
+            key: key.to_owned(),
+        });
+    }
+    let library = library_dir(stored_dir).ok_or_else(|| SkillError::NoLibrary {
+        path: "(no library configured)".to_owned(),
+    })?;
+    directory_in_library(&library, key)
+}
+
+/// Validate one path inside a skill directory and split it into components.
+fn support_path(path: &str) -> Result<Vec<String>, SkillError> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err(SkillError::PathInvalid {
+            path: String::new(),
+            detail: "the path is empty".to_owned(),
+        });
+    }
+    let normalized = trimmed.replace('\\', "/");
+    if normalized.starts_with('/') {
+        return Err(SkillError::PathInvalid {
+            path: trimmed.to_owned(),
+            detail: "an absolute path cannot name a support file".to_owned(),
+        });
+    }
+    let mut parts = Vec::new();
+    for part in normalized.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(SkillError::PathInvalid {
+                path: trimmed.to_owned(),
+                detail: "a support path may not contain an empty, `.` or `..` component".to_owned(),
+            });
+        }
+        if part.starts_with('.') || part == "__pycache__" {
+            return Err(SkillError::PathInvalid {
+                path: trimmed.to_owned(),
+                detail: "hidden files and caches are not support files".to_owned(),
+            });
+        }
+        if part == FILE_NAME {
+            return Err(SkillError::PathInvalid {
+                path: trimmed.to_owned(),
+                detail: "omit the path to read SKILL.md itself".to_owned(),
+            });
+        }
+        parts.push(part.to_owned());
+    }
+    if parts.is_empty() || parts.len() > 8 {
+        return Err(SkillError::PathInvalid {
+            path: trimmed.to_owned(),
+            detail: "a support path is one to eight components".to_owned(),
+        });
+    }
+    Ok(parts)
+}
+
+/// Walk one skill directory for regular support files.
+fn collect_support_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+    if out.len() >= MAX_SUPPORT_FILES || depth > 6 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        if out.len() >= MAX_SUPPORT_FILES {
+            return;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with('.') || name == "__pycache__" || name == FILE_NAME {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            collect_support_files(root, &path, depth + 1, out);
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        if let Ok(relative) = path.strip_prefix(root) {
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            if !relative.is_empty() {
+                out.push(relative);
+            }
+        }
+    }
 }
 
 /// The last byte index at or below `limit` that is a character boundary.
@@ -1341,7 +1685,9 @@ pub fn spec() -> core_runtime::provider::ToolSpec {
     core_runtime::provider::ToolSpec {
         name: TOOL.to_owned(),
         description: "Read one of the operator's skills by key, and follow it. Call this before \
-                      acting on a skill named in the skill catalog."
+                      acting on a skill named in the skill catalog. The result lists the \
+                      skill's support files (references, templates, scripts); pass one of \
+                      those paths as `path` to read it without loading the rest of the skill."
             .to_owned(),
         parameters: serde_json::json!({
             "type": "object",
@@ -1349,6 +1695,11 @@ pub fn spec() -> core_runtime::provider::ToolSpec {
                 "key": {
                     "type": "string",
                     "description": "The skill key, exactly as the catalog spells it."
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Optional support file path listed when the skill was read, \
+                                    for example references/forms.md. Omit to read SKILL.md."
                 }
             },
             "required": ["key"]
@@ -1438,11 +1789,33 @@ impl Access {
                 "read_skill needs a key, exactly as the skill catalog spells it",
             );
         }
+        let path = arguments
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|path| !path.is_empty());
+        if let Some(path) = path {
+            return match read_support(&self.db, self.dir.as_deref(), key, path) {
+                Ok(body) => crate::tools::ToolResult::ok(serde_json::json!({
+                    "key": key.trim(),
+                    "path": path,
+                    "body": body,
+                })),
+                Err(error) => crate::tools::ToolResult::refused(&error.to_string()),
+            };
+        }
         match read(&self.db, self.dir.as_deref(), key) {
-            Ok(body) => crate::tools::ToolResult::ok(serde_json::json!({
-                "key": key.trim(),
-                "body": body,
-            })),
+            Ok(body) => {
+                let files = support_files(&self.db, self.dir.as_deref(), key).unwrap_or_default();
+                let mut result = serde_json::json!({
+                    "key": key.trim(),
+                    "body": body,
+                });
+                if !files.is_empty() {
+                    result["files"] = serde_json::json!(files);
+                }
+                crate::tools::ToolResult::ok(result)
+            }
             Err(error) => crate::tools::ToolResult::refused(&error.to_string()),
         }
     }
@@ -1599,6 +1972,14 @@ mod tests {
             "description: Use when checking the warehouse lane health across every disk.",
             &big,
         );
+        for index in 0..20 {
+            write_skill(
+                &library,
+                &format!("filler-{index:02}"),
+                &format!("description: Use when handling unrelated task {index}."),
+                "body",
+            );
+        }
         let db = db();
         let catalog = catalog_for_query(
             &db,
@@ -1610,6 +1991,14 @@ mod tests {
         assert!(
             !catalog.contains("## Applied procedure:"),
             "an oversized body stays in the digest"
+        );
+        assert!(
+            catalog.contains("Read it with `read_skill`"),
+            "the digest points the model at the skill it did not inject: {catalog}"
+        );
+        assert!(
+            catalog.contains("huge-procedure"),
+            "the pointer names the skill: {catalog}"
         );
     }
 
@@ -2029,6 +2418,146 @@ mod tests {
                 .collect();
             assert_eq!(first, again, "the same input gives the same digest");
         }
+    }
+
+    /// A skill's bundled support files are listed when the skill is read, and
+    /// each one can be read by the path the list shows.
+    #[test]
+    fn a_support_file_is_listed_and_readable() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "docs",
+            "description: Use when filling a form.",
+            "Read references/forms.md before filling.",
+        );
+        std::fs::create_dir_all(library.join("docs/references")).expect("references dir");
+        std::fs::write(library.join("docs/references/forms.md"), "FORM RULES")
+            .expect("form support");
+        std::fs::create_dir_all(library.join("docs/scripts")).expect("scripts dir");
+        std::fs::write(library.join("docs/scripts/run.py"), "print(1)").expect("script support");
+        std::fs::create_dir_all(library.join("docs/.hidden")).expect("hidden dir");
+        std::fs::write(library.join("docs/.hidden/no.md"), "no").expect("hidden");
+        std::fs::create_dir_all(library.join("docs/__pycache__")).expect("cache dir");
+        std::fs::write(library.join("docs/__pycache__/x.pyc"), "x").expect("cache");
+        let db = db();
+        let raw = library.display().to_string();
+        let files = support_files(&db, Some(&raw), "docs").expect("files");
+        assert_eq!(
+            files,
+            vec![
+                "references/forms.md".to_owned(),
+                "scripts/run.py".to_owned()
+            ]
+        );
+        assert_eq!(
+            read_support(&db, Some(&raw), "docs", "references/forms.md")
+                .expect("support read")
+                .trim(),
+            "FORM RULES"
+        );
+        let access = Access::new(db, Some(raw));
+        let main = access.call(&serde_json::json!({"key": "docs"}));
+        assert!(!main.is_error, "{}", main.content);
+        let parsed: serde_json::Value = serde_json::from_str(&main.content).expect("json");
+        assert_eq!(parsed["files"][0], "references/forms.md");
+        let support = access.call(&serde_json::json!({
+            "key": "docs",
+            "path": "references/forms.md"
+        }));
+        assert!(!support.is_error, "{}", support.content);
+        let parsed: serde_json::Value = serde_json::from_str(&support.content).expect("json");
+        assert_eq!(parsed["path"], "references/forms.md");
+        assert_eq!(parsed["body"].as_str().unwrap().trim(), "FORM RULES");
+    }
+
+    /// A support path cannot leave the skill directory, and a link inside it is
+    /// not followed.
+    #[test]
+    fn a_support_path_cannot_escape_the_skill() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "docs",
+            "description: Use when filling a form.",
+            "body",
+        );
+        std::fs::create_dir_all(library.join("docs/references")).expect("references dir");
+        std::fs::write(library.join("docs/references/forms.md"), "ok").expect("support");
+        let db = db();
+        let raw = library.display().to_string();
+        for bad in [
+            "../secret.md",
+            "/etc/passwd",
+            "references/../secret.md",
+            ".hidden/file.md",
+            "references//forms.md",
+            "__pycache__/x.pyc",
+            "SKILL.md",
+        ] {
+            let result = read_support(&db, Some(&raw), "docs", bad);
+            assert!(
+                matches!(result, Err(SkillError::PathInvalid { .. })),
+                "{bad} must be refused as a path: {result:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_support_file_is_refused() {
+        let (_dir, library) = scratch();
+        write_skill(
+            &library,
+            "docs",
+            "description: Use when filling a form.",
+            "body",
+        );
+        std::fs::create_dir_all(library.join("docs/references")).expect("references dir");
+        let outside = library.join("outside.txt");
+        std::fs::write(&outside, "secret").expect("outside");
+        std::os::unix::fs::symlink(&outside, library.join("docs/references/link.md"))
+            .expect("symlink");
+        let db = db();
+        let result = read_support(
+            &db,
+            Some(&library.display().to_string()),
+            "docs",
+            "references/link.md",
+        );
+        assert!(
+            matches!(result, Err(SkillError::Symlink { .. })),
+            "a support symlink is not followed: {result:?}"
+        );
+    }
+
+    /// Two copied descriptions surface as a consolidation candidate; unrelated
+    /// skills do not.
+    #[test]
+    fn near_duplicate_descriptions_are_reported() {
+        let library = vec![
+            skill(
+                "openscreens-build",
+                "Build OpenScreens iOS app for physical device using Xcode.",
+                2,
+            ),
+            skill(
+                "openscreens-deploy",
+                "Builds OpenScreens iOS app for physical device using Xcode.",
+                0,
+            ),
+            skill(
+                "pdf-invoice",
+                "Use when rendering a PDF invoice from a template.",
+                3,
+            ),
+        ];
+        let found = overlaps(&library, 50);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].first, "openscreens-build");
+        assert_eq!(found[0].second, "openscreens-deploy");
+        assert!(found[0].similarity >= 50, "{}", found[0].similarity);
+        assert!(found[0].shared.contains(&"openscreens".to_owned()));
     }
 
     fn write_skill(library: &Path, key: &str, front: &str, body: &str) {

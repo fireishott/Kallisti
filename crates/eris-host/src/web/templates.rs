@@ -6974,6 +6974,10 @@ pub struct SkillsView {
     pub skills: Vec<crate::skills::Skill>,
     /// The library directory the page names.
     pub library: String,
+    /// Pairs of skills whose descriptions say nearly the same thing, strongest
+    /// first. The page shows them to the operator as consolidation candidates;
+    /// it never merges or archives on its own.
+    pub overlaps: Vec<crate::skills::Overlap>,
     /// Whether the catalog is switched on for turns.
     pub enabled: bool,
     /// Whether the table is showing only archived skills.
@@ -6997,6 +7001,7 @@ impl SkillsView {
             state,
             skills: Vec::new(),
             library: String::new(),
+            overlaps: Vec::new(),
             enabled: true,
             archived_only: false,
             editing: None,
@@ -7135,6 +7140,31 @@ pub fn skills_page(view: &SkillsView) -> Markup {
             }
             p .small {
                 "Library: " code .mono { (view.library) } ", " (view.skills.len()) " skill(s)."
+            }
+        }
+        @if !view.overlaps.is_empty() {
+            section .card aria-labelledby="skills-overlap" {
+                h2 id="skills-overlap" { "Consolidation candidates" }
+                p .small {
+                    "These pairs describe nearly the same procedure. Two descriptions like this "
+                    "compete for the same digest score, so the weaker row mostly spends prompt "
+                    "tokens. Read both and fold one into the other, or keep both if they are "
+                    "genuinely different."
+                }
+                ul {
+                    @for overlap in &view.overlaps {
+                        li .small {
+                            a .mono href=(format!("{}?edit={}", crate::admin::ROUTE_SKILLS, overlap.first)) {
+                                (overlap.first)
+                            }
+                            " and "
+                            a .mono href=(format!("{}?edit={}", crate::admin::ROUTE_SKILLS, overlap.second)) {
+                                (overlap.second)
+                            }
+                            " share " (overlap.similarity) "% of their description words."
+                        }
+                    }
+                }
             }
         }
         @if let Some(editor) = &view.editing {

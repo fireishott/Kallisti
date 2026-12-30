@@ -85,6 +85,43 @@ fn the_page_lists_a_skill_with_its_editor_and_its_delete_control() {
 }
 
 #[test]
+fn copied_descriptions_are_shown_as_consolidation_candidates() {
+    let (_dir, _engine, app, cookie, library) = app_with_library();
+    seed_skill(
+        &library,
+        "openscreens-build",
+        "Build",
+        "Build the OpenScreens iOS app for a physical device using Xcode.",
+        "one",
+    );
+    seed_skill(
+        &library,
+        "openscreens-deploy",
+        "Deploy",
+        "Builds the OpenScreens iOS app for a physical device using Xcode.",
+        "two",
+    );
+    seed_skill(
+        &library,
+        "pdf-invoice",
+        "Invoice",
+        "Use when rendering a PDF invoice from a template.",
+        "three",
+    );
+
+    let reply = block_on(send(
+        &app,
+        Call::get(ROUTE_SKILLS).html().cookie(Some(&cookie)),
+    ));
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let page = &reply.body;
+    assert!(page.contains("Consolidation candidates"), "{page}");
+    assert!(page.contains("openscreens-build"), "{page}");
+    assert!(page.contains("openscreens-deploy"), "{page}");
+    assert!(page.contains("share"), "{page}");
+}
+
+#[test]
 fn a_post_edits_the_file_and_a_second_post_deletes_the_skill() {
     let (_dir, _engine, app, cookie, library) = app_with_library();
     seed_skill(&library, "deploy", "Deploy", "Ship it.", "1. old step");

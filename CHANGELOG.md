@@ -233,7 +233,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2122,6 +2122,30 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 372 - 2026-12-30
+
+- **A skill's bundled files are reachable.** `read_skill` returned `SKILL.md` and stopped
+  there, although the library already ships `references/`, `templates/`, and `scripts/`
+  directories - 177 support files were unreachable. Reading a skill now lists those
+  files, and an optional `path` reads one of them (path traversal, hidden files, and
+  symlinks are refused). This is the progressive-disclosure shape the library's own
+  bundled files assume: the procedure stays small and the detail is loaded only when a
+  step needs it.
+- **The auto-injected procedure has an eight-kilobyte budget.** A clear skill match used
+  to load up to 16 KiB of procedure into the system prompt on every round. The budget is
+  now 8 KiB; a larger match stays in the digest and the prompt points the model at
+  `read_skill` instead of silently loading or silently applying nothing. One in five
+  recent turns auto-injected an average 5.7 KiB body, and the largest bodies (12 KiB)
+  were the ones that paid the most for every round.
+- **The Skills page shows consolidation candidates.** Near-duplicate descriptions are
+  surfaced as pairs with their overlap, strongest first: two descriptions that say the
+  same thing compete for the same digest score and the weaker one spends prompt tokens.
+  It is an audit, never an automatic merge; the operator decides which procedure stays.
+- **The learned-skill reviewer is pointed at umbrellas.** A new skill must be a
+  class-level procedure, never an incident, date, or single fix, and an existing
+  learned skill for the class is appended to instead of creating an overlapping second
+  skill.
 
 ## 2.1.0 - build 371 - 2026-12-30
 

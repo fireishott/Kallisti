@@ -3054,6 +3054,11 @@ fn build_skills_view(
         }
     };
     view.archived_only = archived_only;
+    // Consolidation candidates are computed from the live library, not only the
+    // rows the current filter happens to show: an archived duplicate is already
+    // out of the catalog, and the operator is comparing what a turn still pays for.
+    view.overlaps = crate::skills::overlaps(&skills, 50);
+    view.overlaps.truncate(20);
     if archived_only {
         // The filter narrows the table, not the editor: a skill opened by key is
         // still editable after the filter was switched on.
@@ -3138,6 +3143,8 @@ fn skill_code(error: &crate::skills::SkillError) -> &'static str {
         crate::skills::SkillError::Unknown { .. } => "skill_unknown",
         crate::skills::SkillError::Symlink { .. } => "skill_symlink_refused",
         crate::skills::SkillError::NoLibrary { .. } => "skill_library_missing",
+        crate::skills::SkillError::PathInvalid { .. } => "skill_path_invalid",
+        crate::skills::SkillError::SupportTooLarge { .. } => "skill_content_too_large",
         crate::skills::SkillError::TooLarge { .. }
         | crate::skills::SkillError::Io { .. }
         | crate::skills::SkillError::Db(_) => "skill_io_failed",

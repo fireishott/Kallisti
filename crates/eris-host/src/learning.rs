@@ -1450,6 +1450,11 @@ memory, not a procedure.\n\n\
 Prefer APPEND to an existing learned skill when one already covers the class: add only the new \
 rule under one of the given sections. CREATE only when no learned skill covers the class. If the \
 exchange taught nothing durable, answer action none. Most ordinary exchanges teach nothing.\n\n\
+A new skill is a class-level umbrella, never a date, ticket, incident, single fix, or one-off \
+session narrative in the key. If the same class already has a learned skill, even one whose key \
+is narrower than the class, APPEND to it instead of adding a second overlapping skill: two \
+copies compete in every catalog digest and the loser only spends prompt tokens. Keep the body \
+a short procedure of steps and pitfalls, not a reference dump or a transcript.\n\n\
 Reply with ONE JSON object and nothing else:\n\
 {\"action\":\"create|append|none\",\"key\":\"lowercase-hyphenated\",\"name\":\"Human Title\",\
 \"description\":\"One sentence, at most 60 characters, ends with a period.\",\
