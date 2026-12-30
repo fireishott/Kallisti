@@ -2941,6 +2941,10 @@ pub struct SettingsView {
     pub learning_repair: bool,
     /// How long a skill nothing has ever read may stay in the catalog.
     pub curator_archive_days: String,
+    /// How long a skill that was read before may sit idle before it is marked stale.
+    pub curator_stale_days: String,
+    /// How long an idle skill may sit before it is archived.
+    pub curator_idle_archive_days: String,
     /// Whether the consolidation sweep may act unattended.
     pub consolidate_nightly: bool,
     /// How many hours the cost and latency panel looks back.
@@ -3130,6 +3134,8 @@ impl SettingsView {
             tts_keyless: false,
             learning_repair: true,
             curator_archive_days: crate::learning::DEFAULT_UNUSED_DAYS.to_string(),
+            curator_stale_days: crate::learning::DEFAULT_STALE_DAYS.to_string(),
+            curator_idle_archive_days: crate::learning::DEFAULT_ARCHIVE_DAYS.to_string(),
             consolidate_nightly: false,
             metrics_window_hours: "24".to_owned(),
             memory_cap_chars: crate::selfmemory::MEMORY_LIMIT.to_string(),
@@ -4601,10 +4607,12 @@ fn tools_group(view: &SettingsView) -> Markup {
                     " Compress the tool list behind an index"
                 }
                 span .hint {
-                    "Only engages at " (crate::tools::TOOL_INDEX_MIN) " tools or more; below that "
-                    "the catalogue costs more than it saves and the payload is unchanged. Engaged, "
-                    "the frequent tools keep their schemas, the rest are one line each behind "
-                    "`tool_index`, and every one of them is still callable by name."
+                    "On, the tool schema head is compressed automatically whenever it exceeds "
+                    (crate::tools::SCHEMA_BUDGET_TOKENS) " tokens: tool and argument descriptions "
+                    "are shortened in stages while names, types, required fields and enums stay "
+                    "exact. At " (crate::tools::TOOL_INDEX_MIN) " tools or more the frequent "
+                    "tools keep their schemas and the rest are one line each behind `tool_index`; "
+                    "every tool is still callable by name."
                 }
             }
             div .field {
@@ -5639,15 +5647,39 @@ fn tab_automation(view: &SettingsView) -> Markup {
                     }
                 }
                 div .field {
-                    label for="curator_archive_days" { "Archive a never-read skill after" }
+                    label for="curator_archive_days" { "Auto-prune a never-read skill after" }
                     input type="number" id="curator_archive_days" name="curator_archive_days"
                         min=(crate::learning::MIN_UNUSED_DAYS)
                         max=(crate::learning::MAX_UNUSED_DAYS)
                         value=(view.curator_archive_days);
                     span .hint {
-                        "Days, 7 to 365. A skill nothing has ever opened leaves the catalog when it "
-                        "is that old, stays on disk, and is reachable again with one un-archive. A "
-                        "pinned skill is never archived."
+                        "Days, 7 to 365. Applies to every skill in the library, including your "
+                        "own, except one marked pinned. A skill nothing has ever opened leaves the "
+                        "catalog when it is that old, stays on disk, and is reachable again with "
+                        "one un-archive."
+                    }
+                }
+                div .field {
+                    label for="curator_stale_days" { "Mark an idle skill stale after" }
+                    input type="number" id="curator_stale_days" name="curator_stale_days"
+                        min=(crate::learning::MIN_STALE_DAYS)
+                        max=(crate::learning::MAX_STALE_DAYS)
+                        value=(view.curator_stale_days);
+                    span .hint {
+                        "Days, 1 to 3650. A skill that was read before and has been quiet that long "
+                        "is marked stale; it stays in the library and can reactivate on a read."
+                    }
+                }
+                div .field {
+                    label for="curator_idle_archive_days" { "Archive an idle skill after" }
+                    input type="number" id="curator_idle_archive_days" name="curator_idle_archive_days"
+                        min=(crate::learning::MIN_ARCHIVE_DAYS)
+                        max=(crate::learning::MAX_ARCHIVE_DAYS)
+                        value=(view.curator_idle_archive_days);
+                    span .hint {
+                        "Days, 2 to 3650, and after the stale window. An idle skill is archived "
+                        "then, stays on disk, and is reachable again with one un-archive. Pinned "
+                        "skills never age on either window."
                     }
                 }
                 div .actions {
@@ -6472,7 +6504,7 @@ pub fn learning_page(view: &LearningView) -> Markup {
     let body = html! {
         h1 { "Learning" }
         p .lede {
-            "After a turn finishes, the loop reads the exchange and, when it taught something              durable, writes a rule into this library. Only skills the loop wrote itself are              editable here; a skill you wrote is yours and is never touched. Archiving moves a              directory into " code { ".archive/" } " and restore brings it back."
+            "After a turn finishes, the loop reads the exchange and, when it taught something              durable, writes a rule into this library. Only skills the loop wrote itself are              editable here; the curator can archive an idle skill you wrote, but it never changes              your file. Archiving only changes the ledger; the file stays on disk and restore              brings it back."
         }
         (alert_region(error, view.notice.as_deref()))
         section .card aria-labelledby="learning-switches" {
@@ -6505,8 +6537,8 @@ pub fn learning_page(view: &LearningView) -> Markup {
                         " Run the maintenance pass"
                     }
                     span .hint {
-                        "A learned skill goes stale after " (view.stale_days) " days unused and is                          archived after " (view.archive_days) ". The pass runs every "
-                        (view.interval_hours) " hours, and never touches a pinned or operator skill."
+                        "A skill goes stale after " (view.stale_days) " days unused and is                          archived after " (view.archive_days) ". The pass runs every "
+                        (view.interval_hours) " hours and never touches a pinned skill. Skills it              does not own are pruned too, not edited."
                     }
                 }
                 div .actions {
@@ -6523,7 +6555,7 @@ pub fn learning_page(view: &LearningView) -> Markup {
                 (view.totals.repaired) " review(s) repaired, "
                 (view.totals.dropped) " dropped, "
                 (view.totals.pending) " review(s) queued. "
-                (operator) " operator-owned skill(s) are in the library and off limits to the loop."
+                (operator) " operator-owned skill(s) are in the library and are never edited by the loop."
             }
         }
         section .card aria-labelledby="learning-skills" {

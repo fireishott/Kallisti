@@ -61,10 +61,10 @@ pub const SETTING_MAX_PER_HOUR: &str = "learning.review.max_per_hour";
 /// who would rather see every refusal than a corrected one.
 pub const SETTING_REVIEW_REPAIR: &str = "learning.review.repair";
 
-/// The age at which a learned skill becomes stale, in days.
+/// The age at which an idle skill becomes stale, in days.
 pub const SETTING_STALE_DAYS: &str = "learning.curator.stale_days";
 
-/// The age at which a learned skill is archived, in days.
+/// The age at which an idle skill is archived, in days.
 pub const SETTING_ARCHIVE_DAYS: &str = "learning.curator.archive_days";
 
 /// The age at which a skill that was *never read* is archived, in days.
@@ -79,6 +79,15 @@ pub const MIN_UNUSED_DAYS: u32 = 7;
 
 /// The widest.
 pub const MAX_UNUSED_DAYS: u32 = 365;
+
+/// The bounds on the two windows for a skill that has been read before.
+pub const MIN_STALE_DAYS: u32 = 1;
+/// The widest stale window, a decade of quiet.
+pub const MAX_STALE_DAYS: u32 = 3650;
+/// The narrowest idle archive window; one day beyond the shortest stale window.
+pub const MIN_ARCHIVE_DAYS: u32 = 2;
+/// The widest idle archive window.
+pub const MAX_ARCHIVE_DAYS: u32 = 3650;
 
 /// How often the maintenance pass is allowed to run, in hours.
 pub const SETTING_INTERVAL_HOURS: &str = "learning.curator.interval_hours";
@@ -1633,7 +1642,7 @@ pub struct CuratorReport {
     pub started_at: String,
     /// When it finished.
     pub finished_at: Option<String>,
-    /// How many learned skills it looked at.
+    /// How many unpinned skills it looked at.
     pub checked: i64,
     /// How many it marked stale.
     pub marked_stale: i64,

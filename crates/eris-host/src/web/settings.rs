@@ -1877,6 +1877,11 @@ const WEB_CONTROLS: &[(&str, &str)] = &[
     ),
     (crate::process::SETTING_RECEIPT_DAYS, "jobs_receipt_days"),
     (crate::learning::SETTING_UNUSED_DAYS, "curator_archive_days"),
+    (crate::learning::SETTING_STALE_DAYS, "curator_stale_days"),
+    (
+        crate::learning::SETTING_ARCHIVE_DAYS,
+        "curator_idle_archive_days",
+    ),
     (
         crate::workboard::SETTING_DEFAULT_PROJECT,
         "workboard_default_project",
@@ -2738,4 +2743,38 @@ fn the_update_apply_route_refuses_and_audits_nothing_when_it_cannot_install() {
         !rows.iter().any(|row| row.action == "settings.update_apply"),
         "a refused install is not audited as one that ran"
     );
+}
+
+/// The auto-prune windows are user settings: the never-read window, the stale
+/// window, and the idle archive window all save through the one learning form.
+#[test]
+fn the_prune_windows_are_saved_from_settings() {
+    let (_dir, engine, app, cookie) = ready_app();
+    let form = "learning_repair=true&curator_archive_days=14&curator_stale_days=21\
+                &curator_idle_archive_days=60";
+    let reply = block_on(send(
+        &app,
+        Call::post(crate::admin::ROUTE_SETTINGS_LEARNING, form)
+            .html()
+            .cookie(Some(cookie.as_str())),
+    ));
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    let db = engine.db();
+    assert_eq!(crate::learning::unused_days(db), 14);
+    assert_eq!(crate::learning::stale_days(db), 21);
+    assert_eq!(crate::learning::archive_days(db), 60);
+
+    // An archive window that is not longer than the stale window is refused and
+    // nothing is written.
+    let bad = "learning_repair=true&curator_archive_days=14&curator_stale_days=60\
+               &curator_idle_archive_days=60";
+    let refused = block_on(send(
+        &app,
+        Call::post(crate::admin::ROUTE_SETTINGS_LEARNING, bad)
+            .html()
+            .cookie(Some(cookie.as_str())),
+    ));
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.body);
+    assert_eq!(crate::learning::stale_days(db), 21);
+    assert_eq!(crate::learning::archive_days(db), 60);
 }

@@ -11,9 +11,10 @@
 //!    policy in [`crate::learning`]. One run per tick: each review is a billed
 //!    provider call, and a queue that drains itself at full speed is a queue that
 //!    spends a day's budget in a minute.
-//! 3. **Curate.** When the interval has elapsed, age the learned skills: active
+//! 3. **Curate.** When the interval has elapsed, age every unpinned skill: active
 //!    to stale after a month, stale to archived after a quarter, and back again
-//!    when one is read. Only agent-written, unpinned skills move.
+//!    when one is read. A skill nothing has ever read is archived after its own
+//!    window. Pinned skills never move, and no file is deleted.
 //!
 //! The provider seam is a `Runner` so the whole lifecycle - queue, claim, digest,
 //! apply, settle - is testable without a network, exactly like the note worker.
@@ -25,7 +26,7 @@ use rusqlite::params;
 use time::OffsetDateTime;
 
 use crate::db::Db;
-use crate::learning::{self, LearningError, Origin, Review, Shelf, State};
+use crate::learning::{self, LearningError, Review, Shelf, State};
 use crate::onboarding::SetupEngine;
 use crate::web::chat;
 use core_runtime::provider::{ChatMessage, ChatRole};
@@ -560,7 +561,7 @@ pub fn curator_due(db: &Db) -> bool {
 /// What one maintenance pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CuratorOutcome {
-    /// Learned, unpinned skills that were examined.
+    /// Unpinned skills that were examined.
     pub checked: i64,
     /// Skills marked stale.
     pub marked_stale: i64,
@@ -570,7 +571,13 @@ pub struct CuratorOutcome {
     pub reactivated: i64,
 }
 
-/// One maintenance pass: reconcile the ledger, then age the learned skills.
+/// One maintenance pass: reconcile the ledger, then age every unpinned skill.
+///
+/// The operator's own skills age on the same windows as learned ones: a skill that
+/// nothing has read for the configured never-read period leaves the catalog even
+/// when it was copied in from elsewhere. Pinned rows are the one exemption - the
+/// operator said that one stays. Nothing is deleted: archiving only changes the
+/// ledger state, and the file stays on disk for a restore.
 ///
 /// # Errors
 ///
@@ -585,7 +592,7 @@ pub fn run_curator(db: &Db, shelf: &Shelf) -> Result<CuratorOutcome, LearningErr
     let now = OffsetDateTime::now_utc();
     let mut outcome = CuratorOutcome::default();
     for row in learning::rows(db)? {
-        if row.created_by != Origin::Agent || row.pinned {
+        if row.pinned {
             continue;
         }
         let anchor =
@@ -939,7 +946,7 @@ mod tests {
         .expect("the learned skill reads");
         assert!(body.contains("guard snapshot"), "{body}");
         let usage = learning::usage(db, "deploy-guard").unwrap().unwrap();
-        assert_eq!(usage.created_by, Origin::Agent);
+        assert_eq!(usage.created_by, crate::learning::Origin::Agent);
     }
 
     #[test]
@@ -1253,7 +1260,7 @@ mod tests {
     }
 
     #[test]
-    fn the_curator_never_touches_an_operator_skill_or_a_pinned_one() {
+    fn the_curator_prunes_an_unpinned_operator_skill_but_not_a_pinned_one() {
         let (_dir, engine) = engine();
         let db = engine.db();
         let shelf = shelf(_dir.path());
@@ -1265,7 +1272,7 @@ mod tests {
         .unwrap();
         learning::sync_library(db, &shelf.dir).unwrap();
         // A separate learned skill, created through the writer so its row is the
-        // loop's, then pinned: the second gate the pass must respect.
+        // loop's, then pinned: the one gate the pass must respect.
         learning::create_skill(
             &shelf,
             "pinned",
@@ -1289,11 +1296,26 @@ mod tests {
         .unwrap();
         let outcome = run_curator(db, &shelf).unwrap();
         assert_eq!(
-            outcome.checked, 0,
-            "a pinned row is skipped before it is counted"
+            outcome.checked, 1,
+            "the unpinned operator skill is examined; the pinned one is skipped"
         );
-        assert_eq!(outcome.archived, 0);
-        assert!(shelf.dir.join("mine").exists());
+        assert_eq!(
+            outcome.archived, 1,
+            "an aged unpinned operator skill is pruned"
+        );
+        assert_eq!(
+            learning::usage(db, "mine").unwrap().unwrap().state,
+            State::Archived
+        );
+        assert!(
+            shelf.dir.join("mine").exists(),
+            "archived in place, so the file stays on disk"
+        );
+        assert_eq!(
+            learning::usage(db, "pinned").unwrap().unwrap().state,
+            State::Active,
+            "a pinned skill is never archived"
+        );
         assert!(shelf.dir.join("pinned").exists());
     }
 

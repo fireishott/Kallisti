@@ -3173,6 +3173,14 @@ fn read_curator_unused_days(engine: &SetupEngine) -> Result<String, DeviceError>
     Ok(crate::learning::unused_days(engine.db()).to_string())
 }
 
+fn read_curator_stale_days(engine: &SetupEngine) -> Result<String, DeviceError> {
+    Ok(crate::learning::stale_days(engine.db()).to_string())
+}
+
+fn read_curator_idle_archive_days(engine: &SetupEngine) -> Result<String, DeviceError> {
+    Ok(crate::learning::archive_days(engine.db()).to_string())
+}
+
 fn read_learning_repair(engine: &SetupEngine) -> Result<String, DeviceError> {
     Ok(crate::learning::review_repair(engine.db()).to_string())
 }
@@ -3580,7 +3588,7 @@ pub const SETTING_SPECS: &[SettingSpec] = &[
     },
     SettingSpec {
         key: "curator_archive_days",
-        label: "Curator window",
+        label: "Skill prune window",
         group: "automation",
         // The bounds are `learning::unused_days`'s own clamp, so the form and the
         // curator refuse the same numbers.
@@ -3591,6 +3599,32 @@ pub const SETTING_SPECS: &[SettingSpec] = &[
         row: crate::learning::SETTING_UNUSED_DAYS,
         writable: true,
         read: read_curator_unused_days,
+        normalize: None,
+    },
+    SettingSpec {
+        key: "curator_stale_days",
+        label: "Skill stale window",
+        group: "automation",
+        kind: SettingKind::Int(
+            crate::learning::MIN_STALE_DAYS,
+            crate::learning::MAX_STALE_DAYS,
+        ),
+        row: crate::learning::SETTING_STALE_DAYS,
+        writable: true,
+        read: read_curator_stale_days,
+        normalize: None,
+    },
+    SettingSpec {
+        key: "curator_idle_archive_days",
+        label: "Skill archive window",
+        group: "automation",
+        kind: SettingKind::Int(
+            crate::learning::MIN_ARCHIVE_DAYS,
+            crate::learning::MAX_ARCHIVE_DAYS,
+        ),
+        row: crate::learning::SETTING_ARCHIVE_DAYS,
+        writable: true,
+        read: read_curator_idle_archive_days,
         normalize: None,
     },
     SettingSpec {

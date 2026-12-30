@@ -558,13 +558,178 @@ fn index_spec(hidden: &[(String, String)]) -> ToolSpec {
 /// read anyway before calling something it already decided to call.
 #[must_use]
 pub fn specs_shaped(mode: SandboxMode, agents: bool, index: bool) -> Vec<ToolSpec> {
-    shape(specs_offering(mode, agents), index)
+    let specs = shape(specs_offering(mode, agents), index);
+    if index {
+        compress_schema_head(specs)
+    } else {
+        specs
+    }
+}
+
+/// The prompt budget for the tool schema head, in tokens.
+///
+/// The schema payload is the first thing every request carries, before a single
+/// word of the conversation. Thirteen tools with full descriptions and full
+/// argument prose measured 2,312 tokens; no model needs that much prose to choose
+/// a function. When the head passes this budget, descriptions are shortened in
+/// stages until it fits. Types, required fields, enums, and every tool name are
+/// never touched: the model loses explanation, not the contract.
+pub const SCHEMA_BUDGET_TOKENS: u64 = 1_600;
+
+/// How many tokens a list of tool specs costs, by the same measure as
+/// [`schema_overhead`].
+fn schema_tokens(specs: &[ToolSpec]) -> u64 {
+    let mut characters: u64 = 0;
+    for spec in specs {
+        characters += spec.name.chars().count() as u64;
+        characters += spec.description.chars().count() as u64;
+        characters += spec.parameters.to_string().chars().count() as u64;
+    }
+    characters.div_ceil(4)
+}
+
+/// Apply the automatic schema-head compression to a final tool list.
+///
+/// This is the entry point for the assembled turn list, after the auxiliary
+/// tools (MCP, steward, scheduler, attachments) have joined the base specs. The
+/// base list is compressed too, but an uncompressed extra tool would put the
+/// whole head back over the budget.
+#[must_use]
+pub fn compact_specs(specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
+    compress_schema_head(specs)
+}
+
+/// Shorten tool descriptions and argument descriptions until the head fits its
+/// budget. The schema's structure and constraints stay untouched.
+fn compress_schema_head(mut specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
+    if schema_tokens(&specs) <= SCHEMA_BUDGET_TOKENS {
+        return specs;
+    }
+    // Each stage trades a little more explanation for room. The later stages only
+    // run if the earlier one did not reach the budget, so a list that just misses
+    // it keeps most of its prose.
+    for (tool_chars, argument_chars) in [(260usize, 120usize), (160, 60), (100, 0)] {
+        for spec in &mut specs {
+            // The index tool's description IS the catalogue of hidden tools: cutting
+            // it would delete names, not trim prose.
+            if spec.name == "tool_index" {
+                continue;
+            }
+            spec.description = clip_description(&spec.description, tool_chars);
+            trim_argument_descriptions(&mut spec.parameters, argument_chars);
+        }
+        if schema_tokens(&specs) <= SCHEMA_BUDGET_TOKENS {
+            break;
+        }
+    }
+    specs
+}
+
+/// One description cut at a word boundary and marked with an ellipsis. Empty
+/// when the ceiling is zero, which is how the last stage removes argument prose.
+fn clip_description(text: &str, max_chars: usize) -> String {
+    let trimmed = text.trim();
+    if max_chars == 0 {
+        return String::new();
+    }
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_owned();
+    }
+    let limit = max_chars.saturating_sub(3);
+    let mut cut: String = trimmed.chars().take(limit).collect();
+    if let Some(position) = cut.rfind(char::is_whitespace) {
+        cut.truncate(position);
+    }
+    let cut = cut.trim_end().to_owned();
+    if cut.is_empty() {
+        "...".to_owned()
+    } else {
+        format!("{cut}...")
+    }
+}
+
+/// Walk one JSON schema's objects and cap every `description` field.
+fn trim_argument_descriptions(value: &mut serde_json::Value, max_chars: usize) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::String(description)) = map.get_mut("description") {
+                let clipped = clip_description(description, max_chars);
+                if clipped.is_empty() {
+                    map.remove("description");
+                } else {
+                    *description = clipped;
+                }
+            }
+            for child in map.values_mut() {
+                trim_argument_descriptions(child, max_chars);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                trim_argument_descriptions(child, max_chars);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The schema overhead has to be a real number, not a guess.
 ///
 /// It is measured from the schemas this daemon offers, so it is printed here rather
 /// than asserted against a constant that would drift.
+#[test]
+fn the_schema_head_is_automatically_compressed_when_it_is_over_budget() {
+    let full = specs_offering(SandboxMode::Full, true);
+    let before = schema_tokens(&full);
+    assert!(
+        before > SCHEMA_BUDGET_TOKENS,
+        "the fixture head ({before}) must be over the budget for this to prove anything"
+    );
+
+    let shaped = specs_shaped(SandboxMode::Full, true, true);
+    let after = schema_tokens(&shaped);
+    assert!(
+        after <= SCHEMA_BUDGET_TOKENS,
+        "the compressed head is {after} tokens, over the {SCHEMA_BUDGET_TOKENS} budget"
+    );
+    assert!(after < before, "the head shrank: {before} -> {after}");
+    assert_eq!(
+        full.iter().map(|spec| &spec.name).collect::<Vec<_>>(),
+        shaped.iter().map(|spec| &spec.name).collect::<Vec<_>>(),
+        "compression never drops or reorders a tool"
+    );
+    for (raw, compressed) in full.iter().zip(&shaped) {
+        assert_eq!(
+            raw.parameters.get("required"),
+            compressed.parameters.get("required"),
+            "{} keeps its required fields",
+            raw.name
+        );
+        let raw_props: Vec<&String> = raw
+            .parameters
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+            .map(|map| map.keys().collect())
+            .unwrap_or_default();
+        let compressed_props: Vec<&String> = compressed
+            .parameters
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+            .map(|map| map.keys().collect())
+            .unwrap_or_default();
+        assert_eq!(
+            raw_props, compressed_props,
+            "{} keeps its argument properties",
+            raw.name
+        );
+    }
+
+    // The switch still owns the behavior: off is the exact full head.
+    let uncompressed = specs_shaped(SandboxMode::Full, true, false);
+    assert_eq!(schema_tokens(&uncompressed), before);
+    assert_eq!(format!("{full:?}"), format!("{uncompressed:?}"));
+}
+
 #[test]
 fn the_schema_overhead_is_measured_from_the_schemas_offered() {
     let overhead = schema_overhead(false, false);
@@ -2140,15 +2305,21 @@ mod index_tests {
     }
 
     #[test]
-    fn on_below_the_threshold_also_changes_nothing() {
+    fn on_below_the_threshold_the_index_hides_nothing_but_the_head_still_compresses() {
         let full = specs_offering(SandboxMode::Full, true);
         assert!(
             full.len() < TOOL_INDEX_MIN,
-            "fixture is under the threshold"
+            "fixture is under the index threshold"
         );
+        let shaped = specs_shaped(SandboxMode::Full, true, true);
         assert_eq!(
-            names(&specs_shaped(SandboxMode::Full, true, true)),
-            names(&full)
+            names(&shaped),
+            names(&full),
+            "below the threshold no tool is hidden"
+        );
+        assert!(
+            schema_tokens(&shaped) <= SCHEMA_BUDGET_TOKENS,
+            "the head budget still applies when the index is idle"
         );
     }
 

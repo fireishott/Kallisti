@@ -1169,6 +1169,8 @@ fn build_settings_view(state: &AppState) -> Result<SettingsView, FormError> {
     // would use rather than a second copy of the same clamp.
     view.learning_repair = crate::learning::review_repair(engine.db());
     view.curator_archive_days = crate::learning::unused_days(engine.db()).to_string();
+    view.curator_stale_days = crate::learning::stale_days(engine.db()).to_string();
+    view.curator_idle_archive_days = crate::learning::archive_days(engine.db()).to_string();
     view.standing_orders_enabled = crate::standing::enabled(engine.db());
     view.schedule_delivery_default = crate::delivery::default_channel(engine.db());
     view.schedule_email_enabled = crate::delivery::email_enabled(engine.db());
@@ -8501,9 +8503,75 @@ async fn save_learning_repair(
             );
         }
     };
+    let stale = field(&fields, "curator_stale_days").trim().to_owned();
+    let stale: u32 = match stale.parse::<u32>() {
+        Ok(number)
+            if (crate::learning::MIN_STALE_DAYS..=crate::learning::MAX_STALE_DAYS)
+                .contains(&number) =>
+        {
+            number
+        }
+        _ => {
+            return fail_settings(
+                &state,
+                as_html,
+                FormError::new(
+                    Some("curator_stale_days"),
+                    "curator_stale_days_invalid",
+                    format!(
+                        "a whole number from {} to {} days",
+                        crate::learning::MIN_STALE_DAYS,
+                        crate::learning::MAX_STALE_DAYS
+                    ),
+                ),
+            );
+        }
+    };
+    let idle_archive = field(&fields, "curator_idle_archive_days")
+        .trim()
+        .to_owned();
+    let idle_archive: u32 = match idle_archive.parse::<u32>() {
+        Ok(number)
+            if (crate::learning::MIN_ARCHIVE_DAYS..=crate::learning::MAX_ARCHIVE_DAYS)
+                .contains(&number) =>
+        {
+            number
+        }
+        _ => {
+            return fail_settings(
+                &state,
+                as_html,
+                FormError::new(
+                    Some("curator_idle_archive_days"),
+                    "curator_idle_archive_days_invalid",
+                    format!(
+                        "a whole number from {} to {} days",
+                        crate::learning::MIN_ARCHIVE_DAYS,
+                        crate::learning::MAX_ARCHIVE_DAYS
+                    ),
+                ),
+            );
+        }
+    };
+    if idle_archive <= stale {
+        return fail_settings(
+            &state,
+            as_html,
+            FormError::new(
+                Some("curator_idle_archive_days"),
+                "curator_idle_archive_days_invalid",
+                "the archive window must be longer than the stale window".to_owned(),
+            ),
+        );
+    }
     for (key, value) in [
         (crate::learning::SETTING_REVIEW_REPAIR, stored.to_owned()),
         (crate::learning::SETTING_UNUSED_DAYS, days.to_string()),
+        (crate::learning::SETTING_STALE_DAYS, stale.to_string()),
+        (
+            crate::learning::SETTING_ARCHIVE_DAYS,
+            idle_archive.to_string(),
+        ),
     ] {
         if let Err(error) = store::settings_put(state.engine.db(), key, &value) {
             return store_failure(&request_id.0, "the learning switch", error);
@@ -8512,7 +8580,10 @@ async fn save_learning_repair(
     if let Err(error) = state.engine.auth().audit(
         "loopback",
         "settings.learning",
-        Some(&format!("repair={stored}; curator_unused_days={days}")),
+        Some(&format!(
+            "repair={stored}; curator_unused_days={days}; curator_stale_days={stale}; \
+             curator_idle_archive_days={idle_archive}"
+        )),
     ) {
         return audit_failure(&request_id.0, "settings.learning", error);
     }

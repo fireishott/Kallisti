@@ -233,7 +233,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372, 373. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2122,6 +2122,28 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 373 - 2026-12-30
+
+- **Every unpinned skill ages out automatically, including the operator's own.** The
+  maintenance pass used to skip anything the learning loop had not written, so 280 active
+  skills sat in the library with most of them never read. It now examines every unpinned
+  row: a skill nothing has ever opened is archived after the never-read window, and one
+  that was read and went idle is marked stale after the stale window and archived after
+  the archive window. Pinned rows never move, nothing is deleted, and the file stays on
+  disk for a restore.
+- **All three auto-prune windows are settings.** Web Settings and the phone settings
+  expose the never-read window (7-365 days, default 30), the idle stale window (1-3650,
+  default 30), and the idle archive window (2-3650, default 90, must be longer than the
+  stale window). The daily pass reads them from the settings table, the same values the
+  page shows.
+- **The tool schema head compresses itself.** Thirteen full tool schemas measured 2,312
+  tokens with subagent dispatch on. Whenever the assembled tool list exceeds 1,600 tokens,
+  tool and argument descriptions are shortened in three stages until it fits; tool names,
+  parameter names, types, required fields, and enums are untouched. The measured head is
+  now 1,594 tokens, a saving of 718 tokens on every model round. The same compression runs
+  after MCP and auxiliary tools join the list. With the tool-index switch off the payload
+  is byte-for-byte the old full list.
 
 ## 2.1.0 - build 372 - 2026-12-30
 
