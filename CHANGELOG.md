@@ -25,6 +25,10 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **Build 370 re-uploads the same app.** *(build 370)* Build 369 was accepted by
+  App Store Connect and stayed in processing, so this build exists only to deliver the
+  same code to TestFlight. No app code changed.
+
 - **A finished answer fills the bubble it belongs to without a nudge.** *(build 369)*
   When the acknowledgement that carries the job id never arrived, the app kept an empty
   streaming bubble and a refresh could not match it to the daemon's answer - so the
@@ -2118,6 +2122,11 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 370 - 2026-12-30
+
+- **No daemon change.** Build 370 re-uploads the same app as build 369 for TestFlight
+  delivery. The daemon is the same code as build 369.
 
 ## 2.1.0 - build 369 - 2026-12-30
 
