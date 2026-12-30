@@ -233,7 +233,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2122,6 +2122,19 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 371 - 2026-12-30
+
+- **A provider stream cut mid-body is retried instead of ending the turn.** A round
+  whose provider dropped the SSE body - `SSE stream ended early: error decoding response
+  body` - was a terminal `transport` failure. The round loop only re-issued `upstream`
+  faults, so a cut during the model's reasoning failed the whole turn after seventeen
+  rounds and forty-eight tools, and the phone showed the partial answer with a
+  Regenerate button. The current round is now re-issued up to two more times when no
+  answer text from that attempt has reached the screen; the tool results already in the
+  turn are kept. Reasoning frames streamed before the cut may repeat. A cut after visible
+  answer text is still reported rather than replayed, because replaying would paint the
+  same words twice.
 
 ## 2.1.0 - build 370 - 2026-12-30
 

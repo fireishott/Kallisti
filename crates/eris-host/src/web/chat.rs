@@ -5388,13 +5388,14 @@ const MAX_UPSTREAM_RETRIES: usize = 2;
 /// Whether a round failure is worth re-issuing unchanged.
 ///
 /// Keyed on the stable kind the classifier assigned, not on the message text: a provider
-/// that words its 500 differently still classifies as `upstream`, and a rate limit is
-/// already retried by the transport layer rather than here.
+/// that words its 500 differently still classifies as `upstream`, and a stream that ends
+/// mid-body - the provider's socket, not the model's decision - classifies as `transport`.
+/// A rate limit is already retried by the transport layer rather than here.
 ///
 /// Deliberately NOT `context_length` or `auth`. Those are answers, not blips - a longer
 /// prompt and a wrong key both fail identically on every attempt.
 fn upstream_failure_is_transient(failure: &TurnFailure) -> bool {
-    failure.0 == "upstream"
+    matches!(failure.0.as_str(), "upstream" | "transport")
 }
 
 /// Consecutive rounds made only of calls this turn has already run before the
@@ -5809,7 +5810,22 @@ pub fn drive_tool_loop_grounded(
             // and the most numerous, and the newest ones are what the model is
             // actually reasoning about.
             bound_running_prompt(&mut messages, budget);
-            match stream(&messages, tools_allowed, &mut *sink) {
+            // What this attempt put on the operator's screen. A stream that fails
+            // after visible text has arrived cannot simply be re-issued: the text
+            // would appear twice. Tracking it here is what makes the transport
+            // retry below safe for a stream that dies while only reasoning has
+            // streamed (the common shape - the model thinks before it answers).
+            let mut emitted_text = false;
+            let attempt = {
+                let mut observe = |part: StreamPart<'_>| {
+                    if matches!(&part, StreamPart::Text(fragment) if !fragment.is_empty()) {
+                        emitted_text = true;
+                    }
+                    sink(part);
+                };
+                stream(&messages, tools_allowed, &mut observe)
+            };
+            match attempt {
                 Ok(completion) => break completion,
                 // The answer round exists to write, not to discover. A provider
                 // fault there - a dropped socket, a 5xx, a timeout after a long
@@ -5844,15 +5860,22 @@ pub fn drive_tool_loop_grounded(
                         truncated_tool_nudge(truncated_retries),
                     ));
                 }
-                // A provider 5xx is worth one more attempt of the SAME round.
+                // A provider 5xx or a stream cut mid-body is worth an attempt of the
+                // SAME round.
                 //
-                // Nothing has been emitted for this round yet - this arm runs before the
-                // completion is used - so replaying it cannot duplicate anything the
-                // operator has already seen. That is the condition that makes the retry
-                // honest, and it is why this lives here rather than around the turn.
+                // Replaying is honest only while no answer text from this attempt reached
+                // the operator: nothing that was already painted is painted again. A
+                // round that died while the model was still thinking emitted reasoning
+                // frames but no text, which is the reported failure - a provider dropped
+                // the SSE body after seventeen rounds and forty-eight tools, and the
+                // whole turn surfaced as failed with a Regenerate button. Re-issuing the
+                // round keeps the tools that already ran and makes the blip invisible.
+                // A failure after visible text is left to the error path because
+                // duplicating the answer would be worse than reporting the cut.
                 Err(failure)
                     if upstream_retries < MAX_UPSTREAM_RETRIES
-                        && upstream_failure_is_transient(&failure) =>
+                        && upstream_failure_is_transient(&failure)
+                        && !emitted_text =>
                 {
                     upstream_retries += 1;
                     continue 'turn;
@@ -6729,13 +6752,22 @@ fn skills_are_counted_inside_the_tool_total() {
 mod tests {
 
     #[test]
-    fn only_an_upstream_failure_is_worth_re_issuing() {
+    fn an_upstream_or_transport_failure_is_worth_re_issuing() {
         // The reported failure: `provider error: Compute error. [type=server_error]
         // [code=500]`, which the classifier reduces to the stable kind `upstream`. It
         // arrived terminal, so one blip ended the turn.
         assert!(super::upstream_failure_is_transient(&(
             "upstream".to_owned(),
             "status 500: provider error: Compute error. [type=server_error] [code=500]".to_owned()
+        )));
+
+        // The other reported failure: the provider dropped the SSE body after some
+        // rounds. The kind is `transport`; replaying the round is what keeps the work
+        // that already ran from becoming a Regenerate button.
+        assert!(super::upstream_failure_is_transient(&(
+            "transport".to_owned(),
+            "transport failure: body: SSE stream ended early: Transport error: error decoding              response body"
+                .to_owned()
         )));
 
         // An answer, not a blip: the same prompt and the same key fail identically on
@@ -9858,6 +9890,83 @@ mod tests {
         )
         .expect_err("nothing had run, so the turn failed");
         assert_eq!(outcome.0, "transport");
+    }
+
+    /// A stream cut mid-body with no answer text is re-issued, not turned into a
+    /// failed turn. This is the reported shape: the provider dropped the SSE body
+    /// during a round that was still thinking, after earlier rounds had run tools.
+    #[test]
+    fn a_stream_cut_mid_body_is_reissued() {
+        let calls = std::cell::Cell::new(0);
+        let outcome = drive_tool_loop(
+            &mut |_call: &core_domain::ToolCall,
+                  _chunks: &mut dyn FnMut(&str),
+                  _asked: &mut dyn FnMut(Asked),
+                  _poll: &mut TurnPoll<'_>| {
+                crate::tools::ToolResult::ok(serde_json::json!("unused"))
+            },
+            vec![ChatMessage::text(ChatRole::User, "scan the network")],
+            &mut |_call| GateDecision::Run,
+            None,
+            4,
+            std::time::Duration::from_secs(crate::tools::DEFAULT_TURN_WALL_CLOCK_SECS),
+            None,
+            &mut |_part| {},
+            &mut || TurnSignal::Continue,
+            |_messages, _tools, emit| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 1 {
+                    emit(StreamPart::Reasoning("still thinking"));
+                    Err((
+                        "transport".to_owned(),
+                        "transport failure: body: SSE stream ended early: Transport error: \
+                         error decoding response body"
+                            .to_owned(),
+                    ))
+                } else {
+                    Ok(completion_with_calls(Vec::new(), "The provider came back."))
+                }
+            },
+        )
+        .expect("the cut round was re-issued");
+        assert_eq!(calls.get(), 2, "the round was issued once more");
+        assert_eq!(outcome.text, "The provider came back.");
+    }
+
+    /// A cut after visible answer text is not re-issued: replaying it would paint
+    /// the same words twice. The error is reported instead.
+    #[test]
+    fn a_stream_cut_after_visible_text_is_not_reissued() {
+        let calls = std::cell::Cell::new(0);
+        let failure = drive_tool_loop(
+            &mut |_call: &core_domain::ToolCall,
+                  _chunks: &mut dyn FnMut(&str),
+                  _asked: &mut dyn FnMut(Asked),
+                  _poll: &mut TurnPoll<'_>| {
+                crate::tools::ToolResult::ok(serde_json::json!("unused"))
+            },
+            vec![ChatMessage::text(ChatRole::User, "say hi")],
+            &mut |_call| GateDecision::Run,
+            None,
+            4,
+            std::time::Duration::from_secs(crate::tools::DEFAULT_TURN_WALL_CLOCK_SECS),
+            None,
+            &mut |_part| {},
+            &mut || TurnSignal::Continue,
+            |_messages, _tools, emit| {
+                calls.set(calls.get() + 1);
+                emit(StreamPart::Text("half an answer"));
+                Err((
+                    "transport".to_owned(),
+                    "transport failure: body: SSE stream ended early: Transport error: \
+                     error decoding response body"
+                        .to_owned(),
+                ))
+            },
+        )
+        .expect_err("replaying text already on screen would duplicate it");
+        assert_eq!(calls.get(), 1, "nothing was re-issued");
+        assert_eq!(failure.0, "transport");
     }
 
     /// A budget of one has no room to look ahead, so it behaves as it always did.
