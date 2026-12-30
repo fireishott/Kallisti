@@ -5625,8 +5625,6 @@ pub fn drive_tool_loop_grounded(
         .collect();
     let original_request = operator_words.last().cloned().unwrap_or_default();
     let mut grounding_retries = 0usize;
-    let mut outcome_retries = 0usize;
-    let mut early_quit_retries = 0usize;
     let mut usage: Option<core_domain::Usage> = None;
     let mut context_tokens: Option<u64> = None;
     let mut reasoning = String::new();
@@ -6017,7 +6015,7 @@ pub fn drive_tool_loop_grounded(
             // directory nothing shows is sent back to verify or retract it
             // before the operator ever reads the claim.
             if let Some(ground) = grounding
-                && (grounding_retries < 2 || outcome_retries < 1 || early_quit_retries < 1)
+                && grounding_retries < 2
                 && !completion.text.trim().is_empty()
             {
                 let mut seen: Vec<&str> = operator_words.iter().map(String::as_str).collect();
@@ -6027,7 +6025,7 @@ pub fn drive_tool_loop_grounded(
                 }
                 let missing =
                     crate::web::grounding::unverified(&completion.text, &seen, &ground.workspace);
-                if !missing.is_empty() && grounding_retries < 2 {
+                if !missing.is_empty() {
                     grounding_retries += 1;
                     messages.push(ChatMessage::text(
                         ChatRole::Assistant,
@@ -6036,36 +6034,6 @@ pub fn drive_tool_loop_grounded(
                     messages.push(ChatMessage::text(
                         ChatRole::User,
                         crate::web::grounding::correction(&missing),
-                    ));
-                    continue;
-                }
-                let calls: Vec<(&str, &str)> = records
-                    .iter()
-                    .map(|record| (record.name.as_str(), record.arguments.as_str()))
-                    .collect();
-                if early_quit_retries < 1 && crate::web::grounding::early_quit(&completion.text) {
-                    early_quit_retries += 1;
-                    messages.push(ChatMessage::text(
-                        ChatRole::Assistant,
-                        completion.text.clone(),
-                    ));
-                    messages.push(ChatMessage::text(
-                        ChatRole::User,
-                        crate::web::grounding::early_quit_correction(&original_request),
-                    ));
-                    continue;
-                }
-                if outcome_retries < 1
-                    && crate::web::grounding::unverified_outcome(&completion.text, &calls)
-                {
-                    outcome_retries += 1;
-                    messages.push(ChatMessage::text(
-                        ChatRole::Assistant,
-                        completion.text.clone(),
-                    ));
-                    messages.push(ChatMessage::text(
-                        ChatRole::User,
-                        crate::web::grounding::outcome_correction(),
                     ));
                     continue;
                 }
@@ -6290,13 +6258,6 @@ pub fn drive_tool_loop_grounded(
         let missing = crate::web::grounding::unverified(&text, &seen, &ground.workspace);
         if !missing.is_empty() {
             text = format!("{}\n\n{}", crate::web::grounding::warning(&missing), text);
-        }
-        let calls: Vec<(&str, &str)> = records
-            .iter()
-            .map(|record| (record.name.as_str(), record.arguments.as_str()))
-            .collect();
-        if crate::web::grounding::unverified_outcome(&text, &calls) {
-            text = format!("{}\n\n{}", crate::web::grounding::outcome_warning(), text);
         }
     }
 
