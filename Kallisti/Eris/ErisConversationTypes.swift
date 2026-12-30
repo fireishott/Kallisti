@@ -700,6 +700,37 @@ struct ErisSkill: Decodable, Identifiable, Equatable, Sendable {
 }
 
 
+/// The `POST /v1/skills/audit` result: the report conversation the audit opened.
+struct ErisSkillAudit: Decodable, Sendable {
+    let conversationID: String
+    let title: String
+    let report: String?
+    let summary: ErisSkillAuditSummary?
+
+    private enum CodingKeys: String, CodingKey {
+        case conversationID = "conversation_id"
+        case title, report, summary
+    }
+}
+
+struct ErisSkillAuditSummary: Decodable, Sendable {
+    let total: Int?
+    let active: Int?
+    let stale: Int?
+    let archived: Int?
+    let pinned: Int?
+    let neverUsed: Int?
+    let duplicates: Int?
+    let oversized: Int?
+    let lintWarnings: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case total, active, stale, archived, pinned, duplicates, oversized
+        case neverUsed = "never_used"
+        case lintWarnings = "lint_warnings"
+    }
+}
+
 /// What the daemon says about updates.
 struct ErisUpdateCheck: Decodable, Equatable, Sendable {
     struct Release: Decodable, Equatable, Sendable {

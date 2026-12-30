@@ -45,6 +45,23 @@ final class ErisAdminDecodingTests: XCTestCase {
         XCTAssertEqual(body.skills[0].description, "Route images to a vision model")
     }
 
+    func testSkillAuditDecodesTheReportConversation() throws {
+        let payload = """
+        {"ok":true,"conversation_id":"019b0b8e-8d16-7f5b-9d12-1f9c4b0a7a10",
+         "title":"Skill audit - 2026-12-30 18:30 UTC",
+         "report":"# Skill library audit",
+         "summary":{"total":359,"active":236,"stale":12,"archived":138,"pinned":2,
+                    "never_used":38,"duplicates":1,"oversized":4,"lint_warnings":28}}
+        """
+        let audit = try JSONDecoder().decode(ErisSkillAudit.self, from: data(payload))
+        XCTAssertEqual(audit.conversationID, "019b0b8e-8d16-7f5b-9d12-1f9c4b0a7a10")
+        XCTAssertEqual(audit.title, "Skill audit - 2026-12-30 18:30 UTC")
+        XCTAssertEqual(audit.report, "# Skill library audit")
+        XCTAssertEqual(audit.summary?.duplicates, 1)
+        XCTAssertEqual(audit.summary?.neverUsed, 38)
+        XCTAssertEqual(audit.summary?.lintWarnings, 28)
+    }
+
     func testDiagnosticsRingDecodes() throws {
         let payload = """
         {"version":"1.9.0","capacity":200,"slow_turn_ms":30000,"entries":[

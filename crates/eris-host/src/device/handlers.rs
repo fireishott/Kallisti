@@ -6339,6 +6339,105 @@ pub async fn deliveries(State(service): State<DeviceService>, headers: HeaderMap
     }
 }
 
+/// `POST /v1/skills/audit` - audit the skill library and open a report session.
+///
+/// The audit is deterministic and read-only: it builds a report with a
+/// consolidation plan and a cleanup plan, writes the report into a fresh
+/// conversation, and returns that conversation so the phone can open it. No
+/// skill file changes and no provider call is made.
+pub async fn skill_audit(State(service): State<DeviceService>, headers: HeaderMap) -> Response {
+    let token = match authenticate(&service, &headers) {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) = require_admin(&token) {
+        return error.into_response();
+    }
+    let engine = service.engine();
+    let db = engine.db();
+    let stored = engine.setting(crate::skills::SETTING_DIR).ok().flatten();
+    let report = match crate::skill_audit::build(db, stored.as_deref()) {
+        Ok(report) => report,
+        Err(error) => {
+            return DeviceError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "skill_audit_failed",
+                format!("the skill library could not be audited: {error}"),
+            )
+            .into_response();
+        }
+    };
+    let conversation_id = match chat::create_conversation(db) {
+        Ok(id) => id,
+        Err(error) => {
+            return DeviceError::db_unavailable(format!(
+                "cannot create the audit conversation: {error}"
+            ))
+            .into_response();
+        }
+    };
+    let written = (|| -> Result<(), crate::db::DbError> {
+        chat::rename_conversation(db, &conversation_id, &report.title)?;
+        chat::append(
+            db,
+            &conversation_id,
+            chat::Role::User,
+            "Audit the skill library and produce a report with a consolidation plan and a cleanup plan.",
+            chat::State::Complete,
+        )?;
+        chat::append(
+            db,
+            &conversation_id,
+            chat::Role::Assistant,
+            &report.report,
+            chat::State::Complete,
+        )?;
+        Ok(())
+    })();
+    if let Err(error) = written {
+        let _ = chat::delete_conversation(db, &conversation_id);
+        return DeviceError::db_unavailable(format!(
+            "cannot write the audit report into its conversation: {error}"
+        ))
+        .into_response();
+    }
+    if let Err(error) = engine.auth().audit(
+        token.device_id(),
+        "skills.audit",
+        Some(&format!(
+            "conversation={conversation_id}; total={}; duplicates={}; oversized={}; never_used={}",
+            report.summary.total,
+            report.summary.duplicates,
+            report.summary.oversized,
+            report.summary.never_used
+        )),
+    ) {
+        return DeviceError::db_unavailable(format!("cannot append the skills.audit row: {error}"))
+            .into_response();
+    }
+    (
+        StatusCode::CREATED,
+        axum::Json(serde_json::json!({
+            "ok": true,
+            "conversation_id": conversation_id,
+            "title": report.title,
+            "report": report.report,
+            "summary": {
+                "total": report.summary.total,
+                "active": report.summary.active,
+                "stale": report.summary.stale,
+                "archived": report.summary.archived,
+                "pinned": report.summary.pinned,
+                "never_used": report.summary.never_used,
+                "duplicates": report.summary.duplicates,
+                "oversized": report.summary.oversized,
+                "lint_warnings": report.summary.lint_warnings,
+            },
+        })),
+    )
+        .into_response()
+}
+
 /// `POST /v1/skills/install` - install one skill from the phone.
 ///
 /// The body is instructions, not an archive: a key, the markdown, and whether to
@@ -11261,5 +11360,93 @@ mod tests {
         // The session total covers the one priced answer.
         assert_eq!(body["totals"]["priced_answers"], serde_json::json!(1));
         assert!(body["totals"]["session_cost_usd"].as_f64().is_some());
+    }
+    #[tokio::test]
+    async fn skill_audit_creates_a_report_conversation_and_requires_admin() {
+        let fx = fixture();
+        let library = fx._dir.path().join("skills");
+        std::fs::create_dir_all(&library).unwrap();
+        for (key, description) in [
+            (
+                "openscreens-build",
+                "Build the OpenScreens iOS app for a physical device using Xcode.",
+            ),
+            (
+                "openscreens-deploy",
+                "Builds the OpenScreens iOS app for a physical device using Xcode.",
+            ),
+        ] {
+            let directory = library.join(key);
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(
+                directory.join(crate::skills::FILE_NAME),
+                format!("---\nname: {key}\ndescription: {description}\n---\n\nbody\n"),
+            )
+            .unwrap();
+        }
+        fx.service
+            .engine()
+            .set_setting(crate::skills::SETTING_DIR, &library.to_string_lossy())
+            .unwrap();
+
+        let (status, body) = send(&fx.service, "POST", "/v1/skills/audit", &fx.chat, "").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["code"], serde_json::json!("scope_denied"));
+
+        let (status, body) = send(&fx.service, "POST", "/v1/skills/audit", &fx.admin, "").await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let id = body["conversation_id"]
+            .as_str()
+            .expect("the audit opens a conversation");
+        assert!(
+            body["title"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("Skill audit - ")
+        );
+        assert_eq!(body["summary"]["duplicates"], serde_json::json!(1));
+        assert!(
+            body["report"]
+                .as_str()
+                .is_some_and(|report| report.contains("## Consolidation plan")
+                    && report.contains("## Cleanup plan"))
+        );
+
+        let db = fx.service.engine().db();
+        let (title, messages): (String, Vec<(String, String)>) = db
+            .with_conn(|conn| {
+                let title: String = conn.query_row(
+                    "SELECT title FROM chat_conversations WHERE id = ?1",
+                    rusqlite::params![id],
+                    |row| row.get(0),
+                )?;
+                let mut statement = conn.prepare(
+                    "SELECT role, body FROM chat_messages WHERE conversation_id = ?1 ORDER BY rowid",
+                )?;
+                let rows = statement
+                    .query_map(rusqlite::params![id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((title, rows))
+            })
+            .unwrap();
+        assert!(title.starts_with("Skill audit - "), "{title}");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].0, "user");
+        assert_eq!(messages[1].0, "assistant");
+        assert!(messages[1].1.contains("# Skill library audit"));
+        assert!(messages[1].1.contains("openscreens-build"));
+        let audited: i64 = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM audit_log WHERE action = 'skills.audit'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(audited, 1);
+        // The audit is read-only: both skill files still exist.
+        assert!(library.join("openscreens-build").exists());
+        assert!(library.join("openscreens-deploy").exists());
     }
 }

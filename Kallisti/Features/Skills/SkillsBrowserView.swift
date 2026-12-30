@@ -2,9 +2,60 @@ import SwiftUI
 
 struct SkillsBrowserView: View {
     @Environment(SkillsStore.self) private var skillsStore
+    @Environment(ChatStore.self) private var chatStore
+    @Environment(SessionListStore.self) private var sessionListStore
+    @Environment(TabRouter.self) private var router
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
+            // The library is useful to browse, but the actions are why this screen
+            // earns its place: an audit produces a report with a consolidation and
+            // cleanup plan in a real chat session, and Refresh pulls the daemon's
+            // current catalogue after changes made elsewhere.
+            Section {
+                VStack(alignment: .leading, spacing: Design.Spacing.sm) {
+                    HStack(spacing: Design.Spacing.sm) {
+                        Button {
+                            Task { await auditAndOpen() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if skillsStore.isAuditing {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
+                                } else {
+                                    Image(systemName: "doc.text.magnifyingglass")
+                                }
+                                Text(skillsStore.isAuditing ? "Auditing..." : "Audit & Plan")
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Design.Brand.accent)
+                        .disabled(skillsStore.isAuditing)
+
+                        Button {
+                            Task { await skillsStore.loadSkills(force: true) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(skillsStore.isLoading)
+                        .accessibilityLabel("Refresh skills")
+                    }
+                    Text("Audits the library, then opens a new chat with the report, consolidation plan, and cleanup plan.")
+                        .font(.caption)
+                        .foregroundStyle(Design.Colors.secondaryForeground)
+                    if let auditError = skillsStore.auditError {
+                        Label(auditError, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(Design.Colors.warning)
+                    }
+                }
+                .padding(.vertical, Design.Spacing.xs)
+            }
+
             if let error = skillsStore.errorMessage, skillsStore.skills.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: Design.Spacing.xs) {
@@ -59,5 +110,15 @@ struct SkillsBrowserView: View {
         .navigationTitle("Skills")
         .refreshable { await skillsStore.loadSkills(force: true) }
         .task { await skillsStore.loadSkills() }
+    }
+
+    /// Run the daemon audit, then leave the sheet or settings stack and show the
+    /// new report conversation in the Chat tab.
+    private func auditAndOpen() async {
+        guard let id = await skillsStore.auditSkills() else { return }
+        dismiss()
+        router.switchToTab(.chat)
+        await chatStore.openServerConversation(id: id)
+        await sessionListStore.loadSessions(forceRefresh: true)
     }
 }

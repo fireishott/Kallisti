@@ -564,6 +564,9 @@ pub const ROUTE_CRON_ITEM: &str = "/v1/cron/{id}";
 /// `GET /v1/skills` - the skill library as the model catalog sees it.
 pub const ROUTE_SKILLS: &str = "/v1/skills";
 
+/// `POST /v1/skills/audit` - audit the library and open a report session.
+pub const ROUTE_SKILL_AUDIT: &str = "/v1/skills/audit";
+
 /// `GET /v1/search?q=&limit=` - the transcript, searched.
 ///
 /// The same FTS5 index the turn's `search_sessions` tool reads, so a search typed
@@ -1394,6 +1397,7 @@ pub fn router(service: DeviceService) -> Router {
         .route(ROUTE_TALK_SESSION_END, post(handlers::end_talk_session))
         .route(ROUTE_TALK_TURNS, post(handlers::create_talk_turn))
         .route(ROUTE_TALK_INJECT, post(handlers::inject_talk_transcript))
+        .route(ROUTE_SKILL_AUDIT, post(handlers::skill_audit))
         .route(ROUTE_SKILL_INSTALL, post(handlers::install_skill))
         .route(ROUTE_DIAGNOSTICS, get(handlers::diagnostics))
         .route(ROUTE_ROOM_SAY, post(handlers::room_say))

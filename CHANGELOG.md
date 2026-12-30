@@ -25,6 +25,14 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **The Skills screen has actions on the phone.** *(build 376)* The Skills page now has
+  an **Audit & Plan** button and a **Refresh** button. Audit & Plan asks the daemon for a
+  read-only audit of the skill library, opens a new chat session containing the audit
+  report with a consolidation plan and a cleanup plan, and the phone switches to that
+  session. Refresh pulls the catalogue again after changes made elsewhere. The audit
+  never moves a duplicate or a chip; it only reports and plans, so pinned skills and
+  operator-owned files stay untouched.
+
 - **Build 370 re-uploads the same app.** *(build 370)* Build 369 was accepted by
   App Store Connect and stayed in processing, so this build exists only to deliver the
   same code to TestFlight. No app code changed.
@@ -2122,6 +2130,20 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 376 - 2026-12-30
+
+- **The Skills page can audit the library and open the plan as a session.**
+  `POST /v1/skills/audit` builds a deterministic, read-only report of the whole
+  library: counts, prompt-weight totals, oversized bodies, description lint,
+  near-duplicate pairs with a proposed survivor, and the never-read, stale, and
+  archive cleanup candidates under the current settings. It writes the report
+  into a fresh conversation with a user request and an assistant report, titles
+  it with the generation time, records a `skills.audit` audit row, and returns
+  the conversation id. No provider call is made and no skill file changes.
+- The phone's Skills screen calls that route from **Audit & Plan** and opens the
+  returned conversation in the Chat tab; a separate **Refresh** button reloads
+  the catalogue.
 
 ## 2.1.0 - build 375 - 2026-12-30
 

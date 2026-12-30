@@ -919,6 +919,15 @@ final class ChatStore {
         persistence.saveConversationCache(cacheCopy)
     }
 
+    /// Open a conversation by its server id, for a session created outside the
+    /// chat composer (a skill audit report, for example). Stops any stream from
+    /// the old chat without cancelling the server-side turn: navigation must not
+    /// interrupt work running elsewhere.
+    func openServerConversation(id: UUID) async {
+        cancelStreaming(interruptServerTurn: false)
+        await loadConversation(id: id)
+    }
+
     /// Full send pipeline: phase 1 (durable enqueue) followed by phase 2
     /// (submit the next eligible outbox item). Kept as the single entry point
     /// so callers (ChatScreen, retryMessage, tests) get the whole lifecycle.

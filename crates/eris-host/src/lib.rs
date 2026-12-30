@@ -91,6 +91,7 @@ pub mod selfmemory;
 pub mod sensitivity;
 pub mod sensor_tools;
 pub mod sensors;
+pub mod skill_audit;
 pub mod skills;
 pub mod speech;
 pub mod standing;

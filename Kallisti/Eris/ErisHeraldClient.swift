@@ -657,6 +657,12 @@ final class ErisHeraldClient: HeraldClientProtocol {
         return try await client.skillCatalog()
     }
 
+    /// Audit the skill library and return the report conversation, same rule.
+    func skillAudit() async throws -> ErisSkillAudit {
+        guard let client = await pairedClient() else { throw ErisHeraldError.notConnected }
+        return try await client.skillAudit()
+    }
+
     /// Round trip to the daemon, for the Connection row.
     func pingLatencyMs() async -> Int? {
         guard let client = await pairedClient() else { return nil }

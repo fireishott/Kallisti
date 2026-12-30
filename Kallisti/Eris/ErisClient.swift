@@ -50,6 +50,8 @@ enum ErisRoute: Equatable, Sendable {
     case subagents
     /// `GET /v1/skills` - the daemon's skill catalogue. Admin scope.
     case skills
+    /// `POST /v1/skills/audit` - audit the library and open a report session.
+    case skillAudit
     /// `GET /v1/gw/update/check` - is there a newer build. Admin scope.
     case updateCheck
     /// `POST /v1/rpc` - the envelope every method speaks.
@@ -151,6 +153,8 @@ enum ErisRoute: Equatable, Sendable {
             return "/v1/subagents"
         case .skills:
             return "/v1/skills"
+        case .skillAudit:
+            return "/v1/skills/audit"
         case .updateCheck:
             return "/v1/gw/update/check"
         case .rpc:
@@ -216,7 +220,7 @@ enum ErisRoute: Equatable, Sendable {
             return "GET"
         case .pair, .tokenRefresh, .turns, .cancel, .createConversation, .clearConversation,
              .compressConversation, .updateSettings, .rpc, .updateApply,
-             .uploadAttachment,
+             .skillAudit, .uploadAttachment,
              .decideApproval, .sensorLocation, .sensorHealth, .inboxAction, .createNote,
              .setModel, .setAux, .turnAnswer:
             return "POST"
@@ -568,6 +572,13 @@ actor ErisClient {
         let data = try await send(route: .skills, form: nil)
         struct Body: Decodable { let skills: [ErisSkill] }
         return try decode(Body.self, from: data).skills
+    }
+
+    /// Audit the skill library and return the report conversation it opened.
+    /// Admin scope, same rule as the catalogue.
+    func skillAudit() async throws -> ErisSkillAudit {
+        let data = try await send(route: .skillAudit, form: nil)
+        return try decode(ErisSkillAudit.self, from: data)
     }
 
     /// Take the bytes, hand back the id a turn names them by.

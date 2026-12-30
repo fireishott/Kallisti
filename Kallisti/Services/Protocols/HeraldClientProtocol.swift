@@ -25,6 +25,9 @@ protocol HeraldClientProtocol {
     func deleteCronJob(id: String) async throws
     /// The daemon's skill catalogue. A transport without the concept throws.
     func skillCatalog() async throws -> [ErisSkill]
+    /// Audit the skill library and open a report session. A transport without
+    /// the concept refuses rather than silently doing nothing.
+    func skillAudit() async throws -> ErisSkillAudit
     /// Whether this transport has only a streaming form.
     ///
     /// The Eris daemon answers a turn as a stream of frames, so a request/response
@@ -388,6 +391,13 @@ extension HeraldClientProtocol {
 extension HeraldClientProtocol {
     func cronJobs() async throws -> [ErisCronJob] { [] }
     func skillCatalog() async throws -> [ErisSkill] { [] }
+    func skillAudit() async throws -> ErisSkillAudit {
+        throw ErisError.server(
+            status: 501,
+            code: "skill_audit_unsupported",
+            message: "this transport cannot audit the skill library"
+        )
+    }
     /// A transport with no schedule write answers a refusal, not silence: a
     /// create button that does nothing is indistinguishable from a network drop.
     func createCronJob(name: String, schedule: String, prompt: String) async throws -> ErisCronJob {

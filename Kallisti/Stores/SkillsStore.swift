@@ -23,6 +23,10 @@ final class SkillsStore {
     private(set) var skills: [HeraldSkill] = []
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    /// True while the daemon is building the audit report conversation.
+    private(set) var isAuditing = false
+    /// The audit's own refusal, kept separate so the list stays readable.
+    private(set) var auditError: String?
     var searchText = ""
 
     private var lastLoadedAt: Date?
@@ -101,12 +105,38 @@ final class SkillsStore {
         await loadSkillsFromRelay(force: force)
     }
 
+    /// Ask the daemon to audit the library and open the report session.
+    /// Returns the new conversation id when the daemon created it.
+    func auditSkills() async -> UUID? {
+        guard let herald = resolvedHerald else {
+            auditError = "No paired daemon is available to audit the library."
+            return nil
+        }
+        guard !isAuditing else { return nil }
+        isAuditing = true
+        auditError = nil
+        defer { isAuditing = false }
+        do {
+            let audit = try await herald.skillAudit()
+            guard let id = UUID(uuidString: audit.conversationID) else {
+                auditError = "The daemon returned an unusable audit session id."
+                return nil
+            }
+            return id
+        } catch {
+            auditError = (error as? ErisError)?.message ?? error.localizedDescription
+            return nil
+        }
+    }
+
     private func loadSkillsFromRelay(force: Bool) async {
     }
 
     func reset() {
         skills = []
         errorMessage = nil
+        auditError = nil
+        isAuditing = false
         lastLoadedAt = nil
         searchText = ""
     }
