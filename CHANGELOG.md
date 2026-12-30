@@ -25,6 +25,15 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **A finished answer fills the bubble it belongs to without a nudge.** *(build 369)*
+  When the acknowledgement that carries the job id never arrived, the app kept an empty
+  streaming bubble and a refresh could not match it to the daemon's answer - so the
+  reply was in the transcript and on screen it looked like nothing had happened until
+  the operator sent another message. The refresh now gives the one unmatched live
+  assistant row the newest answer from the daemon, even when that answer carries no job
+  or client id. The streaming placeholder also survives a refresh mid-turn, so a long
+  task shows live status instead of freezing.
+
 - **Links in a message look like links, and open.** *(build 368)* A bare address, or one
   the answer put in backticks so it was easy to copy, was the same color as the words
   around it and did nothing when tapped. Web addresses now stand out in blue and open;
@@ -2109,6 +2118,12 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 369 - 2026-12-30
+
+- **No daemon change.** The phone now adopts the daemon's finished answer for a live
+  placeholder that never learned its job id, so a finished turn no longer needs a nudge
+  to become visible. The daemon is the same code as build 368.
 
 ## 2.1.0 - build 368 - 2026-12-30
 

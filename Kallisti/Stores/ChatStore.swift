@@ -6149,20 +6149,26 @@ final class ChatStore {
                         && $0.sender == remote.sender
                         && $0.sender == .herald
                 })
-                // A placeholder that never learned its job id cannot be matched that
-                // way. The id comes from the ack, and an ack that never arrived
-                // leaves it without one - so the match above finds nothing and the
-                // daemon's finished answer sits in the transcript while the app
-                // shows an empty bubble that no refresh will ever fill.
-                //
-                // When there is exactly one such placeholder, it belongs to the
-                // server's row: the app has one live assistant row and the daemon
-                // has one assistant row it could not be matched to.
-                if local == nil, remote.sender == .herald, unjobbedPlaceholders.count == 1 {
-                    local = unjobbedPlaceholders[0]
-                }
-            } else {
-                local = nil
+            }
+            // A placeholder that never learned its job id cannot be matched by id,
+            // clientMessageID or jobID. The id comes from the ack, and an ack that never
+            // arrived leaves it without one - so every branch above finds nothing and the
+            // daemon's finished answer sits in the transcript while the app shows an
+            // empty bubble that no refresh will ever fill.
+            //
+            // This is not specific to a remote row that carries a job id. The daemon's
+            // answer row can arrive with no job or client id at all, which is exactly
+            // the case this fallback used to miss: it lived inside the `remoteJobID`
+            // branch, so a refreshed answer without one left the placeholder stranded.
+            // When there is exactly one such placeholder, it belongs to the server's
+            // row: the app has one live assistant row and the daemon has one assistant
+            // row it could not be matched to.
+            if local == nil,
+               remote.sender == .herald,
+               unjobbedPlaceholders.count == 1,
+               index == refreshedConversation.messages.lastIndex(where: { $0.sender == .herald })
+            {
+                local = unjobbedPlaceholders[0]
             }
 
             guard let local else { continue }
