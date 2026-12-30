@@ -13,7 +13,7 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] - 2026-12-22
+## [2.1.0] - 2026-12-30
 
 The daemon answers where you told it to, and says what it actually did.
 
@@ -24,6 +24,12 @@ that was out of credits is now remembered and routed around, and the phone has a
 fallback at all, which it did not. Local models are held to what a tool result showed
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
+
+- **Links in a message look like links, and open.** *(build 368)* A bare address, or one
+  the answer put in backticks so it was easy to copy, was the same color as the words
+  around it and did nothing when tapped. Web addresses now stand out in blue and open;
+  one that has been opened turns purple, and that is remembered across launches. A
+  markdown link keeps the target it was written with.
 
 - **The Notes settings are back on phones and foldables.** *(build 367)* The Notes
   section (default lines, note width, line spacing) and Notes Sync (auto-sync, enrich with
@@ -2103,6 +2109,25 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 368 - 2026-12-30
+
+- **Compress now answers instead of a 502.** The explicit compaction call builds its own
+  runtime and waits on it, which is legal on a blocking thread and panics on a runtime
+  worker. The phone route and the dashboard route both called it straight from the
+  handler, so the connection died before any answer was written and the proxy reported
+  a bare `Eris answered 502: no message`. Both now run the summariser off the worker.
+- **A continuation keeps the long-job budget and stays visible while it runs.** The
+  round raise read the prompt alone, and a continuation's prompt is the machine's
+  "Continue this job" text - which names no marker - so every turn after the first lost
+  the raise and fell to the ordinary two-turn continuation ceiling. A continuation now
+  counts as long-job work by its chain depth, and a queued task inherits the parent
+  turn's session. Without that session the app could not see a continuation in
+  `session.turns`, so an in-flight task showed no status and the operator had to nudge
+  the chat to find out what was happening.
+- **A reclaimed turn is held to the continuation setting, not the ordinary ceiling.**
+  A turn whose worker died and was put back in the queue used the old two-turn cap
+  even when `queue.auto_rounds` was set higher.
 
 ## 2.1.0 - build 367 - 2026-12-22
 

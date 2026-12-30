@@ -11468,7 +11468,23 @@ async fn chat_compress(
     let carried = crate::web::context::stored(db, &conversation)
         .ok()
         .flatten();
-    match crate::web::context::compress(&compression, &dropped, carried.as_ref()) {
+    // Blocking call: it builds its own runtime, which panics on a runtime worker.
+    let dropped_len = dropped.len();
+    let summarised = tokio::task::spawn_blocking(move || {
+        crate::web::context::compress(&compression, &dropped, carried.as_ref())
+    })
+    .await;
+    let outcome = match summarised {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            return refusal(FormError::new(
+                None,
+                "compression_failed",
+                format!("the summariser stopped: {error}"),
+            ));
+        }
+    };
+    match outcome {
         crate::web::context::Outcome::Fresh(summary) => {
             crate::web::context::record_success(db);
             if let Err(error) = crate::web::context::store(db, &conversation, &summary) {
@@ -11483,7 +11499,7 @@ async fn chat_compress(
                 "chat.compression",
                 Some(&format!(
                     "explicit; dropped={}; covered={}; summary_chars={}",
-                    dropped.len(),
+                    dropped_len,
                     summary.rows,
                     summary.text.len()
                 )),

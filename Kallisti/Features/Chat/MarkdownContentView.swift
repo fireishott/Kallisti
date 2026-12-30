@@ -1,6 +1,153 @@
 import AVKit
+import Observation
 import Photos
 import SwiftUI
+import UIKit
+
+// MARK: - Link colors
+
+extension Design {
+    /// Colors for a link in chat prose.
+    ///
+    /// A link in a message used to be indistinguishable from the words around it, so
+    /// nobody could tell that a thing could be tapped. Blue says "not opened yet" and
+    /// purple says "you have been here", the convention every browser teaches.
+    ///
+    /// Both resolve against the system appearance because a link has to stay readable on
+    /// the near-black ground and on the light one; a single mid-tone fails one of them.
+    enum LinkColors {
+        static let unvisited = Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.36, green: 0.65, blue: 1.00, alpha: 1)
+                : UIColor(red: 0.00, green: 0.33, blue: 0.80, alpha: 1)
+        })
+        static let visited = Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.72, green: 0.52, blue: 0.96, alpha: 1)
+                : UIColor(red: 0.42, green: 0.20, blue: 0.67, alpha: 1)
+        })
+    }
+}
+
+// MARK: - Visited links
+
+/// The links this phone has opened from a chat.
+///
+/// Kept on the device and across launches, because a "visited" color that reset each
+/// time the app started would only tell the operator about the last few minutes.
+/// Bounded: the newest links win, so a long-lived install cannot grow this forever.
+@MainActor
+@Observable
+final class VisitedLinks {
+    static let shared = VisitedLinks()
+
+    private static let key = "kallisti.visitedLinks"
+    private static let limit = 500
+
+    private(set) var urls: Set<String>
+    private var order: [String]
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let stored = defaults.stringArray(forKey: Self.key) ?? []
+        order = stored
+        urls = Set(stored)
+    }
+
+    func contains(_ url: URL) -> Bool {
+        urls.contains(Self.identity(of: url))
+    }
+
+    func mark(_ url: URL) {
+        let id = Self.identity(of: url)
+        guard !urls.contains(id) else { return }
+        urls.insert(id)
+        order.append(id)
+        if order.count > Self.limit {
+            let dropped = order.prefix(order.count - Self.limit)
+            order.removeFirst(dropped.count)
+            urls.subtract(dropped)
+        }
+        defaults.set(order, forKey: Self.key)
+    }
+
+    /// Two spellings of one address are one link: a trailing slash or a different
+    /// letter case in the host must not leave a visited link looking unvisited.
+    nonisolated static func identity(of url: URL) -> String {
+        var text = url.absoluteString
+        if text.hasSuffix("/") { text.removeLast() }
+        guard let comps = URLComponents(string: text), let host = comps.host else { return text }
+        var normalized = comps
+        normalized.host = host.lowercased()
+        normalized.scheme = comps.scheme?.lowercased()
+        return normalized.string ?? text
+    }
+}
+
+// MARK: - Finding and coloring links
+
+/// Makes the links in chat prose findable and tappable.
+///
+/// Markdown only links what the writer wrapped in `[text](url)`. A model that prints a
+/// bare address, or puts it in backticks so it is easy to copy, produces text that looks
+/// like a link and does nothing when tapped. The address is the thing the operator
+/// asked for, so it has to open.
+enum ChatLinks {
+
+    /// Adds a link to every web address in `input` that is not already one.
+    ///
+    /// Only text that is written as an address counts: `https://...`, `http://...` or
+    /// `www....`. The detector would also treat `main.py` or `notes.md` as a link, since
+    /// `.py` and `.md` are country domains, and a chat full of file names must not turn
+    /// into a chat full of links.
+    static func linkify(_ input: AttributedString) -> AttributedString {
+        let plain = String(input.characters)
+        guard plain.contains("://") || plain.localizedCaseInsensitiveContains("www."),
+              let detector = try? NSDataDetector(
+                  types: NSTextCheckingResult.CheckingType.link.rawValue
+              )
+        else { return input }
+
+        var output = input
+        let whole = NSRange(plain.startIndex..<plain.endIndex, in: plain)
+        for match in detector.matches(in: plain, options: [], range: whole) {
+            guard let range = Range(match.range, in: plain), let url = match.url else { continue }
+            let written = plain[range].lowercased()
+            guard written.hasPrefix("http://") || written.hasPrefix("https://") || written.hasPrefix("www."),
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let lower = AttributedString.Index(range.lowerBound, within: output),
+                  let upper = AttributedString.Index(range.upperBound, within: output)
+            else { continue }
+            let span = lower..<upper
+            // A link the writer already made keeps its own target.
+            if output[span].runs.contains(where: { $0.link != nil }) { continue }
+            output[span].link = url
+        }
+        return output
+    }
+
+    static func hasLinks(_ text: AttributedString) -> Bool {
+        text.runs.contains { $0.link != nil }
+    }
+
+    /// Colors every link: blue until it has been opened, purple after, and underlined
+    /// either way so it reads as a link without relying on color alone.
+    static func tint(_ input: AttributedString, visited: Set<String>) -> AttributedString {
+        var output = input
+        let spans = input.runs.compactMap { run -> (Range<AttributedString.Index>, URL)? in
+            guard let url = run.link else { return nil }
+            return (run.range, url)
+        }
+        for (range, url) in spans {
+            let seen = visited.contains(VisitedLinks.identity(of: url))
+            output[range].foregroundColor = seen ? Design.LinkColors.visited : Design.LinkColors.unvisited
+            output[range].underlineStyle = .single
+        }
+        return output
+    }
+}
 
 /// Renders message content with inline markdown formatting, fenced code blocks,
 /// inline images, thinking blocks, tool calls, and tables.
@@ -67,6 +214,12 @@ struct MarkdownContentView: View {
                     }
                 }
             }
+            // Opening a link is what turns it purple. The system still opens it; this
+            // only notes that it was opened.
+            .environment(\.openURL, OpenURLAction { url in
+                Task { @MainActor in VisitedLinks.shared.mark(url) }
+                return .systemAction
+            })
             .fullScreenCover(item: $fullscreenImage) { segment in
                 if case .image(_, let url, let altText) = segment {
                     ImageViewerScreen(url: url, altText: altText)
@@ -114,27 +267,45 @@ struct MarkdownContentView: View {
     /// bubble, per layout pass, is what exhausts the budget. `static` storage
     /// keyed by the source string means a fold re-layout costs a dictionary
     /// lookup instead.
-    @MainActor private static var inlineCache: [String: AttributedString] = [:]
+    /// One prose string, parsed. `hasLinks` is decided once here so a bubble with no
+    /// link never pays to look for one again on a re-layout.
+    private struct InlineText {
+        let text: AttributedString
+        let hasLinks: Bool
+    }
+
+    @MainActor private static var inlineCache: [String: InlineText] = [:]
+
+    /// Links are colored here, at render time, and not in the cache: whether a link is
+    /// blue or purple depends on what has been opened since the string was parsed.
+    private var visitedLinks: VisitedLinks { VisitedLinks.shared }
 
     private func formattedText(_ text: String) -> Text {
-        let attributed: AttributedString
+        let inline: InlineText
         if let cached = Self.inlineCache[text] {
-            attributed = cached
+            inline = cached
         } else if let parsed = try? AttributedString(
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
+            // A bare address, or one in backticks, is not a markdown link and would not
+            // open. Linkify before caching so the detector runs once per string.
+            let linked = ChatLinks.linkify(parsed)
+            let built = InlineText(text: linked, hasLinks: ChatLinks.hasLinks(linked))
             // Bounded so a long session cannot grow this without limit; the
             // visible transcript is far smaller than the cap.
             if Self.inlineCache.count > 512 { Self.inlineCache.removeAll(keepingCapacity: true) }
-            Self.inlineCache[text] = parsed
-            attributed = parsed
+            Self.inlineCache[text] = built
+            inline = built
         } else {
             return Text(text)
                 .font(Design.Typography.body)
                 .foregroundColor(textColor)
         }
-        return Text(attributed)
+        let shown = inline.hasLinks
+            ? ChatLinks.tint(inline.text, visited: visitedLinks.urls)
+            : inline.text
+        return Text(shown)
             .font(Design.Typography.body)
             .foregroundColor(textColor)
     }

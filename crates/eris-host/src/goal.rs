@@ -369,8 +369,31 @@ pub fn wants_long_job(message: &str) -> bool {
         .any(|marker| lowered.contains(marker))
 }
 
+/// Whether this turn is long-job work, including a continuation of it.
+///
+/// A continuation prompt is the machine's "Continue this job" text; it names no marker
+/// and quotes only the previous answer's tail, so testing the prompt alone gave every
+/// continuation the ordinary budget and the ordinary continuation ceiling. The work was
+/// long by the time it was continued, so `chain_depth > 0` is the fact that carries the
+/// raise forward however the original request was phrased.
+#[must_use]
+pub fn wants_long_job_for_turn(chain_depth: i64, message: &str) -> bool {
+    chain_depth > 0 || wants_long_job(message)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_continuation_carries_the_long_job_raise() {
+        // The prompt of a continuation is machine speech. It must still count as long
+        // work, or the chain that the first turn started loses its budget one hop in.
+        let continuation = "Continue this job. The previous turn ended at its tool-round cap";
+        assert!(!super::wants_long_job(continuation));
+        assert!(super::wants_long_job_for_turn(1, continuation));
+        assert!(!super::wants_long_job_for_turn(0, "what is the weather"));
+        assert!(super::wants_long_job_for_turn(0, "audit the parsers"));
+    }
 
     #[test]
     fn a_long_job_is_never_granted_less_than_an_ordinary_turn() {

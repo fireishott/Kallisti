@@ -112,6 +112,12 @@ pub struct Sink {
     pub device_id: String,
     /// How many turns downstream of the operator this turn is.
     pub depth: i64,
+    /// The session the parent turn belonged to.
+    ///
+    /// Carried so a queued task stays discoverable through `session.turns`: a
+    /// continuation that names no session is a live turn no client can see, and
+    /// the operator ends up watching a frozen chat while the daemon keeps working.
+    pub session_id: Option<String>,
 }
 
 /// One queued task, read back for the worker that will run it.
@@ -204,7 +210,14 @@ pub fn execute(sink: &Sink, arguments: &serde_json::Value) -> ToolResult {
             return ToolResult::refused(&format!("could not read the queue: {error}"));
         }
     }
-    match enqueue(&sink.db, &sink.conversation, &sink.device_id, prompt, depth) {
+    match enqueue(
+        &sink.db,
+        &sink.conversation,
+        &sink.device_id,
+        sink.session_id.as_deref(),
+        prompt,
+        depth,
+    ) {
         Ok(id) => ToolResult::ok(serde_json::json!({
             "status": "queued",
             "task_id": id,
@@ -221,17 +234,19 @@ pub fn enqueue(
     db: &Db,
     conversation: &str,
     device_id: &str,
+    session_id: Option<&str>,
     prompt: &str,
     depth: i64,
 ) -> Result<String, DbError> {
     let id = uuid::Uuid::now_v7().to_string();
     let device = (!device_id.is_empty()).then_some(device_id);
+    let session = session_id.map(str::trim).filter(|id| !id.is_empty());
     db.with_conn(|conn| {
         conn.execute(
             "INSERT INTO jobs
-                 (id, kind, status, device_id, conversation_id, chain_depth, request_text)
-             VALUES (?1, 'task', 'queued', ?2, ?3, ?4, ?5)",
-            params![id, device, conversation, depth, prompt],
+                 (id, kind, status, device_id, session_id, conversation_id, chain_depth, request_text)
+             VALUES (?1, 'task', 'queued', ?2, ?3, ?4, ?5, ?6)",
+            params![id, device, session, conversation, depth, prompt],
         )?;
         Ok(())
     })?;
@@ -431,9 +446,37 @@ mod tests {
     }
 
     #[test]
+    fn a_queued_continuation_keeps_the_parent_session() {
+        // A continuation with no session is invisible to `session.turns`, so the app
+        // cannot find the turn that is running and shows no status for it. The parent
+        // session id is what keeps the queued work discoverable while it is in flight.
+        let (db, conversation) = fixture();
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO sessions (id, expires_at) VALUES (?1, '2999-01-01T00:00:00Z')",
+                params!["session-7"],
+            )?;
+            Ok(())
+        })
+        .expect("session");
+        enqueue(&db, &conversation, "", Some("session-7"), "carry on", 1).expect("queued");
+        let queued = next(&db, &conversation).expect("read").expect("one row");
+        let session: Option<String> = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT session_id FROM jobs WHERE id = ?1",
+                    params![queued.id],
+                    |row| row.get(0),
+                )
+            })
+            .expect("session read");
+        assert_eq!(session.as_deref(), Some("session-7"));
+    }
+
+    #[test]
     fn a_queued_task_round_trips_with_its_depth() {
         let (db, conversation) = fixture();
-        let id = enqueue(&db, &conversation, "", "finish the parser", 1).expect("queued");
+        let id = enqueue(&db, &conversation, "", None, "finish the parser", 1).expect("queued");
         let queued = next(&db, &conversation).expect("read").expect("one row");
         assert_eq!(queued.id, id);
         assert_eq!(queued.prompt, "finish the parser");
@@ -444,7 +487,7 @@ mod tests {
     #[test]
     fn a_finished_task_leaves_the_queue() {
         let (db, conversation) = fixture();
-        let id = enqueue(&db, &conversation, "", "one", 1).expect("queued");
+        let id = enqueue(&db, &conversation, "", None, "one", 1).expect("queued");
         db.with_conn(|conn| {
             conn.execute(
                 "UPDATE jobs SET status = 'running' WHERE id = ?1",
@@ -465,6 +508,7 @@ mod tests {
             conversation,
             device_id: String::new(),
             depth: MAX_CHAIN,
+            session_id: None,
         };
         let result = execute(&sink, &serde_json::json!({ "prompt": "keep going" }));
         assert!(result.is_error, "the refusal is a tool result, not a write");
@@ -479,6 +523,7 @@ mod tests {
             conversation,
             device_id: String::new(),
             depth: 0,
+            session_id: None,
         };
         let first = execute(&sink, &serde_json::json!({ "prompt": "same task" }));
         let second = execute(&sink, &serde_json::json!({ "prompt": "same task" }));

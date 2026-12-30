@@ -232,3 +232,96 @@ struct MessageBubbleStreamingPlaceholderTests {
         )
     }
 }
+
+/// Chat prose links: they have to be findable (blue before opened, purple after) and
+/// they have to open. Markdown only links what the writer wrapped in `[text](url)`;
+/// a model that prints a bare address, or puts it in backticks to keep it copyable,
+/// produced text that looked like a link and did nothing when tapped.
+@Suite
+struct ChatLinkTests {
+
+    private func linked(_ source: String) -> AttributedString {
+        var text = AttributedString(source)
+        text = ChatLinks.linkify(text)
+        return text
+    }
+
+    private func links(in text: AttributedString) -> [URL] {
+        text.runs.compactMap { $0.link }
+    }
+
+    @Test("A bare https address is a link")
+    func bareAddressIsLinked() {
+        let text = linked("Open DSH on your iPad: https://fih-ai-host.tail4d497d.ts.net/?token=abc")
+        let urls = links(in: text)
+        #expect(urls.count == 1)
+        #expect(urls.first?.absoluteString == "https://fih-ai-host.tail4d497d.ts.net/?token=abc")
+    }
+
+    @Test("A www address is linked with a scheme the system can open")
+    func wwwAddressIsLinked() {
+        let urls = links(in: linked("Go to www.example.com/docs now"))
+        #expect(urls.count == 1)
+        #expect(urls.first?.scheme == "http")
+        #expect(urls.first?.host == "www.example.com")
+    }
+
+    @Test("File names are not turned into links")
+    func fileNamesStayText() {
+        let text = linked("Edit main.py and notes.md before the push")
+        #expect(links(in: text).isEmpty)
+    }
+
+    @Test("An existing markdown link keeps its own target")
+    func existingLinkIsNotRewritten() throws {
+        let source = try AttributedString(
+            markdown: "[docs](https://docs.example.com/a) and https://other.example.com/b",
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        )
+        let urls = links(in: ChatLinks.linkify(source)).map(\.absoluteString)
+        #expect(urls.contains("https://docs.example.com/a"))
+        #expect(urls.contains("https://other.example.com/b"))
+    }
+
+    @Test("Two spellings of one address are one visited link")
+    func visitedIdentityNormalizes() {
+        let a = URL(string: "https://Example.COM/docs/")!
+        let b = URL(string: "https://example.com/docs")!
+        #expect(VisitedLinks.identity(of: a) == VisitedLinks.identity(of: b))
+        #expect(
+            VisitedLinks.identity(of: a) !=
+                VisitedLinks.identity(of: URL(string: "https://example.com/docs2")!)
+        )
+    }
+
+    @Test("Unvisited and visited links have different colors")
+    func linkColorsDiffer() {
+        let unvisited = UIColor(Design.LinkColors.unvisited)
+            .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        let visited = UIColor(Design.LinkColors.visited)
+            .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        #expect(unvisited != visited)
+        // Unvisited is blue-dominant; visited is purple (red and blue over green).
+        var ur: CGFloat = 0, ug: CGFloat = 0, ub: CGFloat = 0
+        var vr: CGFloat = 0, vg: CGFloat = 0, vb: CGFloat = 0
+        unvisited.getRed(&ur, green: &ug, blue: &ub, alpha: nil)
+        visited.getRed(&vr, green: &vg, blue: &vb, alpha: nil)
+        #expect(ub > ug)
+        #expect(vr > vg)
+        #expect(vb > vg)
+    }
+
+    @Test("Tint colors a link blue before it is opened and purple after")
+    func tintFollowsVisited() {
+        let url = URL(string: "https://example.com/page")!
+        var text = AttributedString("see https://example.com/page")
+        text[text.range(of: "https://example.com/page")!].link = url
+        let unvisited = ChatLinks.tint(text, visited: [])
+        let visited = ChatLinks.tint(text, visited: [VisitedLinks.identity(of: url)])
+        let gotUnvisited = unvisited.runs.compactMap { $0.link == nil ? nil : $0.foregroundColor }.first
+        let gotVisited = visited.runs.compactMap { $0.link == nil ? nil : $0.foregroundColor }.first
+        #expect(gotUnvisited != nil)
+        #expect(gotVisited != nil)
+        #expect(gotUnvisited != gotVisited)
+    }
+}

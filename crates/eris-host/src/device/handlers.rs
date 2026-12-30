@@ -1862,7 +1862,24 @@ pub async fn compress_conversation(
         .into_response();
     }
 
-    match crate::web::context::compress(&compression, &dropped, carried.as_ref()) {
+    // The summary call builds a runtime of its own and blocks on it, which panics on a
+    // runtime worker ("cannot start a runtime from within a runtime"). Called straight
+    // from this handler it killed the connection before any answer was written, and the
+    // proxy in front reported it as a bare 502 - so "Compress now" never once worked.
+    // `spawn_blocking` is the contract for every call that waits on a provider.
+    let dropped_len = dropped.len();
+    let summarised = tokio::task::spawn_blocking(move || {
+        crate::web::context::compress(&compression, &dropped, carried.as_ref())
+    })
+    .await;
+    let outcome = match summarised {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            return DeviceError::db_unavailable(format!("the summariser stopped: {error}"))
+                .into_response();
+        }
+    };
+    match outcome {
         crate::web::context::Outcome::Fresh(summary) => {
             crate::web::context::record_success(db);
             if let Err(error) = crate::web::context::store(db, &conversation_id, &summary) {
@@ -1874,7 +1891,7 @@ pub async fn compress_conversation(
                 "chat.compression",
                 Some(&format!(
                     "explicit; dropped={}; covered={}; summary_chars={}",
-                    dropped.len(),
+                    dropped_len,
                     summary.rows,
                     summary.text.len()
                 )),

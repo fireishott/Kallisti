@@ -1752,13 +1752,25 @@ fn requeue_reclaimed(store: &TurnStore, job_id: &str) -> bool {
     else {
         return false;
     };
-    if job.chain_depth >= crate::queue::MAX_AUTO {
+    // A reclaimed turn is continued work, so it is held to the operator's
+    // continuation setting, not the ordinary two-turn ceiling. Using MAX_AUTO here
+    // meant a long job that lost its process stopped after two turns even with
+    // `queue.auto_rounds` set higher.
+    let cap = crate::queue::auto_rounds(
+        crate::web::store::settings_get(store.db(), crate::queue::SETTING_AUTO_ROUNDS)
+            .ok()
+            .flatten()
+            .as_deref(),
+        true,
+    );
+    if job.chain_depth >= cap {
         return false;
     }
     match crate::queue::enqueue(
         store.db(),
         conversation,
         job.device_id.as_deref().unwrap_or_default(),
+        job.session_id.as_deref(),
         text,
         job.chain_depth + 1,
     ) {
@@ -3104,6 +3116,7 @@ impl TurnHub {
             conversation: write.conversation.clone(),
             device_id: job.device_id.clone().unwrap_or_default(),
             depth: job.chain_depth,
+            session_id: job.session_id.clone(),
         });
         // The policy to run a queued task under: the same sandbox, gate, tools and
         // display switches this turn was given.
@@ -3305,7 +3318,12 @@ impl TurnHub {
             // The cap exists so a goal that will never finish cannot spend a night
             // of tokens, not to interrupt a job halfway. A greeting carries no goal
             // and asks for nothing, so it is handed neither.
-            let raise = crate::goal::wants_long_job(&prompt);
+            // A continuation is continued work by definition. Its prompt is the
+            // machine's "Continue this job", which names no long-job marker, so
+            // gating the raise on the prompt alone gave every continuation the
+            // ordinary budget and the ordinary continuation ceiling. That is the
+            // nudge loop: the first turn was lifted, the ones after it were not.
+            let raise = crate::goal::wants_long_job_for_turn(job.chain_depth, &prompt);
             let max_rounds = crate::goal::rounds(max_rounds, raise, goal_rounds_ceiling);
             // The budget is stated before the first round. The loop's own notices
             // arrive at the last two, which is too late to plan a job that needs
@@ -3739,10 +3757,10 @@ impl TurnHub {
                 // unfinished - and stopping it at two continuations is the daemon
                 // interrupting work the operator explicitly wanted done. A long job reads
                 // the operator's own cap; every other turn keeps the old one.
-                let long_job = job
-                    .request_text
-                    .as_deref()
-                    .is_some_and(crate::goal::wants_long_job);
+                let long_job = crate::goal::wants_long_job_for_turn(
+                    job.chain_depth,
+                    job.request_text.as_deref().unwrap_or_default(),
+                );
                 let cap = crate::queue::auto_rounds(
                     crate::web::store::settings_get(store.db(), crate::queue::SETTING_AUTO_ROUNDS)
                         .ok()
@@ -3756,6 +3774,7 @@ impl TurnHub {
                         store.db(),
                         &write.conversation,
                         job.device_id.as_deref().unwrap_or_default(),
+                        job.session_id.as_deref(),
                         &prompt,
                         depth + 1,
                     )
@@ -4284,7 +4303,12 @@ mod tests {
             job
         };
         let reclaimable = make("what did I miss", 0);
-        let capped = make("keep going forever", crate::queue::MAX_AUTO + 1);
+        // Reclaimed work is continued work, so its cap is the continuation setting,
+        // not the ordinary two-turn ceiling. A row at that cap is not requeued.
+        let capped = make(
+            "keep going forever",
+            crate::queue::auto_rounds(None, true) + 1,
+        );
 
         super::fail_orphaned(store.db()).expect("sweep");
 
