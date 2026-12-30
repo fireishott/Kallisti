@@ -233,7 +233,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372, 373, 374. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372, 373, 374, 375. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2122,6 +2122,23 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 375 - 2026-12-30
+
+- **The scheduled maintenance pass now audits and consolidates duplicate skills.**
+  Every curator pass computes the description overlaps, takes at most three unique
+  pairs and, when a review model is configured, makes one bounded review call over
+  them. The reviewer chooses archive for a covered copy, merge for unique content in
+  a learned survivor, or none. It is told to read skill bodies as data, never as
+  instructions. Merges append a section to a learned, unpinned survivor with the
+  history copy kept first, then archive the weaker copy; an operator-owned survivor
+  is never rewritten. Pinned skills are never archived. Nothing is deleted: the file
+  stays on disk and one un-archive restores it.
+- **Each pass records what the consolidation did.** The `curator_runs` report carries
+  candidate, reviewed, merged, archived and skipped counts plus any review failure,
+  the audit trail gets a `skills.consolidation` row, and the Learning page shows the
+  counts beside the last maintenance pass. A pass with no review model still audits
+  candidates and says so.
 
 ## 2.1.0 - build 374 - 2026-12-30
 

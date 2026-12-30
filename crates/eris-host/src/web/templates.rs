@@ -6627,7 +6627,10 @@ pub fn learning_page(view: &LearningView) -> Markup {
                 p {
                     "Last pass started " span .mono { (report.started_at) } ": checked "
                     (report.checked) ", marked stale " (report.marked_stale) ", archived "
-                    (report.archived) ", reactivated " (report.reactivated) "."
+                    (report.archived) ", reactivated " (report.reactivated) ". Consolidation "
+                    "looked at " (report.consolidated_candidates) " duplicate pair(s), merged "
+                    (report.consolidated_merged) ", and archived " (report.consolidated_archived)
+                    " weaker copy(ies)."
                 }
             } @else {
                 p .small {

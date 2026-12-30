@@ -1650,6 +1650,12 @@ pub struct CuratorReport {
     pub archived: i64,
     /// How many it brought back from stale.
     pub reactivated: i64,
+    /// Near-duplicate pairs the consolidation audit found.
+    pub consolidated_candidates: i64,
+    /// Pairs whose text was merged into a learned survivor.
+    pub consolidated_merged: i64,
+    /// Weaker copies archived after the consolidation review.
+    pub consolidated_archived: i64,
 }
 
 /// The last maintenance pass, or `None` when one has never run.
@@ -1660,10 +1666,17 @@ pub struct CuratorReport {
 pub fn last_curator(db: &Db) -> Result<Option<CuratorReport>, DbError> {
     db.with_conn(|conn| {
         conn.query_row(
-            "SELECT started_at, finished_at, checked, marked_stale, archived, reactivated \
+            "SELECT started_at, finished_at, checked, marked_stale, archived, reactivated, \
+                    report_json \
                FROM curator_runs ORDER BY started_at DESC LIMIT 1",
             [],
             |row| {
+                let report_json: Option<String> = row.get(6)?;
+                let report: serde_json::Value = report_json
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str(raw).ok())
+                    .unwrap_or(serde_json::Value::Null);
+                let consolidation = report.get("consolidation");
                 Ok(CuratorReport {
                     started_at: row.get(0)?,
                     finished_at: row.get(1)?,
@@ -1671,6 +1684,18 @@ pub fn last_curator(db: &Db) -> Result<Option<CuratorReport>, DbError> {
                     marked_stale: row.get(3)?,
                     archived: row.get(4)?,
                     reactivated: row.get(5)?,
+                    consolidated_candidates: consolidation
+                        .and_then(|value| value.get("candidates"))
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0),
+                    consolidated_merged: consolidation
+                        .and_then(|value| value.get("merged"))
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0),
+                    consolidated_archived: consolidation
+                        .and_then(|value| value.get("archived"))
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0),
                 })
             },
         )

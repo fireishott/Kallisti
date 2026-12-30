@@ -2141,12 +2141,30 @@ async fn run_learning_curator(
         )
         .into_response();
     };
-    let db = state.engine.db();
-    match crate::learning_worker::run_curator(db, &shelf) {
-        Ok(outcome) => {
+    // The pass may make one provider call for the consolidation review, so it runs
+    // on a blocking task rather than holding the listener's runtime.
+    let engine = state.engine.clone();
+    let task = tokio::task::spawn_blocking(move || {
+        let config = crate::learning_worker::review_config_for(&engine);
+        let review = config.as_ref().map(|config| {
+            let runner: &crate::learning_worker::Runner =
+                &crate::learning_worker::production_runner;
+            (runner, config)
+        });
+        crate::learning_worker::run_curator_with(engine.db(), &shelf, review)
+    });
+    match task.await {
+        Ok(Ok(outcome)) => {
             let detail = format!(
-                "checked={}; stale={}; archived={}; reactivated={}",
-                outcome.checked, outcome.marked_stale, outcome.archived, outcome.reactivated
+                "checked={}; stale={}; archived={}; reactivated={}; consolidate_candidates={}; \
+                 consolidate_merged={}; consolidate_archived={}",
+                outcome.checked,
+                outcome.marked_stale,
+                outcome.archived,
+                outcome.reactivated,
+                outcome.consolidation.candidates,
+                outcome.consolidation.merged,
+                outcome.consolidation.archived
             );
             if let Err(error) =
                 state
@@ -2158,9 +2176,14 @@ async fn run_learning_curator(
             }
             see_other(SAVED_PASS)
         }
-        Err(error) => ApiError::internal(
+        Ok(Err(error)) => ApiError::internal(
             request_id.0,
             format!("the maintenance pass failed: {error}"),
+        )
+        .into_response(),
+        Err(join) => ApiError::internal(
+            request_id.0,
+            format!("the maintenance pass did not finish: {join}"),
         )
         .into_response(),
     }
