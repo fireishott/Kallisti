@@ -253,7 +253,7 @@ A parked question can be answered, and an install can install.
   sharing one binding with the buttons, so the two cannot disagree and the daemon's own
   bounds are enforced in one place.
 
-*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372, 373, 374, 375. The app
+*Daemon-only builds, which carried no change to the phone: 341, 342, 346, 350, 352, 354, 355, 356, 357, 358, 359, 360, 361, 363, 371, 372, 373, 374, 375, 379. The app
 and the daemon share one build counter, so a daemon-only fix advances the app's build
 too. Every other build in this range has an entry below, and the changelog gate
 refuses one that does not.*
@@ -2142,6 +2142,22 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 379 - 2026-12-31
+
+- **A client stuck on a bad token can no longer starve the daemon.** Every device
+  authentication tried the presented bearer against every stored Argon2 verifier.
+  A stale client retrying every ten seconds saturated both runtime workers, so
+  healthy requests timed out and the phone reported the daemon unreachable. A
+  token that matched no row is now negatively cached for sixty seconds, per kind,
+  so the retry returns 401 without repeating the hash scan; a token first proven
+  valid or newly minted is unaffected.
+- **Watch pairing replaces its pair instead of adding another live refresh.**
+  `watch_pair` minted a new access and refresh on every wake while leaving every
+  old refresh live; one watch had 481 live refresh rows and the table held 612
+  verifiers. Re-pairing now deletes the watch's previous token rows before
+  minting, so one watch has one live access and one live refresh and every
+  verification scans a small set again.
 
 ## 2.1.0 - build 378 - 2026-12-31
 

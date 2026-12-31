@@ -236,6 +236,24 @@ impl AuthStore {
         Ok(rows)
     }
 
+    /// Delete every token row owned by one device, for a device that is about to
+    /// receive a replacement pair. Watch re-pairing runs this before minting:
+    /// without it every radio flap added another permanent live refresh row, and
+    /// every request verified against hundreds of Argon2 verifiers.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError`] when the database refused.
+    pub fn purge_tokens_for_device(&self, device_id: &str) -> Result<usize, AuthError> {
+        let deleted = self.db.with_conn(|conn| {
+            conn.execute(
+                "DELETE FROM auth_tokens WHERE device_id = ?1",
+                params![device_id],
+            )
+        })?;
+        Ok(deleted)
+    }
+
     /// Delete the verifier rows that can never match a live bearer again:
     /// rows revoked, rotated or expired before `retired_before`, and every
     /// row of a revoked device.

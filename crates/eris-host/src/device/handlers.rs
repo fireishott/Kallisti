@@ -589,6 +589,16 @@ pub async fn watch_pair(
             .into_response();
         }
     };
+    // The wrist is one wrist: replacing its pair retires the previous rows
+    // instead of accumulating a second live refresh grant on every radio flap.
+    if let Err(error) = tokens.store().purge_tokens_for_device(&device_id) {
+        return DeviceError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "pairing_rejected",
+            error.to_string(),
+        )
+        .into_response();
+    }
     let scopes = ScopeSet::device_default();
     let minted = match tokens.mint_pair(&device_id, scopes, TokenOrigin::Device) {
         Ok(minted) => minted,
@@ -9467,6 +9477,36 @@ mod tests {
         assert_eq!(body["data"]["transport"], serde_json::json!("phone"));
         let (_, body) = send(&fx.service, "GET", "/v1/talk/readiness", &watch, "").await;
         assert_eq!(body["data"]["transport"], serde_json::json!("watch"));
+
+        // A second pairing on every radio flap must replace the watch's pair,
+        // not pile a second live refresh grant onto the verifier table.
+        let (status, body) = send(
+            &fx.service,
+            "POST",
+            "/v1/watch/pair",
+            &fx.chat,
+            r#"{"deviceName":"wrist"}"#,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let new_watch = body["access_token"].as_str().expect("new access token");
+        let tokens: i64 = fx
+            .service
+            .engine()
+            .db()
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM auth_tokens WHERE device_id = ?1",
+                    rusqlite::params![device],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(tokens, 2, "one access and one refresh remain for the watch");
+        let (status, _) = send(&fx.service, "GET", "/v1/watch/state", &watch, "").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "the old pair was retired");
+        let (status, _) = send(&fx.service, "GET", "/v1/watch/state", new_watch, "").await;
+        assert_eq!(status, StatusCode::OK, "the replacement pair works");
     }
 
     /// The splicer speaks a finished clause and holds the fragment that may

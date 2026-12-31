@@ -12,11 +12,16 @@
 //! cannot leak a bearer.
 //!
 //! Verification re-reads the rows every time. That is the point: a revoke or a
-//! rotation is visible to the very next check, with no TTL cache to serve a
-//! retired token.
+//! rotation is visible to the very next check, with no cache to serve a retired
+//! token. The one cache is a short negative cache for a value that matched no
+//! row at all: a missing token cannot become valid, and without it a client
+//! retrying the wrong bearer every few seconds makes the daemon run Argon2 over
+//! every stored verifier on every retry.
 
+use std::collections::HashMap;
 use std::fmt;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -55,7 +60,7 @@ pub const RETIRED_GRACE: Duration = Duration::from_secs(25 * 60 * 60);
 
 /// Which token this is. Stored, so a refresh token cannot be used as an access
 /// token even if it leaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TokenKind {
     /// Short-lived, presented on every request.
     Access,
@@ -313,6 +318,43 @@ impl RotationGrace {
     }
 }
 
+/// How long a presented value known to match no verifier stays in the negative
+/// cache. Long enough that one client retrying a stale bearer does not repeat the
+/// scan, short enough that a newly stored verifier is never mistaken for it.
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(60);
+
+type NegativeCache = Mutex<HashMap<(TokenKind, [u8; TOKEN_BYTES]), Instant>>;
+
+fn negative_cache() -> &'static NegativeCache {
+    static CACHE: OnceLock<NegativeCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Whether this exact value was just proven to match no stored verifier.
+fn recently_rejected(kind: TokenKind, bytes: &[u8; TOKEN_BYTES]) -> bool {
+    let Ok(mut cache) = negative_cache().lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    cache.retain(|_, expires| *expires > now);
+    cache
+        .get(&(kind, *bytes))
+        .is_some_and(|expires| *expires > now)
+}
+
+/// Remember that a presented value matched no verifier, and for how long.
+fn remember_rejected(kind: TokenKind, bytes: &[u8; TOKEN_BYTES]) {
+    let Ok(mut cache) = negative_cache().lock() else {
+        return;
+    };
+    let now = Instant::now();
+    cache.retain(|_, expires| *expires > now);
+    if cache.len() >= 4096 {
+        cache.clear();
+    }
+    cache.insert((kind, *bytes), now + NEGATIVE_CACHE_TTL);
+}
+
 impl TokenService {
     /// The default policy.
     #[must_use]
@@ -562,6 +604,9 @@ impl TokenService {
     /// the status checks, in an order that keeps a retired token retired.
     fn verify(&self, presented: &str, expected: TokenKind) -> Result<VerifiedToken, AuthError> {
         let bytes = decode_token(presented)?;
+        if recently_rejected(expected, &bytes) {
+            return Err(AuthError::TokenRejected);
+        }
         for row in self.store.token_rows()? {
             if !verify_secret(&bytes, &row.token_hash)? {
                 continue;
@@ -622,6 +667,7 @@ impl TokenService {
                 expires_at,
             });
         }
+        remember_rejected(expected, &bytes);
         Err(AuthError::TokenRejected)
     }
 }
