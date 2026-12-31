@@ -3205,7 +3205,7 @@ const SANDBOX_VALUES: &[&str] = &["read-only", "workspace-write", "full"];
 /// The values `approval` accepts.
 const APPROVAL_VALUES: &[&str] = &["ask", "never"];
 /// The values `memory` accepts.
-const MEMORY_VALUES: &[&str] = &["gbrain", "vault", "off"];
+const MEMORY_VALUES: &[&str] = &["gbrain", "vault", "openviking", "off"];
 /// The values `show_tool_log` accepts.
 const TOOL_LOG_VALUES: &[&str] = &["full", "summary", "off"];
 /// The values `reply_state` accepts.

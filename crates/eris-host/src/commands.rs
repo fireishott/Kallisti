@@ -44,7 +44,10 @@ pub const SUPPORTED: &[(&str, &str)] = &[
         "goal",
         "set the objective this conversation keeps working toward: /goal <objective>, /goal status, /goal stop",
     ),
-    ("memory", "set the memory backend to gbrain, vault or off"),
+    (
+        "memory",
+        "set the memory backend to gbrain, vault, openviking or off",
+    ),
 ];
 
 /// Names that come from other tools and are not this daemon's features.
@@ -145,24 +148,25 @@ fn not_features_line() -> String {
     format!("{listed} are not Kallisti features")
 }
 
-/// Check `/memory`'s argument against the three backends.
+/// Check `/memory`'s argument against the four backends.
 ///
-/// The refusal names the argument that was typed and the three that exist, and
+/// The refusal names the argument that was typed and the four that exist, and
 /// says that nothing changed, because a settings command that refuses must not
 /// look like one that applied.
 pub fn memory_backend(argument: &str) -> Result<crate::memory::Backend, String> {
     match argument.trim().to_ascii_lowercase().as_str() {
         "gbrain" => Ok(crate::memory::Backend::Gbrain),
         "vault" => Ok(crate::memory::Backend::Vault),
+        "openviking" => Ok(crate::memory::Backend::OpenViking),
         "off" => Ok(crate::memory::Backend::Off),
         "" => Err(
-            "That needs a backend: /memory <gbrain|vault|off>. The stored backend was not \
-             changed."
+            "That needs a backend: /memory <gbrain|vault|openviking|off>. The stored backend was \
+             not changed."
                 .to_owned(),
         ),
         other => Err(format!(
-            "{other} is not a memory backend: the three are gbrain, vault and off. The stored \
-             backend was not changed."
+            "{other} is not a memory backend: the four are gbrain, vault, openviking and off. \
+             The stored backend was not changed."
         )),
     }
 }
@@ -367,10 +371,11 @@ mod tests {
 
     /// `/memory` takes a closed set, and refuses anything else by name.
     #[test]
-    fn a_memory_backend_is_one_of_three() {
+    fn a_memory_backend_is_one_of_four() {
         for (argument, expected) in [
             ("gbrain", crate::memory::Backend::Gbrain),
             ("vault", crate::memory::Backend::Vault),
+            ("openviking", crate::memory::Backend::OpenViking),
             ("off", crate::memory::Backend::Off),
         ] {
             assert_eq!(memory_backend(argument), Ok(expected));
@@ -380,7 +385,7 @@ mod tests {
         let refused = memory_backend("postgres").expect_err("refused");
         assert!(
             refused.contains("postgres") && refused.contains("gbrain"),
-            "the refusal names the argument and the three that exist: {refused}"
+            "the refusal names the argument and the four that exist: {refused}"
         );
         assert!(
             refused.contains("not changed"),

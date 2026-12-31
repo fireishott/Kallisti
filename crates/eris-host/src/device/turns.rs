@@ -2554,6 +2554,65 @@ impl TurnHub {
                      and the `agent` field."
                 )
             });
+        // The native memory backend, on the same terms as the browser: the
+        // configured backend is asked what it knows before the model answers, and
+        // a backend failure is recorded rather than allowed to fail the turn. The
+        // phone uses the same setting and the same recall path as the browser.
+        let question = conversation
+            .as_ref()
+            .map(|turn| turn.question.as_str())
+            .unwrap_or_default();
+        let memory_backend = crate::memory::backend(
+            crate::web::store::settings_get(store.db(), crate::memory::SETTING_BACKEND)
+                .ok()
+                .flatten()
+                .as_deref(),
+        );
+        let memory_vault =
+            crate::web::store::settings_get(store.db(), crate::memory::SETTING_VAULT)
+                .ok()
+                .flatten();
+        let gbrain_setting =
+            crate::web::store::settings_get(store.db(), crate::memory::SETTING_GBRAIN_BIN)
+                .ok()
+                .flatten();
+        let memory_gbrain = crate::memory::gbrain_binary(gbrain_setting.as_deref());
+        let viking_setting =
+            crate::web::store::settings_get(store.db(), crate::memory::SETTING_OPENVIKING_BIN)
+                .ok()
+                .flatten();
+        let memory_openviking = crate::memory::openviking_binary(viking_setting.as_deref());
+        let (external, recall_error) = crate::memory::recall_with(
+            memory_backend,
+            memory_gbrain.as_deref(),
+            memory_vault.as_deref().map(std::path::Path::new),
+            memory_openviking.as_deref(),
+            question,
+            crate::memory::MAX_RECALLS,
+        );
+        let lane_a = external.len();
+        let consolidated =
+            crate::memory::consolidated(store.db(), question, crate::memory::MAX_RECALLS);
+        let lane_b = consolidated.len();
+        let recalls = crate::memory::merge(external, consolidated, crate::memory::MAX_RECALLS);
+        let detail = crate::memory::recall_detail(
+            memory_backend.as_str(),
+            recalls.len(),
+            lane_a,
+            lane_b,
+            recall_error.as_deref(),
+        );
+        let _ = crate::auth::AuthStore::new(store.db().clone()).audit(
+            "device",
+            "memory.recall",
+            Some(&detail),
+        );
+        let recalled = crate::memory::render(&recalls);
+        let system = match (system, (!recalled.is_empty()).then_some(recalled)) {
+            (Some(system), Some(recalled)) => Some(format!("{system}\n\n{recalled}")),
+            (None, Some(recalled)) => Some(recalled),
+            (system, None) => system,
+        };
         // The state directory is the database file's own directory, which this
         // lane holds rather than the full paths struct.
         let state_dir = store

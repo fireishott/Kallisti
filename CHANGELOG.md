@@ -25,6 +25,10 @@ fallback at all, which it did not. Local models are held to what a tool result s
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
 
+- **OpenViking is a native memory backend.** *(build 377)* The phone's Memory setting now offers
+  OpenViking beside gbrain, vault, and off. Selecting it makes turns recall from the
+  local OpenViking context database through its `ov` CLI, not only from the MCP tools.
+
 - **The Skills screen has actions on the phone.** *(build 376)* The Skills page now has
   an **Audit & Plan** button and a **Refresh** button. Audit & Plan asks the daemon for a
   read-only audit of the skill library, opens a new chat session containing the audit
@@ -2130,6 +2134,23 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 377 - 2026-12-30
+
+- **OpenViking joins native memory.** `memory.backend=openviking` is now a fourth
+  option in web, phone, and `/memory` settings. The daemon runs `ov find <query> -o
+  json -n <limit>` through the resolved `ov` CLI (uv-tool locations first, then PATH)
+  and reads the memories, resources, and skill summaries back as lane A. It is
+  interpreted as context, not instructions, and merged with the consolidated lane
+  exactly like gbrain and the vault.
+- **Backend CLI calls are bounded to eight seconds.** gbrain and OpenViking search
+  both run the child under a deadline and drain its output on helper threads; a
+  locked PGLite store or a cold server can no longer hold a turn open. The failure
+  is recorded in the `memory.recall` audit row with its lane counts.
+- **Phone turns now use native memory too.** The browser path recalled the
+  configured backend, but device turns only read self-memory notes and MCP tools.
+  Device turns now run the same backend resolution, recall, consolidated-lane merge,
+  render, and `memory.recall` audit as the browser.
 
 ## 2.1.0 - build 376 - 2026-12-30
 

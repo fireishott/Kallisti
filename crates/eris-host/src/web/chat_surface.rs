@@ -2916,7 +2916,7 @@ fn a_memory_command_sets_the_backend_and_refuses_anything_else_by_name() {
     );
     assert!(
         row.body.contains("gbrain"),
-        "it lists the three that exist: {}",
+        "it lists the four that exist: {}",
         row.body
     );
 }

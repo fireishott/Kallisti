@@ -17,7 +17,7 @@ struct ErisSettingsSnapshot: Equatable, Sendable {
     let model: String
     /// `read-only`, `workspace-write` or `full`.
     let sandbox: String
-    /// `gbrain`, `vault` or `off`.
+    /// `gbrain`, `vault`, `openviking` or `off`.
     let memory: String
     /// Whether tools are switched on at all.
     let toolsEnabled: Bool
@@ -193,7 +193,7 @@ enum ErisSettingsOption {
     /// `ApprovalPolicy::ALL`.
     static let approval: [String] = ["ask", "never"]
     /// `Backend::ALL`.
-    static let memory: [String] = ["gbrain", "vault", "off"]
+    static let memory: [String] = ["gbrain", "vault", "openviking", "off"]
 
     /// The label a person reads for one sandbox value.
     static func sandboxLabel(_ value: String) -> String {
@@ -219,6 +219,7 @@ enum ErisSettingsOption {
         switch value {
         case "gbrain": return "gbrain"
         case "vault": return "vault"
+        case "openviking": return "OpenViking"
         case "off": return "Off"
         default: return value
         }

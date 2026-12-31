@@ -6143,6 +6143,7 @@ async fn save_memory(
 
     let backend = match field(&fields, "memory_backend").trim() {
         "vault" => "vault",
+        "openviking" => "openviking",
         "off" => "off",
         _ => "gbrain",
     };
@@ -10624,7 +10625,7 @@ fn set_model(
     }
 }
 
-/// Set the memory backend, refusing anything outside the three that exist.
+/// Set the memory backend, refusing anything outside the four that exist.
 ///
 /// Choosing `vault` without a directory is allowed and then reported: the setting
 /// is the backend, not the path, and a host that has not given a path yet should
@@ -12105,6 +12106,15 @@ fn spawn_turn(
         .flatten()
         .and_then(|configured| crate::memory::gbrain_binary(Some(&configured)))
         .or_else(|| crate::memory::gbrain_binary(None));
+    // The same resolution for the OpenViking CLI: the unit's PATH does not carry
+    // ~/.local/bin, where the uv-tool install lives.
+    let memory_openviking = state
+        .engine
+        .setting(crate::memory::SETTING_OPENVIKING_BIN)
+        .ok()
+        .flatten()
+        .and_then(|configured| crate::memory::openviking_binary(Some(&configured)))
+        .or_else(|| crate::memory::openviking_binary(None));
     let tool_rounds = crate::tools::max_rounds(
         state
             .engine
@@ -12349,6 +12359,7 @@ fn spawn_turn(
             backend,
             memory_gbrain.as_deref(),
             memory_vault.as_deref().map(std::path::Path::new),
+            memory_openviking.as_deref(),
             &question,
             crate::memory::MAX_RECALLS,
         );

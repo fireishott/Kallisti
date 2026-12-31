@@ -3883,6 +3883,9 @@ fn memory_group(view: &SettingsView) -> Markup {
                     option value="vault" selected[view.memory_backend == "vault"] {
                         "Vault - a directory of markdown"
                     }
+                    option value="openviking" selected[view.memory_backend == "openviking"] {
+                        "OpenViking - semantic memory, resources, and skills"
+                    }
                     option value="off" selected[view.memory_backend == "off"] {
                         "Off - answer from the prompt alone"
                     }
@@ -3890,7 +3893,8 @@ fn memory_group(view: &SettingsView) -> Markup {
                 span .hint {
                     "Before a turn answers, the daemon asks this backend what it already knows and "
                     "adds what it finds to the prompt. gbrain is the default because it is already "
-                    "the long-term brain here."
+                    "the long-term brain here; OpenViking searches the local context database through "
+                    "its `ov` CLI."
                 }
             }
             div .field {

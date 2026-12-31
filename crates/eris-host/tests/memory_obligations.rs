@@ -239,6 +239,7 @@ fn a_dead_backend_still_answers_from_the_stored_lane() {
         memory::Backend::Gbrain,
         Some(dead),
         None,
+        None,
         "warehouse ingest",
         memory::MAX_RECALLS,
     );

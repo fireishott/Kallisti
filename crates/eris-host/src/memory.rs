@@ -1,11 +1,13 @@
 //! What the daemon remembers before it answers.
 //!
-//! Three backends, and the operator picks one. gbrain is the default because it
+//! Four backends, and the operator picks one. gbrain is the default because it
 //! is already the long-term brain on this host: a page store with keyword search.
 //! The vault backend reads a directory of markdown directly, for a host without
-//! gbrain. Off means a turn is answered from the prompt alone, and costs nothing.
+//! gbrain. OpenViking is the local context database reached through its `ov`
+//! CLI: semantic retrieval over memories, resources, and skills. Off means a
+//! turn is answered from the prompt alone, and costs nothing.
 //!
-//! Two rules hold across all three.
+//! Two rules hold across all four.
 //!
 //! 1. **Recall is best effort.** A brain that is down, slow or absent leaves the
 //!    turn exactly as it would have been without this module: no failure, and no
@@ -13,8 +15,10 @@
 //! 2. **Nothing is invented.** A backend returns what it found; an empty result is
 //!    an empty result, not a fabricated memory.
 
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::db::Db;
 use crate::mem;
@@ -25,6 +29,10 @@ pub const SETTING_BACKEND: &str = "memory.backend";
 /// The `settings` row holding an explicit gbrain binary, when the search below
 /// cannot find one.
 pub const SETTING_GBRAIN_BIN: &str = "memory.gbrain_bin";
+
+/// The `settings` row holding an explicit OpenViking CLI binary, when the search
+/// below cannot find one.
+pub const SETTING_OPENVIKING_BIN: &str = "memory.openviking_bin";
 
 /// The `settings` row holding the vault directory, for the vault backend.
 pub const SETTING_VAULT: &str = "memory.vault_path";
@@ -51,13 +59,15 @@ pub enum Backend {
     Gbrain,
     /// A directory of markdown.
     Vault,
+    /// The OpenViking context database through its `ov` CLI.
+    OpenViking,
     /// Nothing at all.
     Off,
 }
 
 impl Backend {
     /// Every backend, in the order the settings page offers them.
-    pub const ALL: [Self; 3] = [Self::Gbrain, Self::Vault, Self::Off];
+    pub const ALL: [Self; 4] = [Self::Gbrain, Self::Vault, Self::OpenViking, Self::Off];
 
     /// The stored spelling.
     #[must_use]
@@ -65,6 +75,7 @@ impl Backend {
         match self {
             Self::Gbrain => "gbrain",
             Self::Vault => "vault",
+            Self::OpenViking => "openviking",
             Self::Off => "off",
         }
     }
@@ -90,6 +101,7 @@ impl Backend {
 pub fn backend(stored: Option<&str>) -> Backend {
     match stored.map(str::trim) {
         Some("vault") => Backend::Vault,
+        Some("openviking") => Backend::OpenViking,
         Some("off") => Backend::Off,
         _ => Backend::Gbrain,
     }
@@ -102,8 +114,8 @@ pub fn backend(stored: Option<&str>) -> Backend {
 /// which side an entry came from without re-parsing a label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
-    /// The configured backend: gbrain or the vault. This is lane A, and it wins a
-    /// dedupe tie because it is the curated, operator-visible store.
+    /// The configured backend: gbrain, the vault, or OpenViking. This is lane A,
+    /// and it wins a dedupe tie because it is the curated, operator-visible store.
     External,
     /// The consolidated tier in the database, which no file mirrors.
     Consolidated,
@@ -230,20 +242,82 @@ pub fn child_path() -> String {
     parts.join(":")
 }
 
+/// Run a child command with a deadline, draining its output on helper threads so
+/// a chatty backend cannot deadlock on a full pipe. A timeout kills the child
+/// instead of letting a locked or wedged backend hold the turn forever.
+fn run_bounded(command: &mut Command, seconds: u64) -> Result<Output, String> {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("not runnable here: {error}"))?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let stdout_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = stdout.take() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = stderr.take() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_reader.join();
+                    let _ = stderr_reader.join();
+                    return Err(format!("timed out after {seconds}s"));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(format!("could not be waited on: {error}"));
+            }
+        }
+    };
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
 /// Search the gbrain CLI.
 ///
 /// # Errors
 ///
 /// The reason as a sentence, when the CLI is missing, slow, or fails.
 fn search_gbrain(binary: &Path, query: &str, limit: usize) -> Result<Vec<Recall>, String> {
-    let output = Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .env("PATH", child_path())
         .arg("search")
         .arg(query)
         .arg("--limit")
-        .arg(limit.to_string())
-        .output()
-        .map_err(|error| format!("gbrain is not runnable here: {error}"))?;
+        .arg(limit.to_string());
+    let output = match run_bounded(&mut command, RECALL_TIMEOUT_SECS) {
+        Ok(output) => output,
+        Err(error) if error.starts_with("timed out") => {
+            return Err(format!("gbrain search failed: {error}"));
+        }
+        Err(error) => return Err(format!("gbrain is not runnable here: {error}")),
+    };
     if !output.status.success() {
         let message = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
@@ -255,6 +329,167 @@ fn search_gbrain(binary: &Path, query: &str, limit: usize) -> Result<Vec<Recall>
         &String::from_utf8_lossy(&output.stdout),
         limit,
     ))
+}
+
+/// Where the OpenViking CLI is.
+///
+/// The daemon runs with a PATH that does not include `~/.local/bin`, so the
+/// uv-tool install locations are checked first, then PATH. An explicit setting
+/// wins when it names a file.
+#[must_use]
+pub fn openviking_binary(configured: Option<&str>) -> Option<std::path::PathBuf> {
+    if let Some(path) = configured.map(str::trim).filter(|path| !path.is_empty()) {
+        let path = std::path::PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if !home.is_empty() {
+        candidates.push(std::path::PathBuf::from(&home).join(".local/bin/ov"));
+        candidates.push(std::path::PathBuf::from(&home).join(".cargo/bin/ov"));
+    }
+    candidates.push(std::path::PathBuf::from("/usr/local/bin/ov"));
+    candidates.push(std::path::PathBuf::from("/usr/bin/ov"));
+    for candidate in candidates {
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    Some(std::path::PathBuf::from("ov"))
+}
+
+/// One OpenViking `find` item.
+#[derive(Debug, serde::Deserialize)]
+struct VikingItem {
+    #[serde(default)]
+    uri: Option<String>,
+    #[serde(default)]
+    score: Option<f32>,
+    #[serde(default, rename = "abstract")]
+    abstract_text: Option<String>,
+    #[serde(default)]
+    context_type: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct VikingEnvelope {
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    result: Option<VikingResult>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct VikingResult {
+    #[serde(default)]
+    memories: Vec<VikingItem>,
+    #[serde(default)]
+    resources: Vec<VikingItem>,
+    #[serde(default)]
+    skills: Vec<VikingItem>,
+}
+
+/// Parse `ov find ... -o json`.
+///
+/// The CLI prints a `cmd:` preamble line before the JSON object; the first `{`
+/// starts the actual result. A refusal (`ok: false`) is returned as an error,
+/// never as an empty memory.
+///
+/// # Errors
+///
+/// A sentence naming a malformed reply or the server refusal.
+pub fn parse_openviking(output: &str, limit: usize) -> Result<Vec<Recall>, String> {
+    // The preamble line echoes the query, which may itself contain a brace, so
+    // parse only from a line that starts with the JSON object.
+    let mut offset = 0usize;
+    let mut start = None;
+    for line in output.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('{') {
+            start = Some(offset + (line.len() - trimmed.len()));
+            break;
+        }
+        offset += line.len();
+    }
+    let Some(start) = start else {
+        return Err("ov find replied without JSON".to_owned());
+    };
+    let envelope: VikingEnvelope = serde_json::from_str(output[start..].trim())
+        .map_err(|error| format!("ov find JSON did not parse: {error}"))?;
+    if !envelope.ok {
+        return Err(format!(
+            "ov find refused: {}",
+            envelope.error.unwrap_or_else(|| "no message".to_owned())
+        ));
+    }
+    let Some(result) = envelope.result else {
+        return Ok(Vec::new());
+    };
+    let mut recalls: Vec<Recall> = Vec::new();
+    for item in result
+        .memories
+        .into_iter()
+        .chain(result.resources)
+        .chain(result.skills)
+    {
+        if recalls.len() >= limit {
+            break;
+        }
+        let text = item.abstract_text.unwrap_or_default();
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let source = item
+            .uri
+            .or(item.context_type)
+            .unwrap_or_else(|| "openviking".to_owned());
+        let mut text = text.chars().take(MAX_NOTE_CHARS).collect::<String>();
+        truncate(&mut text, MAX_NOTE_CHARS);
+        recalls.push(Recall {
+            source,
+            score: item.score.unwrap_or(0.0),
+            text,
+            lane: Lane::External,
+        });
+    }
+    Ok(recalls)
+}
+
+/// Search OpenViking through its CLI.
+///
+/// # Errors
+///
+/// The reason as a sentence, when the CLI is missing, slow, or fails.
+fn search_openviking(binary: &Path, query: &str, limit: usize) -> Result<Vec<Recall>, String> {
+    let mut command = Command::new(binary);
+    command
+        .env("PATH", child_path())
+        .arg("find")
+        .arg(query)
+        .arg("-o")
+        .arg("json")
+        .arg("-n")
+        .arg(limit.to_string());
+    let output = match run_bounded(&mut command, RECALL_TIMEOUT_SECS) {
+        Ok(output) => output,
+        Err(error) if error.starts_with("timed out") => {
+            return Err(format!("ov find failed: {error}"));
+        }
+        Err(error) => return Err(format!("ov is not runnable here: {error}")),
+    };
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "ov find failed: {}",
+            message.lines().next().unwrap_or("no message")
+        ));
+    }
+    parse_openviking(&String::from_utf8_lossy(&output.stdout), limit)
 }
 
 /// The words worth looking for in a message.
@@ -401,7 +636,7 @@ pub fn recall(
     query: &str,
     limit: usize,
 ) -> (Vec<Recall>, Option<String>) {
-    recall_with(backend, None, vault, query, limit)
+    recall_with(backend, None, vault, None, query, limit)
 }
 
 /// Where gbrain lives when the caller already resolved it.
@@ -410,6 +645,7 @@ pub fn recall_with(
     backend: Backend,
     gbrain: Option<&Path>,
     vault: Option<&Path>,
+    openviking: Option<&Path>,
     query: &str,
     limit: usize,
 ) -> (Vec<Recall>, Option<String>) {
@@ -432,6 +668,17 @@ pub fn recall_with(
                 Vec::new(),
                 Some("no vault directory is configured for the vault backend".to_owned()),
             ),
+        },
+        Backend::OpenViking => match search_openviking(
+            &openviking.map_or_else(
+                || openviking_binary(None).unwrap_or_default(),
+                Path::to_path_buf,
+            ),
+            query,
+            limit,
+        ) {
+            Ok(recalls) => (recalls, None),
+            Err(reason) => (Vec::new(), Some(reason)),
         },
     }
 }
@@ -608,6 +855,7 @@ mod tests {
                 Some(backend)
             );
         }
+        assert_eq!(Backend::parse("openviking"), Some(Backend::OpenViking));
         for refused in ["", "gbrian", "GBRAIN", "none", "memory", "vaults"] {
             assert_eq!(
                 Backend::parse(refused),
@@ -643,6 +891,56 @@ mod tests {
             "the upgrade notice is skipped"
         );
         assert_eq!(recalls[1].source, "remediation");
+    }
+
+    #[test]
+    fn openviking_output_parses_its_preamble_and_limit() {
+        let output = "cmd: ov find --uri= -n 2 \"kallisti memory\"\n{\"ok\":true,\"result\":{\"memories\":[{\"context_type\":\"memory\",\"uri\":\"viking://user/default/memories/entities/software/kallisti.md\",\"level\":2,\"score\":0.81,\"abstract\":\"Kallisti is an agent daemon.\",\"tags\":[]}],\"resources\":[{\"context_type\":\"resource\",\"uri\":\"viking://resources/note/.abstract.md\",\"level\":0,\"score\":0.77,\"abstract\":\"A short note about the bridge.\",\"tags\":[]}],\"skills\":[],\"total\":2}}";
+        let recalls = parse_openviking(output, 1).expect("parsed");
+        assert_eq!(
+            recalls.len(),
+            1,
+            "the limit applies across all three arrays"
+        );
+        assert_eq!(
+            recalls[0].source,
+            "viking://user/default/memories/entities/software/kallisti.md"
+        );
+        assert!(recalls[0].text.contains("agent daemon"));
+        assert_eq!(recalls[0].lane, Lane::External);
+        assert!((recalls[0].score - 0.81).abs() < 0.001);
+        let all = parse_openviking(output, 8).expect("parsed");
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].source, "viking://resources/note/.abstract.md");
+    }
+
+    #[test]
+    fn openviking_refusal_is_an_error_not_an_empty_memory() {
+        let refused = "cmd: ov find\n{\"ok\":false,\"error\":\"server is down\"}";
+        let error = parse_openviking(refused, 5).expect_err("refusal");
+        assert!(error.contains("server is down"), "{error}");
+    }
+
+    #[test]
+    fn openviking_parses_from_a_json_line_even_when_the_query_has_a_brace() {
+        let output = "cmd: ov find --uri= -n 2 \"memory {scope}\"\n{\"ok\":true,\"result\":{\"memories\":[],\"resources\":[],\"skills\":[],\"total\":0},\"error\":\"\"}";
+        let recalls = parse_openviking(output, 5).expect("empty is not an error");
+        assert!(recalls.is_empty());
+    }
+
+    #[test]
+    fn the_viking_binary_is_found_without_a_path_entry() {
+        let found = openviking_binary(None).expect("a candidate is always returned");
+        assert!(
+            found == Path::new("ov") || found.is_file(),
+            "resolved to something usable: {found:?}"
+        );
+        if let Ok(home) = std::env::var("HOME") {
+            let cli = std::path::PathBuf::from(home).join(".local/bin/ov");
+            if cli.is_file() {
+                assert_eq!(found, cli, "the uv-tool install is preferred over PATH");
+            }
+        }
     }
 
     #[test]

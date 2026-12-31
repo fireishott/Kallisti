@@ -1565,7 +1565,7 @@ pub async fn commands(State(service): State<DeviceService>, headers: HeaderMap) 
 fn argument_hint(name: &str) -> Option<&'static str> {
     match name {
         "model" => Some("provider/model"),
-        "memory" => Some("gbrain|vault|off"),
+        "memory" => Some("gbrain|vault|openviking|off"),
         _ => None,
     }
 }
