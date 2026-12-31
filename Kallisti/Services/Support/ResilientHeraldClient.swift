@@ -49,6 +49,18 @@ final class ResilientHeraldClient: HeraldClientProtocol {
         primary.sendStreaming(message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
     }
 
+    func send(to conversationID: UUID, message: String, attachments: [PendingAttachment] = [], clientMessageID: UUID, continuationContext: String? = nil) async -> Message {
+        let response = await primary.send(to: conversationID, message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+        if allowsFallback() && response.status == .failed {
+            return await fallback.send(to: conversationID, message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+        }
+        return response
+    }
+
+    func sendStreaming(to conversationID: UUID, message: String, attachments: [PendingAttachment] = [], clientMessageID: UUID, continuationContext: String? = nil) -> AsyncStream<StreamingUpdate> {
+        primary.sendStreaming(to: conversationID, message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+    }
+
     /// Forward the reattach so the wrapper cannot fall through to the protocol's
     /// empty default and leave the primary's transport unasked.
     func resumeStreaming(jobID: String) -> AsyncStream<StreamingUpdate> {

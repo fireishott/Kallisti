@@ -1357,15 +1357,19 @@ final class ChatStore {
         // but it must never look like the send button ignored the user.
         let earlyPlaceholderID: UUID? = shouldStream ? UUID() : nil
         if let earlyPlaceholderID {
-            conversation?.messages.append(Message(
-                id: earlyPlaceholderID,
-                sender: .herald,
-                content: "",
-                status: .sending,
-                isStreaming: true
-            ))
-            pendingStreamPlaceholders.insert(earlyPlaceholderID)
-            restartPendingPollingIfNeeded()
+            // A background outbox item for another conversation must not paint
+            // its placeholder into whichever chat is on screen now.
+            if conversation?.id == targetID {
+                conversation?.messages.append(Message(
+                    id: earlyPlaceholderID,
+                    sender: .herald,
+                    content: "",
+                    status: .sending,
+                    isStreaming: true
+                ))
+                pendingStreamPlaceholders.insert(earlyPlaceholderID)
+                restartPendingPollingIfNeeded()
+            }
         }
 
         sendPhase = .creatingConversation
@@ -1432,6 +1436,7 @@ final class ChatStore {
                 attachments: attachments,
                 clientMessageID: item.clientMessageID,
                 placeholderID: placeholderID,
+                conversationID: targetID,
                 continuationContext: item.continuationContext
             )
 
@@ -1443,6 +1448,7 @@ final class ChatStore {
         } else {
             sendPhase = .submitting
             let response = await heraldClient.send(
+                to: targetID,
                 message: item.cleanText,
                 attachments: attachments,
                 clientMessageID: item.clientMessageID,
@@ -1994,6 +2000,7 @@ final class ChatStore {
         attachments: [PendingAttachment],
         clientMessageID: UUID,
         placeholderID: UUID,
+        conversationID: UUID,
         continuationContext: String? = nil
     ) async {
         let jobAcceptedAt = Date.now
@@ -2002,6 +2009,7 @@ final class ChatStore {
             attachments: attachments,
             clientMessageID: clientMessageID,
             placeholderID: placeholderID,
+            conversationID: conversationID,
             continuationContext: continuationContext
         )
 
@@ -2020,8 +2028,8 @@ final class ChatStore {
         // this pipeline must stand down instead of painting one chat's turn
         // state onto whichever chat is visible now. The detached turn is
         // resumed by `resumeTurnIfNeeded(for:)`.
-        guard let owner = sendPhaseOwner,
-              owner.conversationID == conversation?.id else { return }
+        guard conversation?.id == conversationID,
+              sendPhaseOwner?.conversationID == conversationID else { return }
 
         // — Stream stalled — start parallel polling —
         streamingPhase = .stalled
@@ -2282,6 +2290,7 @@ final class ChatStore {
         attachments: [PendingAttachment],
         clientMessageID: UUID,
         placeholderID: UUID,
+        conversationID: UUID,
         continuationContext: String? = nil
     ) async -> Bool {
         // Build 31 (fix): capture the attempt generation so every event handler
@@ -2295,7 +2304,7 @@ final class ChatStore {
         // from a prior turn.
         streamingTokenCount = 0
 
-        let stream = heraldClient.sendStreaming(message: content, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+        let stream = heraldClient.sendStreaming(to: conversationID, message: content, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
         var acceptedJobID: UUID?
         var needsPollingFallback = false
         let sendStartedAt = Date.now
@@ -2317,7 +2326,7 @@ final class ChatStore {
                 attemptID: attemptID,
                 // The chat this attempt belongs to, captured before any await so
                 // a narrow switch cannot re-point it mid-stream.
-                conversationID: self.sendPhaseOwner?.conversationID ?? self.conversation?.id,
+                conversationID: conversationID,
                 clientMessageID: clientMessageID,
                 placeholderID: placeholderID,
                 sendStartedAt: sendStartedAt,
@@ -3553,6 +3562,7 @@ final class ChatStore {
         attachments: [PendingAttachment],
         clientMessageID: UUID,
         placeholderID: UUID,
+        conversationID: UUID,
         continuationContext: String? = nil
     ) async -> StreamTerminal {
         let attemptID = activeAttemptID
@@ -3573,6 +3583,7 @@ final class ChatStore {
             attachments: attachments,
             clientMessageID: clientMessageID,
             placeholderID: placeholderID,
+            conversationID: conversationID,
             continuationContext: continuationContext
         )
         return stalled

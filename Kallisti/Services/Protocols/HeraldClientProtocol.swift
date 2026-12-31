@@ -52,6 +52,10 @@ protocol HeraldClientProtocol {
     func disconnect() async
     func send(message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) async -> Message
     func sendStreaming(message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) -> AsyncStream<StreamingUpdate>
+    /// Send to the conversation the queued message belongs to, not whichever
+    /// conversation happens to be on screen when the outbox drains it.
+    func send(to conversationID: UUID, message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) async -> Message
+    func sendStreaming(to conversationID: UUID, message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) -> AsyncStream<StreamingUpdate>
     /// Reattach to a turn this device already sent, by the daemon's own job id.
     ///
     /// A stream that was live when the app went to the background is not live
@@ -386,6 +390,16 @@ extension HeraldClientProtocol {
 extension HeraldClientProtocol {
     /// A transport that also has a request/response form is not stream-only.
     var streamsOnly: Bool { false }
+
+    /// Default: a transport without a targeted send uses its selected
+    /// conversation, exactly as before. Eris implements the targeted form.
+    func send(to conversationID: UUID, message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) async -> Message {
+        await send(message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+    }
+
+    func sendStreaming(to conversationID: UUID, message: String, attachments: [PendingAttachment], clientMessageID: UUID, continuationContext: String?) -> AsyncStream<StreamingUpdate> {
+        sendStreaming(message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+    }
 }
 
 extension HeraldClientProtocol {

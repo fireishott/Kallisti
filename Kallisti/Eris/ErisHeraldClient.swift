@@ -161,8 +161,32 @@ final class ErisHeraldClient: HeraldClientProtocol {
         clientMessageID: UUID,
         continuationContext: String?
     ) async -> Message {
+        await send(targetedTo: currentConversation?.id, message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+    }
+
+    /// Send to the conversation the outbox record belongs to. A queued message
+    /// can drain after the operator has switched chats; the selected chat must
+    /// never decide where that message lands.
+    func send(
+        to conversationID: UUID,
+        message: String,
+        attachments: [PendingAttachment],
+        clientMessageID: UUID,
+        continuationContext: String?
+    ) async -> Message {
+        await send(targetedTo: conversationID, message: message, attachments: attachments, clientMessageID: clientMessageID, continuationContext: continuationContext)
+    }
+
+    private func send(
+        targetedTo conversationID: UUID?,
+        message: String,
+        attachments: [PendingAttachment],
+        clientMessageID: UUID,
+        continuationContext: String?
+    ) async -> Message {
         var final: Message?
-        for await update in sendStreaming(
+        for await update in streamingStream(
+            conversationID: conversationID,
             message: message,
             attachments: attachments,
             clientMessageID: clientMessageID,
@@ -188,9 +212,42 @@ final class ErisHeraldClient: HeraldClientProtocol {
         clientMessageID: UUID,
         continuationContext: String?
     ) -> AsyncStream<StreamingUpdate> {
+        streamingStream(
+            conversationID: currentConversation?.id,
+            message: message,
+            attachments: attachments,
+            clientMessageID: clientMessageID,
+            continuationContext: continuationContext
+        )
+    }
+
+    func sendStreaming(
+        to conversationID: UUID,
+        message: String,
+        attachments: [PendingAttachment],
+        clientMessageID: UUID,
+        continuationContext: String?
+    ) -> AsyncStream<StreamingUpdate> {
+        streamingStream(
+            conversationID: conversationID,
+            message: message,
+            attachments: attachments,
+            clientMessageID: clientMessageID,
+            continuationContext: continuationContext
+        )
+    }
+
+    private func streamingStream(
+        conversationID: UUID?,
+        message: String,
+        attachments: [PendingAttachment],
+        clientMessageID: UUID,
+        continuationContext: String?
+    ) -> AsyncStream<StreamingUpdate> {
         AsyncStream { continuation in
             let task = Task { @MainActor [weak self] in
                 await self?.performStreamingSend(
+                    conversationID: conversationID,
                     message: message,
                     attachments: attachments,
                     clientMessageID: clientMessageID,
@@ -236,6 +293,7 @@ final class ErisHeraldClient: HeraldClientProtocol {
     }
 
     private func performStreamingSend(
+        conversationID: UUID?,
         message: String,
         attachments: [PendingAttachment],
         clientMessageID: UUID,
@@ -255,13 +313,24 @@ final class ErisHeraldClient: HeraldClientProtocol {
             // and a turn sent with no conversation is a turn with no transcript
             // row: the answer streams once and then exists nowhere, which is the
             // disappearing reply and the empty history in one.
-            // A chat with no current conversation cannot be bound at all, so give
-            // it one: an unbound chat is the bug this whole path is fixing.
-            if currentConversation == nil {
-                currentConversation = Conversation(title: "New Chat")
+            // A targeted send names its own conversation. Only the legacy
+            // caller with no target falls back to the selected chat.
+            let localID: UUID
+            if let conversationID {
+                localID = conversationID
+            } else {
+                if currentConversation == nil {
+                    currentConversation = Conversation(title: "New Chat")
+                }
+                guard let current = currentConversation?.id else {
+                    continuation.yield(.failed("No conversation was selected for the message."))
+                    continuation.finish()
+                    return
+                }
+                localID = current
             }
             let binding = await Self.bindForSend(
-                localID: currentConversation?.id,
+                localID: localID,
                 lookup: { conversationIDByLocalID[$0] },
                 ensure: { await ensureConversation(id: $0) }
             )
@@ -336,9 +405,7 @@ final class ErisHeraldClient: HeraldClientProtocol {
             // so a watchdog probe fired mid-turn asks about THIS turn. The probe
             // needs a job id; having none is how `resumeActiveSessionIfNeeded`
             // ended up answering "no" for a live turn on every automatic path.
-            if let localID = currentConversation?.id {
-                trackedJobIDByLocalConversation[localID] = turn.jobID
-            }
+            trackedJobIDByLocalConversation[localID] = turn.jobID
             continuation.yield(.messageSent(jobID: jobID, daemonJobID: turn.jobID))
 
             var text = ""
@@ -366,8 +433,7 @@ final class ErisHeraldClient: HeraldClientProtocol {
                     // probe must stop reporting it as live. Leaving the id here
                     // would make every later probe answer "still running" for a
                     // job the daemon has already settled.
-                    if let localID = currentConversation?.id,
-                       trackedJobIDByLocalConversation[localID] == turn.jobID {
+                    if trackedJobIDByLocalConversation[localID] == turn.jobID {
                         trackedJobIDByLocalConversation.removeValue(forKey: localID)
                     }
                     continuation.finish()

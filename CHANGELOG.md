@@ -13,7 +13,7 @@ All notable Kallisti changes are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] - 2026-12-30
+## [2.1.0] - 2026-12-31
 
 The daemon answers where you told it to, and says what it actually did.
 
@@ -24,6 +24,14 @@ that was out of credits is now remembered and routed around, and the phone has a
 fallback at all, which it did not. Local models are held to what a tool result showed
 them. And the transcript the phone loads is served, so a finished answer is visible
 instead of waiting for the next message to shake it loose.
+
+- **A queued message lands in the chat it was typed in.** *(build 378)* When more than one
+  chat was active, the outbox send path used whichever conversation happened to be
+  selected when the request went out instead of the conversation the message belonged
+  to. Switching chats while a message was queued could file it under the new thread.
+  Each queued send now carries its own conversation id through binding, attachment
+  upload, turn creation, and job tracking, and its placeholder only appears in its own
+  chat.
 
 - **OpenViking is a native memory backend.** *(build 377)* The phone's Memory setting now offers
   OpenViking beside gbrain, vault, and off. Selecting it makes turns recall from the
@@ -2134,6 +2142,10 @@ The version where the product started describing itself honestly.
 Versions follow the product version in `Cargo.toml`, and the build number is the
 shared `BUILD`. Entries describe behaviour that a user can observe; commit history
 carries the detail.
+
+## 2.1.0 - build 378 - 2026-12-31
+
+- **Build 378 carries the iOS chat-routing fix; the daemon behavior is unchanged.**
 
 ## 2.1.0 - build 377 - 2026-12-30
 
